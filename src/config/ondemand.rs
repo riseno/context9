@@ -33,9 +33,13 @@ pub struct OnDemand {
     /// How long a name nothing was found for stays unknown.
     #[env("ONDEMAND_MISS_TTL_MINUTES", default = 60)]
     pub miss_ttl_minutes: u64,
-    /// How long a rejected name or repository stays rejected.
+    /// How long a rejected repository stays rejected.
     #[env("ONDEMAND_REJECT_TTL_HOURS", default = 168)]
     pub reject_ttl_hours: u64,
+    /// How long the library a name was found to stand for, or its refusal, is remembered before
+    /// the name is looked up again, so a wrong answer never sticks.
+    #[env("ONDEMAND_NAME_TTL_HOURS", default = 24)]
+    pub name_ttl_hours: u64,
     /// The wait after a failed first run before a lookup starts another.
     #[env("ONDEMAND_RETRY_MINUTES", default = 60)]
     pub retry_minutes: u64,
@@ -71,6 +75,7 @@ impl fmt::Debug for OnDemand {
             .field("resolve_seconds", &self.resolve_seconds)
             .field("miss_ttl_minutes", &self.miss_ttl_minutes)
             .field("reject_ttl_hours", &self.reject_ttl_hours)
+            .field("name_ttl_hours", &self.name_ttl_hours)
             .field("retry_minutes", &self.retry_minutes)
             .field("stale_minutes", &self.stale_minutes)
             .field("min_stars_search", &self.min_stars_search)

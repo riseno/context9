@@ -119,6 +119,28 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
         (None, Some("https://docs.test/"))
     );
 
+    for (name, repo) in [("x", None), ("R", Some("https://github.com/o/r"))] {
+        let found = parse(
+            Registry::PyPi,
+            &json!({ "info": { "home_page": "https://github.com/o/r" } }),
+            name,
+        )
+        .unwrap();
+        assert_eq!(
+            found.repo_url.as_deref(),
+            repo,
+            "a homepage names a repository only of the package's name"
+        );
+    }
+    let gem = json!({ "homepage_uri": "https://github.com/akxcv/serde.rb", "source_code_uri": null });
+    assert_eq!(parse(Registry::RubyGems, &gem, "serde").unwrap().repo_url, None);
+    let npm = json!({ "repository": "github:npm/security-holder" });
+    assert_eq!(
+        parse(Registry::Npm, &npm, "django").unwrap().repo_url.as_deref(),
+        Some("https://github.com/npm/security-holder"),
+        "a repository field names its repository whatever it is called"
+    );
+
     let go = parse(Registry::Go, &json!({ "Version": "v1.0.0" }), "github.com/o/r/v2").unwrap();
     assert_eq!(go.repo_url.as_deref(), Some("https://github.com/o/r"));
     let packagist = parse(Registry::Packagist, &json!({ "packages": {} }), "a/b");

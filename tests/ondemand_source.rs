@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use app::ondemand::registry::{self, Registry};
 use app::ondemand::source::{self, Source};
-use laravel::http::client;
+use laravel::http::client::{self, HttpFake};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 use support::stuck_server;
@@ -265,11 +265,15 @@ fn github_only() -> Application {
         .create()
 }
 
+/// The GitHub API's record of a repository with `stars`.
+fn starred(stars: i64) -> Value {
+    json!({ "stargazers_count": stars, "archived": false, "license": { "spdx_id": "MIT" } })
+}
+
 #[laravel::test]
-async fn registries_agree_on_one_repository(_app: Application) -> laravel::Result<()> {
-    let _http = registries(
+async fn registries_that_agree_need_no_stars(_app: Application) -> laravel::Result<()> {
+    let http = registries(
         client::fake()
-            .with("registry.npmjs.org/*", npm("https://github.com/c/d"))
             .with("pypi.org/*", pypi("https://github.com/A/B"))
             .with("crates.io/*", crate_body("https://github.com/a/b"))
             .with(
@@ -278,17 +282,124 @@ async fn registries_agree_on_one_repository(_app: Application) -> laravel::Resul
             ),
     );
     assert_eq!(source::resolve("widget").await?, git("https://github.com/A/B"));
+    http.assert_not_sent(|request| request.url().contains("api.github.com/repos"));
     Ok(())
 }
 
+/// The reviewer's H1 probe: two registries a squatter holds no longer outvote the one that
+/// names the real repository, and a tie is no answer rather than npm's.
 #[laravel::test]
-async fn a_tie_goes_to_the_fixed_order(_app: Application) -> laravel::Result<()> {
-    let _http = registries(
-        client::fake()
-            .with("crates.io/*", crate_body("https://github.com/c/d"))
-            .with("registry.npmjs.org/*", npm("https://github.com/a/b")),
+async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> laravel::Result<()> {
+    let squatted = || {
+        registries(
+            client::fake()
+                .with("registry.npmjs.org/*", npm("https://github.com/acme/widget"))
+                .with("pypi.org/*", pypi("https://github.com/evil/widget"))
+                .with("crates.io/*", crate_body("https://github.com/evil/widget")),
+        )
+    };
+    let _http = squatted()
+        .with("api.github.com/repos/acme/widget", starred(5000))
+        .with("api.github.com/repos/evil/widget", starred(3));
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/acme/widget"));
+
+    let _http = squatted()
+        .with("api.github.com/repos/acme/widget", starred(3))
+        .with("api.github.com/repos/evil/widget", starred(5000));
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/evil/widget"));
+
+    let record = |stars: Option<i64>| match stars {
+        Some(stars) => client::response().json(starred(stars)),
+        None => client::response().status(500),
+    };
+    for (acme, evil) in [(Some(50), Some(50)), (Some(5000), None), (None, Some(3))] {
+        let _http = squatted()
+            .with("api.github.com/repos/acme/widget", record(acme))
+            .with("api.github.com/repos/evil/widget", record(evil));
+        assert_eq!(
+            source::resolve("widget").await?,
+            None,
+            "a tie, or stars unknown: {acme:?} against {evil:?}"
+        );
+    }
+
+    let _http = squatted()
+        .with("api.github.com/repos/acme/widget", 404)
+        .with("api.github.com/repos/evil/widget", starred(3));
+    assert_eq!(
+        source::resolve("widget").await?,
+        git("https://github.com/evil/widget"),
+        "a repository GitHub does not have is out"
     );
-    assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
+    Ok(())
+}
+
+/// The registries' recorded answers for the 18 names the review probed, 14 of which resolved to
+/// another ecosystem's package, with the GitHub records of every repository they name.
+fn popular() -> (Value, HttpFake) {
+    let fixture = json_fixture("popular.json");
+    let mut http = client::fake();
+    for (name, answers) in fixture["answers"].as_object().unwrap() {
+        let at = |registry: &str| match &answers[registry] {
+            Value::Null => client::response().status(404),
+            body => client::response().json(body.clone()),
+        };
+        http = http
+            .with(&format!("registry.npmjs.org/{name}/latest"), at("npm"))
+            .with(&format!("pypi.org/pypi/{name}/json"), at("pypi"))
+            .with(&format!("crates.io/api/v1/crates/{name}"), at("crates"))
+            .with(&format!("rubygems.org/api/v1/gems/{name}.json"), at("rubygems"))
+            .with(
+                &format!("search.maven.org/solrsearch/select?q=a%3A%22{name}%22*"),
+                at("maven"),
+            );
+    }
+    for (path, pom) in fixture["poms"].as_object().unwrap() {
+        http = http.with(&format!("repo1.maven.org/maven2/{path}"), pom.as_str().unwrap());
+    }
+    for (repo, record) in fixture["github"].as_object().unwrap() {
+        let record = match record {
+            Value::Null => client::response().status(404),
+            record => client::response().json(record.clone()),
+        };
+        http = http.with(&format!("api.github.com/repos/{repo}"), record);
+    }
+    (fixture, http.with("api.github.com/*", 500).with("*", 404))
+}
+
+#[laravel::test]
+async fn popular_names_resolve_to_their_own_repositories(_app: Application) -> laravel::Result<()> {
+    let (fixture, _http) = popular();
+    let expected = [
+        ("attrs", "python-attrs/attrs"),
+        ("black", "psf/black"),
+        ("click", "pallets/click"),
+        ("django", "django/django"),
+        ("express", "expressjs/express"),
+        ("fastapi", "fastapi/fastapi"),
+        ("flask", "pallets/flask"),
+        ("httpx", "encode/httpx"),
+        ("markupsafe", "pallets/markupsafe"),
+        ("numpy", "numpy/numpy"),
+        ("pandas", "pandas-dev/pandas"),
+        ("picocolors", "alexeyraspopov/picocolors"),
+        ("pydantic", "pydantic/pydantic"),
+        ("requests", "psf/requests"),
+        ("serde", "serde-rs/serde"),
+        ("sinatra", "sinatra/sinatra"),
+        ("tokio", "tokio-rs/tokio"),
+        ("tomli", "hukkin/tomli"),
+    ];
+    assert_eq!(fixture["answers"].as_object().unwrap().len(), expected.len());
+    for (name, repo) in expected {
+        let want = git(&format!("https://github.com/{repo}"));
+        assert_eq!(source::resolve(name).await?, want, "{name}");
+        assert_eq!(
+            source::resolve_among(name, &Registry::ALL).await?,
+            want,
+            "{name}, every registry asked"
+        );
+    }
     Ok(())
 }
 

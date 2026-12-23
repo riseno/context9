@@ -94,7 +94,7 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
         Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, 0, &config).await?,
         None => Lookup::Unknown,
     };
-    remember(&key, &lookup, &config).await?;
+    remember(&key, &lookup, true, &config).await?;
     Ok(lookup)
 }
 
@@ -124,7 +124,7 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     }
     let url = format!("https://github.com/{owner}/{name}");
     let lookup = add(LibraryKind::Git, &url, config.min_stars_search, &config).await?;
-    remember(&key, &lookup, &config).await?;
+    remember(&key, &lookup, false, &config).await?;
     Ok(lookup)
 }
 
@@ -133,14 +133,15 @@ pub fn client_network() -> String {
     context::get_hidden::<String>("client_net").unwrap_or_else(|| "unknown".to_owned())
 }
 
-/// The library an earlier lookup of this name registered and that is not served yet.
+/// The library an earlier lookup of this name registered and that is on its way: not served, and
+/// neither withdrawn nor moved, which would keep the name from being looked up again.
 // ponytail: reads every unserved on-demand library and matches in Rust; ceiling: thousands of
 // them (rejected ones stay), add a normalized-name column if this read grows slow.
 async fn unserved_named(name: &str) -> laravel::Result<Option<String>> {
     let rows = db::query!(
         "SELECT l.slug, l.title FROM libraries l
          JOIN library_versions v ON v.library_id = l.id AND v.is_default
-         WHERE l.origin = 'on_demand' AND v.generation = 0
+         WHERE l.origin = 'on_demand' AND l.state NOT IN ('disallowed', 'redirect') AND v.generation = 0
          ORDER BY l.id"
     )
     .select()
@@ -164,7 +165,12 @@ async fn remembered(key: &str) -> laravel::Result<Option<Lookup>> {
     })
 }
 
-async fn remember(key: &str, lookup: &Lookup, config: &OnDemand) -> laravel::Result<()> {
+/// Remembers what a lookup of a name (`by_name`) or an ID found, so the next one asks nobody:
+/// nothing found for `ONDEMAND_MISS_TTL_MINUTES`; the library a name stands for, or its refusal,
+/// for `ONDEMAND_NAME_TTL_HOURS`, after which the name is looked up again in case the answer was
+/// wrong; an ID's refusal for `ONDEMAND_REJECT_TTL_HOURS`.
+async fn remember(key: &str, lookup: &Lookup, by_name: bool, config: &OnDemand) -> laravel::Result<()> {
+    let name_minutes = config.name_ttl_hours.saturating_mul(60);
     let (found, minutes) = match lookup {
         Lookup::Unknown => (Remembered::Unknown, config.miss_ttl_minutes),
         Lookup::Rejected { slug, reason } => (
@@ -172,11 +178,18 @@ async fn remember(key: &str, lookup: &Lookup, config: &OnDemand) -> laravel::Res
                 slug: slug.clone(),
                 reason: reason.clone(),
             },
-            config.reject_ttl_hours.saturating_mul(60),
+            match by_name {
+                true => name_minutes,
+                false => config.reject_ttl_hours.saturating_mul(60),
+            },
         ),
-        Lookup::Ready(slug) | Lookup::Pending { slug, .. } | Lookup::Failed { slug, .. } => {
-            (Remembered::Known { slug: slug.clone() }, config.miss_ttl_minutes)
-        }
+        Lookup::Ready(slug) | Lookup::Pending { slug, .. } | Lookup::Failed { slug, .. } => (
+            Remembered::Known { slug: slug.clone() },
+            match by_name {
+                true => name_minutes,
+                false => config.miss_ttl_minutes,
+            },
+        ),
         Lookup::Disabled | Lookup::Throttled { .. } | Lookup::Busy => return Ok(()),
     };
     cache::put(key, found, Duration::from_secs(minutes.saturating_mul(60))).await

@@ -1,5 +1,5 @@
-//! Where an unknown library's documentation is: a repository a registry names, else a GitHub
-//! search hit, else an llms.txt on a registry's homepage.
+//! Where an unknown library's documentation is: a repository a registry names, else an llms.txt
+//! on a registry's homepage, else a GitHub search hit.
 
 use std::time::{Duration, Instant};
 
@@ -21,28 +21,66 @@ pub enum Source {
     Llmstxt { url: String },
 }
 
-/// Where the library `name` is, within `ONDEMAND_RESOLVE_SECONDS` in all: every registry is asked
-/// at once, and the repository most of them name, on an allowed host, wins (a tie goes to the
-/// first in [`Registry::ALL`]). With none, an llms.txt on the first registry homepage; and only
-/// for a name no registry knows, a GitHub search hit. A registry that fails or is still asking at
-/// the deadline counts as one that does not know the name. Reads only: nothing is stored here.
+/// Names that registries besides their own also know, and the registry each is the package of:
+/// the names agents ask for most, which voting across registries once gave to another
+/// ecosystem's package of the same name. A name here is looked up in that registry only.
+const ECOSYSTEMS: [(&str, Registry); 18] = [
+    ("attrs", Registry::PyPi),
+    ("black", Registry::PyPi),
+    ("click", Registry::PyPi),
+    ("django", Registry::PyPi),
+    ("express", Registry::Npm),
+    ("fastapi", Registry::PyPi),
+    ("flask", Registry::PyPi),
+    ("httpx", Registry::PyPi),
+    ("markupsafe", Registry::PyPi),
+    ("numpy", Registry::PyPi),
+    ("pandas", Registry::PyPi),
+    ("picocolors", Registry::Npm),
+    ("pydantic", Registry::PyPi),
+    ("requests", Registry::PyPi),
+    ("serde", Registry::Crates),
+    ("sinatra", Registry::RubyGems),
+    ("tokio", Registry::Crates),
+    ("tomli", Registry::PyPi),
+];
+
+/// Where the library `name` is: [`resolve_among`] the registry [`ECOSYSTEMS`] names for it, else
+/// every registry.
 pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
+    let registries = match ECOSYSTEMS.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)) {
+        Some((_, registry)) => std::slice::from_ref(registry),
+        None => &Registry::ALL[..],
+    };
+    resolve_among(name, registries).await
+}
+
+/// Where the library `name` is, asking `registries` at once, within `ONDEMAND_RESOLVE_SECONDS` in
+/// all. Each registry speaks for its own ecosystem, so they never vote: the repository they name,
+/// on an allowed host, or of several the one with the most stars. With none, the llms.txt of the
+/// homepage when one registry alone knows the name; and only for a name no registry knows, a
+/// GitHub search hit. A registry that fails or is still asking at the deadline counts as one that
+/// does not know the name. Reads only: nothing is stored here.
+pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Option<Source>> {
     let config = OnDemand::current();
     let deadline = Instant::now() + Duration::from_secs(config.resolve_seconds);
     let left = || deadline.saturating_duration_since(Instant::now());
-    let answers = task::map(Registry::ALL, Registry::ALL.len(), async |registry| {
+    let answers = task::map(registries.iter().copied(), registries.len().max(1), async |registry| {
         let lookup = task::timeout(left(), registry::lookup(registry, name)).await;
         Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok).flatten())
     })
     .await?;
     let found: Vec<Found> = answers.into_iter().flatten().collect();
-    if let Some(clone_url) = most_named(&found, &config) {
-        return Ok(Some(Source::Git { clone_url }));
+    let repositories = repositories(&found, &config);
+    if !repositories.is_empty() {
+        let clone_url = most_starred(repositories, left).await?;
+        return Ok(clone_url.map(|clone_url| Source::Git { clone_url }));
     }
-    if let Some(homepage) = found.iter().find_map(|found| found.homepage.as_deref())
-        && let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await
-    {
-        return Ok(Some(Source::Llmstxt { url }));
+    if let [only] = found.as_slice() {
+        let homepage = only.homepage.as_deref().unwrap_or_default();
+        if let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await {
+            return Ok(Some(Source::Llmstxt { url }));
+        }
     }
     if !found.is_empty() {
         return Ok(None);
@@ -55,28 +93,52 @@ pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
         .map(|clone_url| Source::Git { clone_url }))
 }
 
-/// The clone URL of the repository named by the most registries (by library ID, so case and
-/// `www.` don't split a vote), of those on an allowed host; `found` is in registry order, so the
-/// first of the tied repositories wins.
-fn most_named(found: &[Found], config: &OnDemand) -> Option<String> {
-    let mut votes: Vec<(String, String, usize)> = Vec::new();
+/// The clone URLs of the repositories the registries name on an allowed host, one per library ID
+/// (so case and `www.` name one repository), in registry order.
+fn repositories(found: &[Found], config: &OnDemand) -> Vec<String> {
+    let mut slugs: Vec<String> = Vec::new();
+    let mut urls = Vec::new();
     for url in found.iter().filter_map(|found| found.repo_url.as_deref()) {
-        let Ok(repo) = register::parse_repo(url) else {
-            continue;
-        };
-        if !policy::host_allowed(url, config) {
-            continue;
-        }
-        match votes.iter_mut().find(|(slug, _, _)| *slug == repo.slug) {
-            Some((_, _, count)) => *count += 1,
-            None => votes.push((repo.slug, url.to_owned(), 1)),
+        if let Ok(repo) = register::parse_repo(url)
+            && policy::host_allowed(url, config)
+            && !slugs.contains(&repo.slug)
+        {
+            slugs.push(repo.slug);
+            urls.push(url.to_owned());
         }
     }
-    let most = votes.iter().map(|(_, _, count)| *count).max()?;
-    votes
-        .into_iter()
-        .find(|(_, _, count)| *count == most)
-        .map(|(_, url, _)| url)
+    urls
+}
+
+/// The one repository, or of several the one with the most stars on its host, those the host does
+/// not have left out. `None` when the most are tied, or a repository's stars are unknown (a host
+/// without stars, or an API that did not answer in time), as no guess may give a name to the
+/// wrong library.
+async fn most_starred(urls: Vec<String>, left: impl Fn() -> Duration) -> laravel::Result<Option<String>> {
+    if let [only] = urls.as_slice() {
+        return Ok(Some(only.clone()));
+    }
+    let records = task::map(urls.iter(), urls.len(), async |url| {
+        let found = task::timeout(left(), host::find(url)).await;
+        Ok::<_, laravel::Error>(found.ok().and_then(Result::ok))
+    })
+    .await?;
+    let mut starred: Vec<(i64, &String)> = Vec::new();
+    for (url, record) in urls.iter().zip(records) {
+        match record {
+            None => return Ok(None),
+            Some(None) => {}
+            Some(Some(meta)) => match meta.stars {
+                Some(stars) => starred.push((stars, url)),
+                None => return Ok(None),
+            },
+        }
+    }
+    starred.sort_by_key(|(stars, _)| std::cmp::Reverse(*stars));
+    Ok(match starred.as_slice() {
+        [(most, url), rest @ ..] if rest.first().is_none_or(|(next, _)| next < most) => Some((*url).clone()),
+        _ => None,
+    })
 }
 
 /// The clone URL of the most-starred GitHub repository named exactly `name` (case aside) with at

@@ -1,0 +1,1191 @@
+{
+  "answers": {
+    "attrs": {
+      "npm": {
+        "name": "attrs",
+        "version": "1.1.0",
+        "repository": {
+          "url": "git+https://github.com/bredele/attrs.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/bredele/attrs#readme"
+      },
+      "pypi": {
+        "info": {
+          "name": "attrs",
+          "version": "26.1.0",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://www.attrs.org/en/stable/changelog.html",
+            "Documentation": "https://www.attrs.org/",
+            "Funding": "https://github.com/sponsors/hynek",
+            "GitHub": "https://github.com/python-attrs/attrs",
+            "Tidelift": "https://tidelift.com/subscription/pkg/pypi-attrs?utm_source=pypi-attrs&utm_medium=pypi"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "attrs",
+          "max_version": "0.2.10",
+          "repository": "https://github.com/aatifsyed/attrs",
+          "homepage": "https://crates.io/crates/attrs"
+        }
+      },
+      "rubygems": {
+        "name": "attrs",
+        "version": "0.0.2",
+        "homepage_uri": "https://github.com/wojtekmach/attrs",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "black": {
+      "npm": {
+        "name": "black",
+        "version": "0.3.0",
+        "repository": {
+          "url": "git://github.com/killdream/Black.git",
+          "type": "git"
+        },
+        "homepage": "http://killdream.github.com/Black"
+      },
+      "pypi": {
+        "info": {
+          "name": "black",
+          "version": "26.12.0",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://github.com/psf/black/blob/main/CHANGES.md",
+            "Documentation": "https://black.readthedocs.io/",
+            "Issues": "https://github.com/psf/black/issues",
+            "Repository": "https://github.com/psf/black"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "black",
+          "max_version": "0.1.0",
+          "repository": null,
+          "homepage": null
+        }
+      },
+      "rubygems": {
+        "name": "black",
+        "version": "0.0.1",
+        "homepage_uri": "https://github.com/plusjade/black",
+        "source_code_uri": "https://github.com/plusjade/black",
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "click": {
+      "npm": {
+        "name": "click",
+        "version": "0.1.0",
+        "repository": {
+          "url": "git://github.com/uggedal/click.git",
+          "type": "git"
+        },
+        "homepage": null
+      },
+      "pypi": {
+        "info": {
+          "name": "click",
+          "version": "8.5.1",
+          "home_page": null,
+          "project_urls": {
+            "Changes": "https://click.palletsprojects.com/page/changes/",
+            "Chat": "https://discord.gg/pallets",
+            "Documentation": "https://click.palletsprojects.com/",
+            "Donate": "https://palletsprojects.com/donate",
+            "Source": "https://github.com/pallets/click/"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "click",
+          "max_version": "0.6.3",
+          "repository": "https://github.com/databricks/click",
+          "homepage": "https://github.com/databricks/click/wiki"
+        }
+      },
+      "rubygems": {
+        "name": "click",
+        "version": "0.2.0",
+        "homepage_uri": "https://github.com/mark-rushakoff/click",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "org.apache.click:click",
+              "g": "org.apache.click",
+              "a": "click",
+              "latestVersion": "2.3.0"
+            },
+            {
+              "id": "net.sf.click:click",
+              "g": "net.sf.click",
+              "a": "click",
+              "latestVersion": "1.5.3"
+            }
+          ]
+        }
+      }
+    },
+    "django": {
+      "npm": {
+        "name": "django",
+        "version": "1.0.0",
+        "repository": {
+          "url": "git+https://github.com/npm/security-holder.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/npm/security-holder#readme"
+      },
+      "pypi": {
+        "info": {
+          "name": "Django",
+          "version": "6.1.4",
+          "home_page": null,
+          "project_urls": {
+            "Documentation": "https://docs.djangoproject.com/",
+            "Funding": "https://www.djangoproject.com/fundraising/",
+            "Homepage": "https://www.djangoproject.com/",
+            "Release notes": "https://docs.djangoproject.com/en/stable/releases/",
+            "Source": "https://github.com/django/django",
+            "Tracker": "https://code.djangoproject.com/"
+          }
+        }
+      },
+      "crates": null,
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "io.github.guchdes:django",
+              "g": "io.github.guchdes",
+              "a": "django",
+              "latestVersion": "3.3.3"
+            }
+          ]
+        }
+      }
+    },
+    "express": {
+      "npm": {
+        "name": "express",
+        "version": "5.3.0",
+        "repository": {
+          "url": "git+https://github.com/expressjs/express.git",
+          "type": "git"
+        },
+        "homepage": "https://expressjs.com/"
+      },
+      "pypi": null,
+      "crates": {
+        "crate": {
+          "name": "express",
+          "max_version": "0.0.2",
+          "repository": "https://github.com/express-rs/express",
+          "homepage": null
+        }
+      },
+      "rubygems": {
+        "name": "express",
+        "version": "0.0.1",
+        "homepage_uri": "http://github.com/bvision/express",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "org.webjars.npm:express",
+              "g": "org.webjars.npm",
+              "a": "express",
+              "latestVersion": "5.1.0"
+            },
+            {
+              "id": "org.mvnpm:express",
+              "g": "org.mvnpm",
+              "a": "express",
+              "latestVersion": "5.1.0"
+            },
+            {
+              "id": "org.mvnpm.at.types:express",
+              "g": "org.mvnpm.at.types",
+              "a": "express",
+              "latestVersion": "5.0.1"
+            },
+            {
+              "id": "com.contedevel:express",
+              "g": "com.contedevel",
+              "a": "express",
+              "latestVersion": "1.0.2"
+            }
+          ]
+        }
+      }
+    },
+    "fastapi": {
+      "npm": {
+        "name": "fastapi",
+        "version": "0.0.8",
+        "repository": {
+          "url": "git+https://github.com/tkambler/fastapi.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/tkambler/fastapi#readme"
+      },
+      "pypi": {
+        "info": {
+          "name": "fastapi",
+          "version": "0.168.4",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://fastapi.tiangolo.com/release-notes/",
+            "Documentation": "https://fastapi.tiangolo.com/",
+            "Homepage": "https://github.com/fastapi/fastapi",
+            "Issues": "https://github.com/fastapi/fastapi/issues",
+            "Repository": "https://github.com/fastapi/fastapi"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "fastapi",
+          "max_version": "0.1.1",
+          "repository": "https://github.com/nxpkg/fastapi",
+          "homepage": null
+        }
+      },
+      "rubygems": {
+        "name": "fastapi",
+        "version": "0.2.2",
+        "homepage_uri": "https://github.com/thestorefront/FastAPI",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "cn.wekture:fastapi",
+              "g": "cn.wekture",
+              "a": "fastapi",
+              "latestVersion": "0.0.1"
+            },
+            {
+              "id": "com.souher:fastapi",
+              "g": "com.souher",
+              "a": "fastapi",
+              "latestVersion": "1.2.22"
+            }
+          ]
+        }
+      }
+    },
+    "flask": {
+      "npm": {
+        "name": "flask",
+        "version": "0.2.10",
+        "repository": {
+          "url": "git+https://github.com/jaradlight/flask.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/jaradlight/flask"
+      },
+      "pypi": {
+        "info": {
+          "name": "Flask",
+          "version": "3.1.3",
+          "home_page": null,
+          "project_urls": {
+            "Changes": "https://flask.palletsprojects.com/page/changes/",
+            "Chat": "https://discord.gg/pallets",
+            "Documentation": "https://flask.palletsprojects.com/",
+            "Donate": "https://palletsprojects.com/donate",
+            "Source": "https://github.com/pallets/flask/"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "flask",
+          "max_version": "2.1.1",
+          "repository": "https://github.com/bpmason1/flask-rs",
+          "homepage": null
+        }
+      },
+      "rubygems": {
+        "name": "flask",
+        "version": "0.0.1",
+        "homepage_uri": "https://github.com/joshcooper/flask",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "net.corda.plugins:flask",
+              "g": "net.corda.plugins",
+              "a": "flask",
+              "latestVersion": "6.0.0-DevPreview"
+            },
+            {
+              "id": "com.figtreelake:flask",
+              "g": "com.figtreelake",
+              "a": "flask",
+              "latestVersion": "1.0.1"
+            }
+          ]
+        }
+      }
+    },
+    "httpx": {
+      "npm": {
+        "name": "httpx",
+        "version": "3.0.1",
+        "repository": {
+          "url": "git+https://github.com/JacksonTian/httpx.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/JacksonTian/httpx"
+      },
+      "pypi": {
+        "info": {
+          "name": "httpx",
+          "version": "0.29.0",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://github.com/encode/httpx/blob/master/CHANGELOG.md",
+            "Documentation": "https://www.python-httpx.org",
+            "Homepage": "https://github.com/encode/httpx",
+            "Source": "https://github.com/encode/httpx"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "httpx",
+          "max_version": "0.0.1",
+          "repository": "https://github.com/httpx-rs/httpx-rs",
+          "homepage": "https://github.com/httpx-rs/"
+        }
+      },
+      "rubygems": {
+        "name": "httpx",
+        "version": "1.10.0",
+        "homepage_uri": "https://honeyryderchuck.gitlab.io/httpx/",
+        "source_code_uri": "https://gitlab.com/os85/httpx",
+        "bug_tracker_uri": "https://gitlab.com/os85/httpx/issues"
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "io.github.shiweibsw:httpx",
+              "g": "io.github.shiweibsw",
+              "a": "httpx",
+              "latestVersion": "1.0.4"
+            }
+          ]
+        }
+      }
+    },
+    "markupsafe": {
+      "npm": {
+        "name": "markupsafe",
+        "version": "0.0.1",
+        "repository": null,
+        "homepage": null
+      },
+      "pypi": {
+        "info": {
+          "name": "MarkupSafe",
+          "version": "3.0.4",
+          "home_page": null,
+          "project_urls": {
+            "Changes": "https://markupsafe.palletsprojects.com/page/changes/",
+            "Chat": "https://discord.gg/pallets",
+            "Documentation": "https://markupsafe.palletsprojects.com/",
+            "Donate": "https://palletsprojects.com/donate",
+            "Source": "https://github.com/pallets/markupsafe/"
+          }
+        }
+      },
+      "crates": null,
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "numpy": {
+      "npm": {
+        "name": "numpy",
+        "version": "0.0.1",
+        "repository": {
+          "url": "git+https://github.com/tensjs/numpy.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/tensjs/numpy#readme"
+      },
+      "pypi": {
+        "info": {
+          "name": "numpy",
+          "version": "2.5.5",
+          "home_page": null,
+          "project_urls": {
+            "documentation": "https://numpy.org/doc/",
+            "download": "https://pypi.org/project/numpy/#files",
+            "homepage": "https://numpy.org",
+            "release notes": "https://numpy.org/doc/stable/release",
+            "source": "https://github.com/numpy/numpy",
+            "tracker": "https://github.com/numpy/numpy/issues"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "numpy",
+          "max_version": "0.30.0",
+          "repository": "https://github.com/PyO3/rust-numpy",
+          "homepage": null
+        }
+      },
+      "rubygems": {
+        "name": "numpy",
+        "version": "0.4.0",
+        "homepage_uri": "https://github.com/mrkn/numpy.rb",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "org.bytedeco:numpy",
+              "g": "org.bytedeco",
+              "a": "numpy",
+              "latestVersion": "2.1.3-1.5.11"
+            },
+            {
+              "id": "com.alibaba.android.workbench:numpy",
+              "g": "com.alibaba.android.workbench",
+              "a": "numpy",
+              "latestVersion": "0.0.6"
+            }
+          ]
+        }
+      }
+    },
+    "pandas": {
+      "npm": {
+        "name": "pandas",
+        "version": "0.0.3",
+        "repository": {
+          "url": "git://github.com/fivetanley/pandas.git",
+          "type": "git"
+        },
+        "homepage": null
+      },
+      "pypi": {
+        "info": {
+          "name": "pandas",
+          "version": "3.1.2",
+          "home_page": null,
+          "project_urls": {
+            "changelog": "https://pandas.pydata.org/docs/whatsnew/index.html",
+            "documentation": "https://pandas.pydata.org/docs/",
+            "funding": "https://opencollective.com/pandas",
+            "homepage": "https://pandas.pydata.org",
+            "issues": "https://github.com/pandas-dev/pandas/issues",
+            "source": "https://github.com/pandas-dev/pandas"
+          }
+        }
+      },
+      "crates": null,
+      "rubygems": {
+        "name": "pandas",
+        "version": "0.3.8",
+        "homepage_uri": "https://github.com/mrkn/pandas.rb",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "picocolors": {
+      "npm": {
+        "name": "picocolors",
+        "version": "1.1.1",
+        "repository": {
+          "url": "git+https://github.com/alexeyraspopov/picocolors.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/alexeyraspopov/picocolors#readme"
+      },
+      "pypi": null,
+      "crates": {
+        "crate": {
+          "name": "picocolors",
+          "max_version": "0.1.0",
+          "repository": "https://github.com/SoonIter/picocolors_rs",
+          "homepage": null
+        }
+      },
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "org.webjars.npm:picocolors",
+              "g": "org.webjars.npm",
+              "a": "picocolors",
+              "latestVersion": "1.1.1"
+            },
+            {
+              "id": "org.mvnpm:picocolors",
+              "g": "org.mvnpm",
+              "a": "picocolors",
+              "latestVersion": "1.1.1"
+            }
+          ]
+        }
+      }
+    },
+    "pydantic": {
+      "npm": {
+        "name": "pydantic",
+        "version": "0.0.1-security",
+        "repository": "npm/security-holder",
+        "homepage": null
+      },
+      "pypi": {
+        "info": {
+          "name": "pydantic",
+          "version": "2.14.4",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://pydantic.dev/docs/validation/latest/get-started/changelog/",
+            "Documentation": "https://pydantic.dev/docs/validation/latest/get-started/",
+            "Funding": "https://github.com/sponsors/samuelcolvin",
+            "Homepage": "https://github.com/pydantic/pydantic",
+            "Source": "https://github.com/pydantic/pydantic"
+          }
+        }
+      },
+      "crates": null,
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "requests": {
+      "npm": {
+        "name": "requests",
+        "version": "0.3.0",
+        "repository": {
+          "url": "git+https://github.com/unshiftio/requests.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/unshiftio/requests"
+      },
+      "pypi": {
+        "info": {
+          "name": "requests",
+          "version": "2.34.2",
+          "home_page": null,
+          "project_urls": {
+            "Documentation": "https://requests.readthedocs.io",
+            "Source": "https://github.com/psf/requests"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "requests",
+          "max_version": "0.0.30",
+          "repository": "https://gitlab.com/imp/requests-rs.git",
+          "homepage": "https://gitlab.com/imp/requests-rs"
+        }
+      },
+      "rubygems": {
+        "name": "requests",
+        "version": "1.0.2",
+        "homepage_uri": "http://github.com/cyx/requests",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "net.dongliu:requests",
+              "g": "net.dongliu",
+              "a": "requests",
+              "latestVersion": "5.0.8"
+            },
+            {
+              "id": "com.byteshaft.requests:requests",
+              "g": "com.byteshaft.requests",
+              "a": "requests",
+              "latestVersion": "0.5.2"
+            },
+            {
+              "id": "cn.networklab:requests",
+              "g": "cn.networklab",
+              "a": "requests",
+              "latestVersion": "1.0.1"
+            }
+          ]
+        }
+      }
+    },
+    "serde": {
+      "npm": null,
+      "pypi": {
+        "info": {
+          "name": "serde",
+          "version": "0.9.0",
+          "home_page": "https://github.com/rossmacarthur/serde",
+          "project_urls": {
+            "Documentation": "https://rossmacarthur.github.io/serde/",
+            "Download": "https://github.com/rossmacarthur/serde/archive/0.9.0.tar.gz",
+            "Homepage": "https://github.com/rossmacarthur/serde",
+            "Issue Tracker": "https://github.com/rossmacarthur/serde/issues"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "serde",
+          "max_version": "1.0.230",
+          "repository": "https://github.com/serde-rs/serde",
+          "homepage": "https://serde.rs"
+        }
+      },
+      "rubygems": {
+        "name": "serde",
+        "version": "0.0.9",
+        "homepage_uri": "https://github.com/akxcv/serde.rb",
+        "source_code_uri": null,
+        "bug_tracker_uri": null
+      },
+      "maven": {
+        "response": {
+          "docs": [
+            {
+              "id": "aws.smithy.kotlin:serde",
+              "g": "aws.smithy.kotlin",
+              "a": "serde",
+              "latestVersion": "1.4.16"
+            }
+          ]
+        }
+      }
+    },
+    "sinatra": {
+      "npm": {
+        "name": "sinatra",
+        "version": "0.0.5",
+        "repository": {
+          "url": "git+https://github.com/websperts/sinatra.js.git",
+          "type": "git"
+        },
+        "homepage": "https://github.com/websperts/sinatra.js"
+      },
+      "pypi": {
+        "info": {
+          "name": "sinatra",
+          "version": "0.0.1",
+          "home_page": "",
+          "project_urls": null
+        }
+      },
+      "crates": null,
+      "rubygems": {
+        "name": "sinatra",
+        "version": "4.2.2",
+        "homepage_uri": "http://sinatrarb.com/",
+        "source_code_uri": "https://github.com/sinatra/sinatra",
+        "bug_tracker_uri": "https://github.com/sinatra/sinatra/issues"
+      },
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "tokio": {
+      "npm": {
+        "name": "tokio",
+        "version": "0.1.2",
+        "repository": {
+          "url": "https://github.com/egoist/tokio.git",
+          "type": "git"
+        },
+        "homepage": null
+      },
+      "pypi": {
+        "info": {
+          "name": "tokio",
+          "version": "0.2.0",
+          "home_page": "https://github.com/PyO3/tokio/",
+          "project_urls": {
+            "Homepage": "https://github.com/PyO3/tokio/"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "tokio",
+          "max_version": "1.55.0",
+          "repository": "https://github.com/tokio-rs/tokio",
+          "homepage": "https://tokio.rs"
+        }
+      },
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    },
+    "tomli": {
+      "npm": null,
+      "pypi": {
+        "info": {
+          "name": "tomli",
+          "version": "2.5.0",
+          "home_page": null,
+          "project_urls": {
+            "Changelog": "https://github.com/hukkin/tomli/blob/master/CHANGELOG.md",
+            "Homepage": "https://github.com/hukkin/tomli"
+          }
+        }
+      },
+      "crates": {
+        "crate": {
+          "name": "tomli",
+          "max_version": "0.5.0",
+          "repository": "https://github.com/blinxen/tomli",
+          "homepage": null
+        }
+      },
+      "rubygems": null,
+      "maven": {
+        "response": {
+          "docs": []
+        }
+      }
+    }
+  },
+  "poms": {
+    "org/apache/click/click/2.3.0/click-2.3.0.pom": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<!--\r\n   Licensed to the Apache Software Foundation (ASF) under one\r\n   or more contributor license agreements.  See the NOTICE file\r\n   distributed with this work for additional information\r\n   regarding copyright ownership.  The ASF licenses this file\r\n   to you under the Apache License, Version 2.0 (the\r\n   \"License\"); you may not use this file except in compliance\r\n   with the License.  You may obtain a copy of the License at\r\n\r\n     http://www.apache.org/licenses/LICENSE-2.0\r\n\r\n   Unless required by applicable law or agreed to in writing,\r\n   software distributed under the License is distributed on an\r\n   \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY\r\n   KIND, either express or implied.  See the License for the\r\n   specific language governing permissions and limitations\r\n   under the License.\r\n-->\r\n<project>\r\n  \r\n  <modelVersion>4.0.0</modelVersion>\r\n\r\n  <groupId>org.apache.click</groupId>\r\n  <artifactId>click</artifactId>\r\n  <packaging>jar</packaging>\r\n  <version>2.3.0</version>\r\n\r\n  <name>Click</name>\r\n\r\n  <licenses>\r\n    <license>\r\n      <name>The Apache Software License, Version 2.0</name>\r\n      <url>http://www.apache.org/licenses/LICENSE-2.0.txt</url>\r\n      <distribution>repo</distribution>\r\n    </license>\r\n  </licenses>\r\n\r\n  <organization>\r\n    <name>Apache Click</name>\r\n    <url>http://click.apache.org/</url>\r\n  </organization>\r\n\r\n  <scm>\r\n    <connection>scm:svn:http://svn.apache.org/repos/asf/click/trunk/click/</connection>\r\n    <developerConnection>scm:svn:https://username@svn.apache.org/repos/asf/click/trunk/click/</developerConnection>\r\n    <url>http://svn.apache.org/viewvc/click/trunk/click/</url>\r\n  </scm>\r",
+    "com/byteshaft/requests/requests/0.5.2/requests-0.5.2.pom": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd\" xmlns=\"http://maven.apache.org/POM/4.0.0\"\n    xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.byteshaft.requests</groupId>\n  <artifactId>requests</artifactId>\n  <version>0.5.2</version>\n  <packaging>aar</packaging>\n  <name>Requests</name>\n  <description>XmlHttpRequest for Android</description>\n  <url>https://github.com/byteShaft/requests</url>\n  <licenses>\n    <license>\n      <name>The GNU General Public License, Version 3.0</name>\n      <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>\n    </license>\n  </licenses>\n  <developers>\n    <developer>\n      <id>byteShaft</id>\n      <name>byteShaft Services</name>\n      <email>byteshaft@gmail.com</email>\n    </developer>\n  </developers>\n  <scm>\n    <connection>https://github.com/byteShaft/requests.git</connection>\n    <developerConnection>https://github.com/byteShaft/requests.git</developerConnection>\n    <url>https://github.com/byteShaft/requests</url>\n  </scm>"
+  },
+  "github": {
+    "aatifsyed/attrs": {
+      "full_name": "aatifsyed/attrs",
+      "stargazers_count": 11,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "alexeyraspopov/picocolors": {
+      "full_name": "alexeyraspopov/picocolors",
+      "stargazers_count": 1762,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "ISC"
+      }
+    },
+    "blinxen/tomli": {
+      "full_name": "blinxen/tomli",
+      "stargazers_count": 19,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "bpmason1/flask-rs": {
+      "full_name": "bpmason1/flask-rs",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "bredele/attrs": {
+      "full_name": "bredele/attrs",
+      "stargazers_count": 2,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "bvision/express": {
+      "full_name": "bvision/express",
+      "stargazers_count": 14,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "byteShaft/requests": {
+      "full_name": "codebasepk/requestsj",
+      "stargazers_count": 2,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "cyx/requests": {
+      "full_name": "cyx/requests",
+      "stargazers_count": 55,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "databricks/click": {
+      "full_name": "databricks/click",
+      "stargazers_count": 1508,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "Apache-2.0"
+      }
+    },
+    "django/django": {
+      "full_name": "django/django",
+      "stargazers_count": 90320,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
+    "egoist/tokio": {
+      "full_name": "egoist/tokio",
+      "stargazers_count": 143,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "encode/httpx": {
+      "full_name": "encode/httpx",
+      "stargazers_count": 16134,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
+    "express-rs/express": null,
+    "expressjs/express": {
+      "full_name": "expressjs/express",
+      "stargazers_count": 69827,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "fastapi/fastapi": {
+      "full_name": "fastapi/fastapi",
+      "stargazers_count": 105683,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "fivetanley/pandas": {
+      "full_name": "fivetanley/pandas",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "httpx-rs/httpx-rs": null,
+    "hukkin/tomli": {
+      "full_name": "hukkin/tomli",
+      "stargazers_count": 580,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "JacksonTian/httpx": {
+      "full_name": "JacksonTian/httpx",
+      "stargazers_count": 50,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "jaradlight/flask": {
+      "full_name": "jaradlight/flask",
+      "stargazers_count": 9,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "joshcooper/flask": {
+      "full_name": "joshcooper/flask",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "killdream/Black": null,
+    "mark-rushakoff/click": {
+      "full_name": "mark-rushakoff/click",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "npm/security-holder": {
+      "full_name": "npm/security-holder",
+      "stargazers_count": 165,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "numpy/numpy": {
+      "full_name": "numpy/numpy",
+      "stargazers_count": 33766,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "NOASSERTION"
+      }
+    },
+    "nxpkg/fastapi": null,
+    "pallets/click": {
+      "full_name": "pallets/click",
+      "stargazers_count": 17890,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
+    "pallets/flask": {
+      "full_name": "pallets/flask",
+      "stargazers_count": 73731,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
+    "pandas-dev/pandas": {
+      "full_name": "pandas-dev/pandas",
+      "stargazers_count": 50950,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
+    "plusjade/black": {
+      "full_name": "plusjade/black",
+      "stargazers_count": 1,
+      "archived": false,
+      "fork": false,
+      "license": null
+    },
+    "psf/black": {
+      "full_name": "psf/black",
+      "stargazers_count": 42348,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "psf/requests": {
+      "full_name": "psf/requests",
+      "stargazers_count": 54968,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "Apache-2.0"
+      }
+    },
+    "pydantic/pydantic": {
+      "full_name": "pydantic/pydantic",
+      "stargazers_count": 30080,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "PyO3/rust-numpy": {
+      "full_name": "PyO3/rust-numpy",
+      "stargazers_count": 1403,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-2-Clause"
+      }
+    },
+    "PyO3/tokio": {
+      "full_name": "PyO3/tokio",
+      "stargazers_count": 244,
+      "archived": true,
+      "fork": false,
+      "license": {
+        "spdx_id": "NOASSERTION"
+      }
+    },
+    "python-attrs/attrs": {
+      "full_name": "python-attrs/attrs",
+      "stargazers_count": 5898,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "rossmacarthur/serde": {
+      "full_name": "rossmacarthur/serde",
+      "stargazers_count": 53,
+      "archived": true,
+      "fork": false,
+      "license": {
+        "spdx_id": "Apache-2.0"
+      }
+    },
+    "serde-rs/serde": {
+      "full_name": "serde-rs/serde",
+      "stargazers_count": 11262,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "Apache-2.0"
+      }
+    },
+    "sinatra/sinatra": {
+      "full_name": "sinatra/sinatra",
+      "stargazers_count": 12464,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "SoonIter/picocolors_rs": {
+      "full_name": "SoonIter/picocolors_rs",
+      "stargazers_count": 4,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "tensjs/numpy": {
+      "full_name": "tensjs/numpy",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "thestorefront/FastAPI": {
+      "full_name": "thestorefront/FastAPI",
+      "stargazers_count": 555,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "NOASSERTION"
+      }
+    },
+    "tkambler/fastapi": {
+      "full_name": "tkambler/fastapi",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "tokio-rs/tokio": {
+      "full_name": "tokio-rs/tokio",
+      "stargazers_count": 34195,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "uggedal/click": null,
+    "unshiftio/requests": {
+      "full_name": "unshiftio/requests",
+      "stargazers_count": 12,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "websperts/sinatra.js": {
+      "full_name": "websperts/sinatra.js",
+      "stargazers_count": 0,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    },
+    "wojtekmach/attrs": {
+      "full_name": "wojtekmach/attrs",
+      "stargazers_count": 17,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "MIT"
+      }
+    }
+  }
+}

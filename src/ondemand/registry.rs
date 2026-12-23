@@ -20,7 +20,6 @@ const MAX_URL_CHARS: usize = 500;
 /// Maven Central's search often times out where the other registries answer in a second.
 const MAVEN_SECONDS: u64 = 3;
 
-/// In the order that breaks a tie between registries that disagree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Registry {
     Npm,
@@ -124,13 +123,15 @@ fn go_escape(segment: &str) -> String {
 }
 
 /// The repository and homepage in one registry's metadata for `name`: the first repository link
-/// that [`clean_repo_url`] accepts, and an https homepage. `None` for an answer that is not that
-/// registry's JSON. Only the fields read are kept, so an answer of any shape costs about its size.
+/// that [`clean_repo_url`] accepts, and an https homepage. A link from the registry's repository
+/// field is taken as it is; a homepage, which many projects point at their repository, only when
+/// the repository has the package's name. `None` for an answer that is not that registry's JSON.
+/// Only the fields read are kept, so an answer of any shape costs about its size.
 pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
-    let (repos, homepage) = match registry {
+    let (repos, homepages, homepage) = match registry {
         Registry::Npm => {
             let latest: NpmLatest = serde_json::from_slice(body).ok()?;
-            (vec![latest.repository.0], latest.homepage.0)
+            (vec![latest.repository.0], vec![], latest.homepage.0)
         }
         Registry::PyPi => {
             let info = serde_json::from_slice::<PyPi>(body).ok()?.info;
@@ -145,20 +146,18 @@ pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
                     })
                     .collect()
             };
-            // Many projects link their repository only as the homepage.
-            let mut repos = project_urls(&PROJECT_URL_LABELS[..5]);
-            repos.push(info.home_page.0.clone());
-            repos.extend(project_urls(&["Homepage"]));
+            let mut homepages = vec![info.home_page.0.clone()];
+            homepages.extend(project_urls(&["Homepage"]));
             let homepage = project_urls(&["Homepage", "Documentation"])
                 .into_iter()
                 .flatten()
                 .next()
                 .or(info.home_page.0);
-            (repos, homepage)
+            (project_urls(&PROJECT_URL_LABELS[..5]), homepages, homepage)
         }
         Registry::Crates => {
             let found = serde_json::from_slice::<Crates>(body).ok()?.krate;
-            (vec![found.repository.0], found.homepage.0)
+            (vec![found.repository.0], vec![], found.homepage.0)
         }
         Registry::Packagist => {
             let packages = serde_json::from_slice::<Packagist>(body).ok()?.packages;
@@ -167,25 +166,36 @@ pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
                 .and_then(|versions| versions.0.as_ref());
             (
                 vec![latest.and_then(|latest| latest.source.0.clone())],
+                vec![],
                 latest.and_then(|latest| latest.homepage.0.clone()),
             )
         }
         Registry::RubyGems => {
             let gem: RubyGem = serde_json::from_slice(body).ok()?;
             (
-                vec![gem.source_code_uri.0, gem.homepage_uri.0.clone(), gem.bug_tracker_uri.0],
+                vec![gem.source_code_uri.0],
+                vec![gem.homepage_uri.0.clone(), gem.bug_tracker_uri.0],
                 gem.homepage_uri.0,
             )
         }
         Registry::Go => {
             let latest: GoLatest = serde_json::from_slice(body).ok()?;
-            (vec![latest.origin.0, github_module(name)], None)
+            (vec![latest.origin.0, github_module(name)], vec![], None)
         }
         Registry::Maven => return None,
     };
+    let package = name.rsplit('/').next().unwrap_or(name);
+    let named = |url: &String| {
+        clean_repo_url(url)
+            .filter(|url| register::parse_repo(url).is_ok_and(|repo| name::names_id(package, &repo.slug)))
+    };
     Some(Found {
         registry,
-        repo_url: repos.iter().flatten().find_map(|url| clean_repo_url(url)),
+        repo_url: repos
+            .iter()
+            .flatten()
+            .find_map(|url| clean_repo_url(url))
+            .or_else(|| homepages.iter().flatten().find_map(named)),
         homepage: homepage.filter(|url| url.len() <= MAX_URL_CHARS && url.starts_with("https://")),
     })
 }

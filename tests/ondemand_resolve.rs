@@ -247,12 +247,14 @@ async fn a_rejected_library_is_not_listed(app: Application) -> laravel::Result<(
     })
     .await?;
     create!(LibraryVersion::factory() { library: &library, state: VersionState::Error, error: "licence none is not an OSI-approved licence we index" }).await?;
+    let http = client::fake().with("*", 404);
 
     let body = app
         .get("/api/v2/libs/search?libraryName=widget&query=forms")
         .await
         .json();
     assert_eq!(body["results"], json!([]));
+    http.assert_sent(|request| request.url().contains("registry.npmjs.org/widget/"));
     Ok(())
 }
 
@@ -322,5 +324,39 @@ async fn an_id_lookup_cannot_claim_a_popular_name(app: Application) -> laravel::
     let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
     assert_eq!(ids.first(), Some(&"/django/django"), "{ids:?}");
     assert_eq!(lookup, Lookup::Disabled, "the operator's library is the exact match");
+    Ok(())
+}
+
+/// The reviewer's H1 probe, end to end: `requests` once indexed `unshiftio/requests`, which then
+/// answered the name for good. A served on-demand library is no exact match that stops a lookup,
+/// and the lookup now finds PyPI's repository.
+#[laravel::test(app = enabled)]
+async fn a_wrong_pick_does_not_own_its_name(_app: Application) -> laravel::Result<()> {
+    let wrong = create!(Library::factory() {
+        slug: "/unshiftio/requests",
+        title: "requests",
+        stars: 12,
+        origin: LibraryOrigin::OnDemand,
+        state: LibraryState::Active,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &wrong, state: VersionState::Finalized, generation: 1, total_snippets: 3 })
+        .await?;
+    let _http = client::fake()
+        .with(
+            "pypi.org/pypi/requests/json",
+            json!({ "info": { "project_urls": { "Source": "https://github.com/psf/requests" } } }),
+        )
+        .with(
+            "api.github.com/repos/psf/requests",
+            json!({ "stargazers_count": 54_968, "license": { "spdx_id": "Apache-2.0" } }),
+        )
+        .with("*", 404);
+    let _workflows = workflow::fake();
+
+    let (results, lookup) = retrieval::resolve_with_on_demand("requests", "sessions", DEFAULT_SEARCH_LIMIT).await?;
+    let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+    assert_eq!(ids, ["/psf/requests", "/unshiftio/requests"]);
+    assert!(matches!(lookup, Lookup::Pending { .. }), "{lookup:?}");
     Ok(())
 }

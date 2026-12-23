@@ -528,6 +528,95 @@ async fn large_histories_and_unclassified_licences_are_cloned_to_look(_app: Appl
     Ok(())
 }
 
+/// The reviewer's H1 probe, on how a wrong answer stuck: a rejection was kept under the name for a
+/// week, and a served library owned its name for good. A name's answer is checked again after
+/// `ONDEMAND_NAME_TTL_HOURS`; a library ID's rejection stays for `ONDEMAND_REJECT_TTL_HOURS`.
+#[laravel::test(app = enabled)]
+async fn a_rejection_by_name_is_checked_again_after_a_day(app: Application) -> laravel::Result<()> {
+    let http = registries(json!({ "stargazers_count": 500, "license": { "spdx_id": "BUSL-1.1" } }));
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Rejected { .. }
+    ));
+    let sent = http.sent().len();
+
+    app.travel(23.hours());
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Rejected { .. }
+    ));
+    assert_eq!(http.sent().len(), sent, "remembered for the day");
+
+    app.travel(2.hours());
+    ondemand::request_by_name("widget").await?;
+    assert!(http.sent().len() > sent, "asked again after it");
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_served_library_answers_its_name_until_the_name_is_checked_again(app: Application) -> laravel::Result<()> {
+    let _workflows = workflow::fake();
+    let _http = registries(mit());
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+    let mut version = Library::first_where(Library::slug.eq("/acme/widget"))
+        .await?
+        .unwrap()
+        .versions()
+        .first_or_fail()
+        .await?;
+    update!(version {
+        state: VersionState::Finalized,
+        generation: 1
+    })
+    .await?;
+
+    let http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "repository": "github:real/widget" }),
+        )
+        .with("api.github.com/repos/real/widget", mit())
+        .with("*", 404);
+    app.travel(23.hours());
+    assert_eq!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Ready("/acme/widget".to_owned())
+    );
+    http.assert_nothing_sent();
+
+    app.travel(2.hours());
+    assert_eq!(
+        ondemand::request_by_name("widget").await?,
+        pending("/real/widget"),
+        "the name now resolves to another repository"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_disallowed_library_does_not_keep_its_name(_app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/evil/widget",
+        title: "widget",
+        origin: LibraryOrigin::OnDemand,
+        state: LibraryState::Disallowed,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error, error: "licence none is not an OSI-approved licence we index" }).await?;
+    let _http = registries(mit());
+    let _workflows = workflow::fake();
+
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+    assert!(
+        matches!(
+            ondemand::request_by_id(&"/evil/widget".parse()?).await?,
+            Lookup::Rejected { .. }
+        ),
+        "its own ID still says why"
+    );
+    Ok(())
+}
+
 fn denying_acme() -> Application {
     on(&[("ONDEMAND_DENY", "/acme/*")])
 }
