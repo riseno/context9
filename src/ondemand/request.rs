@@ -1,7 +1,8 @@
 //! A lookup of a library nobody added. The gates run cheapest first: the name's shape, a library
-//! already on its way, what earlier lookups remembered, the caller's and everyone's quota, the
-//! pending cap, then the registries, the operator's policy and the GitHub API, and only then a
-//! write: the library row and one queued index run.
+//! already on its way, what earlier lookups remembered, the pending cap, the caller's and
+//! everyone's quota, then the registries, the operator's policy and the GitHub API, and only then
+//! a write: the library row and one queued index run, the cap checked again under one lock. A
+//! failed first run started again passes the same cap and quota.
 
 use std::time::Duration;
 
@@ -83,11 +84,8 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
     if let Some(lookup) = remembered(&key).await? {
         return Ok(lookup);
     }
-    if let Some(throttled) = spend_quota(&config).await? {
-        return Ok(throttled);
-    }
-    if pending_cap_reached(&config).await? {
-        return Ok(Lookup::Busy);
+    if let Some(stopped) = admit(&config).await? {
+        return Ok(stopped);
     }
     let lookup = match source::resolve(name).await? {
         Some(Source::Git { clone_url }) => add(LibraryKind::Git, &clone_url, 0, &config).await?,
@@ -116,11 +114,8 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     if let Some(lookup) = remembered(&key).await? {
         return Ok(lookup);
     }
-    if let Some(throttled) = spend_quota(&config).await? {
-        return Ok(throttled);
-    }
-    if pending_cap_reached(&config).await? {
-        return Ok(Lookup::Busy);
+    if let Some(stopped) = admit(&config).await? {
+        return Ok(stopped);
     }
     let url = format!("https://github.com/{owner}/{name}");
     let lookup = add(LibraryKind::Git, &url, config.min_stars_search, &config).await?;
@@ -195,6 +190,15 @@ async fn remember(key: &str, lookup: &Lookup, by_name: bool, config: &OnDemand) 
     cache::put(key, found, Duration::from_secs(minutes.saturating_mul(60))).await
 }
 
+/// What stops a lookup that would queue a run: the pending cap, checked first so a full queue
+/// costs no quota, then one attempt against the caller's network's hourly quota and everyone's.
+async fn admit(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
+    if pending_cap_reached(config).await? {
+        return Ok(Some(Lookup::Busy));
+    }
+    spend_quota(config).await
+}
+
 /// One attempt against the caller's network's hourly quota, then against everyone's.
 async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     let per_hour = |max: u64| Limit::per_hour(u32::try_from(max).unwrap_or(u32::MAX).max(1));
@@ -233,15 +237,29 @@ async fn pending_cap_reached(config: &OnDemand) -> laravel::Result<bool> {
 /// again. `None` when there is no such library.
 async fn known(slug: &str) -> laravel::Result<Option<Lookup>> {
     match status::status_of(slug).await? {
-        Some(Status::RetryDue) => locked(slug, || existing(slug)).await,
+        Some(Status::RetryDue) => retry(slug).await.map(Some),
         status => Ok(status.map(|status| lookup_of(slug, status))),
     }
 }
 
-/// [`known`] for a caller holding the library's lock.
-async fn existing(slug: &str) -> laravel::Result<Option<Lookup>> {
+/// A failed first run that is due again queues a run like a new library does: it needs room and
+/// quota, then restarts under the library's lock.
+async fn retry(slug: &str) -> laravel::Result<Lookup> {
+    let config = OnDemand::current();
+    if !config.enabled {
+        return Ok(Lookup::Disabled);
+    }
+    if let Some(stopped) = admit(&config).await? {
+        return Ok(stopped);
+    }
+    let lookup = locked(&format!("ondemand:add:{slug}"), || existing(slug, &config)).await?;
+    Ok(lookup.unwrap_or(Lookup::Unknown))
+}
+
+/// [`known`] for a caller holding the library's lock that was admitted.
+async fn existing(slug: &str, config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     match status::status_of(slug).await? {
-        Some(Status::RetryDue) => restart(slug).await.map(Some),
+        Some(Status::RetryDue) => restart(slug, config).await.map(Some),
         status => Ok(status.map(|status| lookup_of(slug, status))),
     }
 }
@@ -264,17 +282,31 @@ fn lookup_of(slug: &str, status: Status) -> Lookup {
     }
 }
 
-/// Runs `work` holding the library's lock, so two lookups of one library never both register it
-/// or both restart it; the second then finds what the first did.
-async fn locked<F, Fut, T>(slug: &str, work: F) -> laravel::Result<T>
+/// Runs `work` holding the lock `key`: a library's (`ondemand:add:{slug}`), so two lookups of one
+/// library never both register it or both restart it and the second finds what the first did, or
+/// the queue's.
+async fn locked<F, Fut, T>(key: &str, work: F) -> laravel::Result<T>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = laravel::Result<T>>,
 {
-    cache::lock(&format!("ondemand:add:{slug}"), 2.minutes())?
-        .block(30.seconds())
-        .get(work)
-        .await
+    cache::lock(key, 2.minutes())?.block(30.seconds()).get(work).await
+}
+
+/// Runs `work`, which queues a first run, when the pending cap has room, holding the lock every
+/// such run is queued under, so concurrent lookups never pass the cap together.
+async fn with_room<F, Fut>(config: &OnDemand, work: F) -> laravel::Result<Lookup>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = laravel::Result<Lookup>>,
+{
+    locked("ondemand:queue", || async {
+        match pending_cap_reached(config).await? {
+            true => Ok(Lookup::Busy),
+            false => work().await,
+        }
+    })
+    .await
 }
 
 /// The found source as a library: an existing one's status, else the operator's policy and the
@@ -283,8 +315,8 @@ async fn add(kind: LibraryKind, target: &str, min_stars: i64, config: &OnDemand)
     let Ok(slug) = register::slug_for(kind, target) else {
         return Ok(Lookup::Unknown);
     };
-    locked(&slug, || async {
-        if let Some(lookup) = existing(&slug).await? {
+    locked(&format!("ondemand:add:{slug}"), || async {
+        if let Some(lookup) = existing(&slug, config).await? {
             return Ok(lookup);
         }
         // Registry votes were host-checked in `source`; an ID or a GitHub search hit was not.
@@ -334,46 +366,48 @@ fn rejected(slug: &str, reason: &str) -> Lookup {
 }
 
 async fn start(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Result<Lookup> {
-    let registered = match register::register_on_demand(kind, target).await {
-        Ok(registered) => registered,
-        Err(RegisterError::Other(error)) => return Err(error),
-        // Taken by another repository's URL, or not a repository after all.
-        Err(RegisterError::Exists(_) | RegisterError::Invalid(_)) => return Ok(Lookup::Unknown),
-    };
-    let id = registered.version.id;
-    IndexLibraryVersion::new(id)
-        .start()
-        .unique(format!("index.{id}"))
-        .await?;
-    Ok(Lookup::Pending {
-        slug: registered.library.slug,
-        eta_seconds: config.eta_seconds,
+    with_room(config, || async {
+        let registered = match register::register_on_demand(kind, target).await {
+            Ok(registered) => registered,
+            Err(RegisterError::Other(error)) => return Err(error),
+            // Taken by another repository's URL, or not a repository after all.
+            Err(RegisterError::Exists(_) | RegisterError::Invalid(_)) => return Ok(Lookup::Unknown),
+        };
+        let id = registered.version.id;
+        IndexLibraryVersion::new(id)
+            .start()
+            .unique(format!("index.{id}"))
+            .await?;
+        Ok(Lookup::Pending {
+            slug: registered.library.slug,
+            eta_seconds: config.eta_seconds,
+        })
     })
+    .await
 }
 
 /// Starts the failed first run again: the version is queued anew, so it reads as pending.
-async fn restart(slug: &str) -> laravel::Result<Lookup> {
-    let config = OnDemand::current();
-    if !config.enabled {
-        return Ok(Lookup::Disabled);
-    }
-    let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
-    let mut version = LibraryVersion::query()
-        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
-        .first_or_fail()
+async fn restart(slug: &str, config: &OnDemand) -> laravel::Result<Lookup> {
+    with_room(config, || async {
+        let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
+        let mut version = LibraryVersion::query()
+            .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+            .first_or_fail()
+            .await?;
+        update!(version {
+            state: VersionState::Queued,
+            error: None::<String>,
+        })
         .await?;
-    update!(version {
-        state: VersionState::Queued,
-        error: None::<String>,
+        let id = version.id;
+        IndexLibraryVersion::new(id)
+            .start()
+            .unique(format!("index.{id}"))
+            .await?;
+        Ok(Lookup::Pending {
+            slug: slug.to_owned(),
+            eta_seconds: config.eta_seconds,
+        })
     })
-    .await?;
-    let id = version.id;
-    IndexLibraryVersion::new(id)
-        .start()
-        .unique(format!("index.{id}"))
-        .await?;
-    Ok(Lookup::Pending {
-        slug: slug.to_owned(),
-        eta_seconds: config.eta_seconds,
-    })
+    .await
 }

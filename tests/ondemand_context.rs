@@ -274,3 +274,27 @@ async fn disabled_keeps_todays_not_found(app: Application) -> laravel::Result<()
     http.assert_nothing_sent();
     Ok(())
 }
+
+fn full_with_one_per_ip() -> Application {
+    on(&[("ONDEMAND_MAX_PENDING", "0"), ("ONDEMAND_PER_IP_PER_HOUR", "1")])
+}
+
+/// The reviewer's L1 probe: with the pending cap reached, `query-docs` read as "no such library"
+/// and the lookup spent the network's one attempt, so the next was a 429.
+#[laravel::test(app = full_with_one_per_ip)]
+async fn a_full_queue_says_to_try_again_later(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*", 404);
+
+    let result = query_docs(&app, "/acme/widget").await;
+    assert_eq!(result["isError"], false);
+    assert!(
+        text(&result).starts_with("New libraries are being added at a limited rate."),
+        "{result}"
+    );
+
+    let response = context(&app, "/acme/other", false).await;
+    response.assert_status(503).assert_header_present("retry-after");
+    assert_eq!(response.json()["error"], "busy", "no quota was spent: not a 429");
+    http.assert_nothing_sent();
+    Ok(())
+}

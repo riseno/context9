@@ -17,7 +17,9 @@ pub async fn search(Query(params): Query<SearchParams>) -> laravel::Result<Respo
     let query = required("query", params.query.as_deref())?;
     let library_name = required("libraryName", params.library_name.as_deref())?;
     let (results, lookup) = retrieval::resolve_with_on_demand(library_name, query, DEFAULT_SEARCH_LIMIT).await?;
-    if let Lookup::Throttled { retry_after_seconds } = lookup {
+    if let Lookup::Throttled { retry_after_seconds } = lookup
+        && results.is_empty()
+    {
         return Ok(rate_limited(retry_after_seconds));
     }
     Ok(Json(SearchResponse {

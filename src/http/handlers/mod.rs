@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
+use crate::config::ondemand::OnDemand;
+use crate::ondemand::status;
 
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
 
@@ -77,6 +79,14 @@ fn rate_limited(retry_after_seconds: u64) -> Response {
     error_body("rate_limited", RATE_LIMITED_TEXT)
         .with_status(429)
         .with_header("retry-after", retry_after_seconds.to_string())
+}
+
+/// A 503 for a lookup the pending cap stopped, saying when to try again.
+fn busy() -> Response {
+    let wait = OnDemand::current().eta_seconds;
+    error_body("busy", &status::limited_text(wait))
+        .with_status(503)
+        .with_header("retry-after", wait.to_string())
 }
 
 /// Lets through the operator holding `INGEST_ADMIN_TOKEN`; the route is off while it is unset.

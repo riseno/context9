@@ -142,6 +142,14 @@ fn texts_are_single_line_and_never_empty() {
         status::rejected_text("/acme/widget", "not allowed"),
         "/acme/widget cannot be indexed: not allowed."
     );
+    assert_eq!(
+        status::limited_text(30),
+        "New libraries are being added at a limited rate. Try this lookup again in about 1 minute."
+    );
+    assert_eq!(
+        status::limited_text(3540),
+        "New libraries are being added at a limited rate. Try this lookup again in about 59 minutes."
+    );
 
     let hostile = format!("first line\nsecond\r\n\tthird {}", "x".repeat(5000));
     let reason = status::reason(Some(&hostile));
@@ -614,6 +622,75 @@ async fn a_disallowed_library_does_not_keep_its_name(_app: Application) -> larav
         ),
         "its own ID still says why"
     );
+    Ok(())
+}
+
+/// The reviewer's L3 probe: a failed run due for a retry restarted without spending quota or
+/// checking the cap. A retry is a queued run like a new one.
+fn one_per_ip_retry_in_an_hour() -> Application {
+    on(&[("ONDEMAND_PER_IP_PER_HOUR", "1"), ("ONDEMAND_RETRY_MINUTES", "60")])
+}
+
+#[laravel::test(app = one_per_ip_retry_in_an_hour)]
+async fn a_due_retry_spends_quota(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 404);
+    let workflows = workflow::fake();
+    widget(VersionState::Error, 0, Some("clone failed")).await?;
+    app.travel(61.minutes());
+    assert_eq!(ondemand::request_by_name("spend-the-one").await?, Lookup::Unknown);
+
+    assert!(matches!(
+        ondemand::request_by_id(&"/acme/widget".parse()?).await?,
+        Lookup::Throttled { .. }
+    ));
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Throttled { .. }
+    ));
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+fn one_pending_retry_in_an_hour() -> Application {
+    on(&[("ONDEMAND_MAX_PENDING", "1"), ("ONDEMAND_RETRY_MINUTES", "60")])
+}
+
+#[laravel::test(app = one_pending_retry_in_an_hour)]
+async fn a_due_retry_waits_for_room(app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    widget(VersionState::Error, 0, Some("clone failed")).await?;
+    app.travel(61.minutes());
+    let gadget =
+        create!(Library::factory() { slug: "/acme/gadget", title: "gadget", origin: LibraryOrigin::OnDemand }).await?;
+    create!(LibraryVersion::factory() { library: &gadget, state: VersionState::Queued }).await?;
+
+    assert_eq!(ondemand::request_by_id(&"/acme/widget".parse()?).await?, Lookup::Busy);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+/// Two misses at once both passed the cap check before either registered (the builder's minor).
+#[laravel::test(app = one_pending)]
+async fn concurrent_misses_never_pass_the_cap(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/gadget/*",
+            json!({ "repository": "github:acme/gadget" }),
+        )
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/*", mit())
+        .with("*", 404);
+    let _workflows = workflow::fake();
+
+    let (widget, gadget) = task::join!(ondemand::request_by_name("widget"), ondemand::request_by_name("gadget"));
+
+    let mut lookups = [widget?, gadget?];
+    lookups.sort_by_key(|lookup| matches!(lookup, Lookup::Busy));
+    assert!(matches!(lookups, [Lookup::Pending { .. }, Lookup::Busy]), "{lookups:?}");
+    assert_eq!(on_demand_count().await?, 1);
     Ok(())
 }
 

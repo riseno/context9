@@ -101,14 +101,30 @@ pub fn pending_text(slug: &str, eta_seconds: u64) -> String {
 }
 
 pub fn failed_text(slug: &str, reason: &str, retry_in_seconds: u64) -> String {
-    let minutes = retry_in_seconds.div_ceil(60).max(1);
-    let unit = if minutes == 1 { "minute" } else { "minutes" };
     format!(
-        "Indexing {slug} failed: {reason}. It will be tried again in about {minutes} {unit}. This is not an error \
-         in your request."
+        "Indexing {slug} failed: {reason}. It will be tried again in about {}. This is not an error in your \
+         request.",
+        minutes(retry_in_seconds)
     )
 }
 
 pub fn rejected_text(slug: &str, reason: &str) -> String {
     format!("{slug} cannot be indexed: {reason}.")
+}
+
+/// For a lookup the quota or the pending cap stopped: when to try again. Text rather than a tool
+/// error, which would make an agent give up.
+pub fn limited_text(retry_after_seconds: u64) -> String {
+    format!(
+        "New libraries are being added at a limited rate. Try this lookup again in about {}.",
+        minutes(retry_after_seconds)
+    )
+}
+
+/// `1 minute`, or `{n} minutes`, rounded up.
+fn minutes(seconds: u64) -> String {
+    match seconds.div_ceil(60).max(1) {
+        1 => "1 minute".to_owned(),
+        minutes => format!("{minutes} minutes"),
+    }
 }

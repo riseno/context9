@@ -2,7 +2,7 @@ use context9_core::{LibraryId, format_context};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{ApiError, rate_limited, required};
+use super::{ApiError, busy, rate_limited, required};
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::{self, Answer, ContextAnswer, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 
@@ -41,7 +41,8 @@ pub async fn show(Query(params): Query<ContextParams>) -> laravel::Result<Respon
 }
 
 /// A library being indexed, or whose first run failed and will be retried, is a 202 saying when
-/// to ask again (upstream's client shows a 202's body as a normal answer); the rest are errors.
+/// to ask again (upstream's client shows a 202's body as a normal answer); a full queue a 503 with
+/// the same; the rest are errors.
 fn unavailable(lookup: &Lookup, json: bool) -> laravel::Result<Response> {
     let (state, slug, wait, message) = match lookup {
         Lookup::Pending { slug, eta_seconds } => {
@@ -59,6 +60,7 @@ fn unavailable(lookup: &Lookup, json: bool) -> laravel::Result<Response> {
         ),
         Lookup::Rejected { slug, reason } => return Err(ApiError::Rejected(status::rejected_text(slug, reason)).into()),
         Lookup::Throttled { retry_after_seconds } => return Ok(rate_limited(*retry_after_seconds)),
+        Lookup::Busy => return Ok(busy()),
         _ => return Err(ApiError::NotFound.into()),
     };
     let response = match json {

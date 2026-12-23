@@ -360,3 +360,18 @@ async fn a_wrong_pick_does_not_own_its_name(_app: Application) -> laravel::Resul
     assert!(matches!(lookup, Lookup::Pending { .. }), "{lookup:?}");
     Ok(())
 }
+
+/// The reviewer's L2 probe: a 429 from `libs/search` threw away the results it had found.
+#[laravel::test(app = one_per_ip)]
+async fn a_throttled_search_still_lists_what_it_found(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 404);
+    seed_demo().await?;
+    app.get("/api/v2/libs/search?libraryName=dem&query=routing")
+        .await
+        .assert_ok();
+
+    let response = app.get("/api/v2/libs/search?libraryName=demo-x&query=routing").await;
+    response.assert_ok();
+    assert_eq!(response.json()["results"][0]["id"], "/acme/demo");
+    Ok(())
+}

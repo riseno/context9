@@ -51,18 +51,9 @@ async fn resolve(arguments: Value) -> Result<ToolResult, String> {
         _ => None,
     };
     match wait {
-        Some(seconds) if results.is_empty() => Ok(ToolResult::ok(limited_text(seconds))),
+        Some(seconds) if results.is_empty() => Ok(ToolResult::ok(status::limited_text(seconds))),
         _ => Ok(ToolResult::ok(tools::resolve_answer(&results))),
     }
-}
-
-/// For a lookup the quota or the pending cap stopped: when to try again. Text rather than a tool
-/// error, which would make an agent give up.
-fn limited_text(retry_after_seconds: u64) -> String {
-    format!(
-        "New libraries are being added at a limited rate. Try this lookup again in about {} minutes.",
-        retry_after_seconds.div_ceil(60).max(1)
-    )
 }
 
 struct QueryDocs;
@@ -105,8 +96,9 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
             retry_in_seconds,
         }) => Ok(ToolResult::ok(status::failed_text(&slug, &reason, retry_in_seconds))),
         Answer::Unavailable(Lookup::Throttled { retry_after_seconds }) => {
-            Ok(ToolResult::ok(limited_text(retry_after_seconds)))
+            Ok(ToolResult::ok(status::limited_text(retry_after_seconds)))
         }
+        Answer::Unavailable(Lookup::Busy) => Ok(ToolResult::ok(status::limited_text(OnDemand::current().eta_seconds))),
         Answer::Unavailable(Lookup::Rejected { slug, reason }) => Err(status::rejected_text(&slug, &reason)),
         Answer::Unavailable(_) => Err(NOT_FOUND_TEXT.to_owned()),
     }
