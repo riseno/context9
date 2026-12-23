@@ -1,7 +1,7 @@
 //! A documentation website, crawled breadth first from its start page within the start's
 //! directory, as its robots.txt allows.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use context9_parser::{Format, html_links, html_meta, markdown_links};
 use laravel::workflow;
@@ -36,6 +36,7 @@ pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
             .delay
             .max(Duration::from_secs_f64(seconds.min(MAX_CRAWL_DELAY_SECONDS)));
     }
+    let deadline = budget.deadline;
     let mut crawl = Crawl {
         scope: Scope::new(&start),
         frontier: Frontier::new(budget.max_pages, config.crawl_max_depth),
@@ -46,7 +47,7 @@ pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
         limit: None,
     };
     let _ = crawl.frontier.push(crawl.start.clone(), 0);
-    for url in sitemap_urls(&crawl.start, &crawl.robots, config.max_file_bytes).await {
+    for url in sitemap_urls(&crawl.start, &crawl.robots, config.max_file_bytes, deadline).await {
         crawl.enqueue(&crawl.start.clone(), url.as_str(), 0);
     }
 
@@ -156,8 +157,8 @@ async fn robots(start: &Url, max_bytes: u64) -> laravel::Result<Robots> {
 }
 
 /// The pages the robots.txt sitemaps on the start's host list (else `/sitemap.xml`), with one
-/// level of sitemap index. Sitemaps that fail to load are left out.
-async fn sitemap_urls(start: &Url, robots: &Robots, max_bytes: u64) -> Vec<Url> {
+/// level of sitemap index, read until the crawl's deadline. Sitemaps that fail to load are left out.
+async fn sitemap_urls(start: &Url, robots: &Robots, max_bytes: u64, deadline: Instant) -> Vec<Url> {
     let declared: Vec<Url> = robots
         .sitemaps()
         .iter()
@@ -170,7 +171,7 @@ async fn sitemap_urls(start: &Url, robots: &Robots, max_bytes: u64) -> Vec<Url> 
     };
     let mut urls = Vec::new();
     let mut children = 0;
-    while let Some(location) = pending.pop() {
+    while let Some(location) = pending.pop().filter(|_| Instant::now() < deadline) {
         let Ok(Ok(page)) = net::get(location.as_str(), max_bytes).await else {
             continue;
         };

@@ -335,6 +335,18 @@ async fn time_cap_warns_and_keeps_what_was_fetched(app: Application) -> laravel:
     Ok(())
 }
 
+#[laravel::test(app = no_time)]
+async fn sitemaps_are_not_read_past_the_time_cap(app: Application) -> laravel::Result<()> {
+    let http = site(
+        text("User-agent: *\nSitemap: https://site.test/s.xml\n"),
+        &[("/docs/", start_page())],
+    );
+    let (paths, _) = crawl(&app).await?;
+    assert_eq!(paths, ["site.test/docs/"]);
+    http.assert_not_sent(|request| request.url().ends_with("/s.xml"));
+    Ok(())
+}
+
 #[laravel::test]
 async fn redirect_off_origin_is_skipped(app: Application) -> laravel::Result<()> {
     let _http = site(
