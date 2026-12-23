@@ -7,3 +7,4 @@ pub mod pipeline;
 pub mod register;
 pub mod repo_config;
 pub mod source;
+pub mod versions;

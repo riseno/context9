@@ -13,7 +13,7 @@ use laravel::time::ToSpan;
 use crate::config::ingest::Ingest;
 use crate::ingest::repo_config::{self, DocFilter};
 use crate::ingest::source::{DocFile, Fetch};
-use crate::ingest::{files, license, net};
+use crate::ingest::{files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
 /// A shallow clone that is deleted when dropped.
@@ -116,6 +116,25 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
             git_ref.unwrap_or("HEAD")
         ))),
     }
+}
+
+/// Tags with more than this are listed in part.
+const MAX_TAGS: usize = 5000;
+
+/// The repository's tag names, at most 5000, leaving out names that are not
+/// [`versions::is_ref_name`].
+pub async fn list_tags(url: &str) -> laravel::Result<Vec<String>> {
+    let config = Ingest::current();
+    let remote = remote(url, &config).await?;
+    let args = vec!["ls-remote", "--tags", "--refs", "--", remote.url.as_str()];
+    let output = run_git_remote(&config, &remote, args).await?;
+    Ok(output
+        .lines()
+        .filter_map(|line| line.split_once('\t')?.1.strip_prefix("refs/tags/"))
+        .filter(|name| versions::is_ref_name(name))
+        .take(MAX_TAGS)
+        .map(str::to_owned)
+        .collect())
 }
 
 /// A depth-1 clone of `git_ref` (`None` for the default branch) with hooks, submodules and

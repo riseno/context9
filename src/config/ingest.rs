@@ -41,6 +41,12 @@ pub struct Ingest {
     /// The pause between two requests to a host.
     #[env("INGEST_CRAWL_DELAY_MS", default = 500)]
     pub crawl_delay_ms: u64,
+    /// Versions per library, `latest` included.
+    #[env("INGEST_MAX_VERSIONS", default = 10)]
+    pub max_versions: usize,
+    /// Snippets per library across its versions and staged generations.
+    #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
+    pub max_library_snippets: u64,
     /// The bearer token for `POST /api/v2/add/repo/{provider}`; empty turns the route off.
     #[env("INGEST_ADMIN_TOKEN", default = "")]
     pub admin_token: String,
@@ -70,6 +76,8 @@ impl fmt::Debug for Ingest {
             .field("crawl_max_depth", &self.crawl_max_depth)
             .field("crawl_max_seconds", &self.crawl_max_seconds)
             .field("crawl_delay_ms", &self.crawl_delay_ms)
+            .field("max_versions", &self.max_versions)
+            .field("max_library_snippets", &self.max_library_snippets)
             .field("admin_token", &"[redacted]")
             .finish()
     }

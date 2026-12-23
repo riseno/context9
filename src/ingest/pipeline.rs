@@ -186,12 +186,20 @@ async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> larave
 }
 
 /// Inserts one document row per file and its snippets, with no embeddings yet. Fails, staging
-/// nothing, when the files hold no snippets.
+/// nothing, when the files hold no snippets or the library would hold more than
+/// `INGEST_MAX_LIBRARY_SNIPPETS`, counting every generation of its other versions.
 pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation: i32) -> laravel::Result<Staged> {
     let base = library.repo_url.trim_end_matches('/').trim_end_matches(".git");
     let host = Host::from_url(base);
-    let max_file_bytes = Ingest::current().max_file_bytes;
+    let config = Ingest::current();
+    let max_file_bytes = config.max_file_bytes;
     db::transaction(async |_| {
+        // Two versions staging at once must not both fit under the cap; the lock ends with the
+        // transaction.
+        let library_id = library.id;
+        db::query!("SELECT pg_advisory_xact_lock(hashtextextended('context9.library.' || {library_id}, 0))")
+            .statement()
+            .await?;
         let sha = &fetch.checkout.commit_sha;
         let mut staged = Staged {
             generation,
@@ -262,6 +270,19 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         }
         if staged.snippets == 0 {
             return Err(workflow::fatal(laravel::Error::msg("no documentation snippets found")));
+        }
+        let others = LibraryVersion::query()
+            .filter(LibraryVersion::library_id.eq(library_id) & LibraryVersion::id.ne(version_id))
+            .select_column(LibraryVersion::id);
+        let held = Snippet::query()
+            .filter(Snippet::library_version_id.is_in(others))
+            .count()
+            .await?;
+        if held + staged.snippets > config.max_library_snippets {
+            return Err(workflow::fatal(laravel::Error::msg(format!(
+                "library would hold more than {} snippets across its versions",
+                config.max_library_snippets
+            ))));
         }
         Ok(staged)
     })
@@ -338,11 +359,17 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     .await
 }
 
-/// Marks the version's last run failed. The served generation, if any, keeps serving.
+/// Marks the version's last run failed and deletes what it staged. The served generation, if
+/// any, keeps serving.
 pub async fn fail(version_id: u64, message: &str) -> laravel::Result<()> {
     let Some(mut version) = LibraryVersion::find(version_id).await? else {
         return Ok(());
     };
+    // Snippets cascade with their documents.
+    Document::query()
+        .filter(Document::library_version_id.eq(version_id) & Document::generation.gt(version.generation))
+        .delete()
+        .await?;
     update!(version {
         state: VersionState::Error,
         error: message

@@ -14,6 +14,16 @@ pub enum VersionState {
     Error,
 }
 
+/// Who asked for a version: `Default` is `latest`; `Config` versions follow the default branch's
+/// `previousVersions` and go when the owner drops them; `Operator` versions stay until removed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionSource {
+    Default,
+    Config,
+    Operator,
+}
+
 #[model]
 pub struct LibraryVersion {
     pub id: u64,
@@ -23,6 +33,8 @@ pub struct LibraryVersion {
     pub commit_sha: Option<String>,
     #[default]
     pub is_default: bool,
+    #[default]
+    pub source: VersionSource,
     #[default]
     pub state: VersionState,
     pub error: Option<String>,
@@ -37,6 +49,11 @@ pub struct LibraryVersion {
     #[default]
     pub fallback: bool,
     pub indexed_at: Option<Timestamp>,
+    /// When refresh last compared the ref with `commit_sha`.
+    pub checked_at: Option<Timestamp>,
+    /// Refresh checks that failed in a row.
+    #[default]
+    pub check_failures: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

@@ -1,7 +1,8 @@
 use laravel::console::{Console, command};
 
 use crate::ingest::register::{self, RegisterError, Registered};
-use crate::models::{Library, LibraryKind, LibraryVersion, VersionState};
+use crate::ingest::versions::{self, VersionError};
+use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
 use crate::workflows::IndexLibraryVersion;
 
 /// Add a library and index its documentation.
@@ -69,6 +70,81 @@ pub async fn remove(
     library.delete().await?;
     console.success(format!("Removed {slug}."));
     Ok(())
+}
+
+/// Add a version of a git library from one of its branches or tags, and index it.
+#[command("library:version:add")]
+pub async fn version_add(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// The branch or tag; it is also the version's label.
+    git_ref: String,
+    /// Index in this process instead of queueing the run.
+    #[arg(long)]
+    sync: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let library = find(&slug).await?;
+    let version = versions::add(&library, &git_ref, VersionSource::Operator)
+        .await
+        .map_err(version_error)?;
+    console.info(format!("Added {} {}.", library.slug, version.label));
+    index(version.id, sync, console).await
+}
+
+/// Remove a version of a library with its snippets; `latest` stays.
+#[command("library:version:remove")]
+pub async fn version_remove(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// The version's label, such as `v1.2.3`.
+    label: String,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let library = find(&slug).await?;
+    versions::remove(&library, &label).await.map_err(version_error)?;
+    console.success(format!("Removed {} {label}.", library.slug));
+    Ok(())
+}
+
+/// Add the newest release tags of a git library that are not versions yet, and index them.
+#[command("library:version:discover")]
+pub async fn version_discover(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// The most tags to add.
+    #[arg(long, default_value_t = 3)]
+    limit: usize,
+    /// Index in this process instead of queueing the runs.
+    #[arg(long)]
+    sync: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let library = find(&slug).await?;
+    if library.kind != LibraryKind::Git {
+        return Err(version_error(VersionError::Invalid(
+            "only git libraries have versions".to_owned(),
+        )));
+    }
+    let tags = versions::discover(&library, limit).await?;
+    if tags.is_empty() {
+        console.info("No new release tags.");
+    }
+    for tag in tags {
+        let version = versions::add(&library, &tag, VersionSource::Operator)
+            .await
+            .map_err(version_error)?;
+        console.info(format!("Added {} {tag}.", library.slug));
+        index(version.id, sync, console).await?;
+    }
+    Ok(())
+}
+
+fn version_error(error: VersionError) -> laravel::Error {
+    match error {
+        VersionError::Other(error) => error,
+        error => laravel::Error::msg(error.to_string()),
+    }
 }
 
 async fn find(slug: &str) -> laravel::Result<Library> {

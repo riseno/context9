@@ -7,6 +7,7 @@ use crate::config::ingest::Ingest;
 use crate::ingest::host::Host;
 use crate::ingest::net;
 use crate::ingest::register::{self, RegisterError};
+use crate::ingest::versions::is_ref_name;
 use crate::models::LibraryKind;
 use crate::workflows::IndexLibraryVersion;
 
@@ -73,14 +74,4 @@ pub async fn store(Params(provider): Params<String>, request: Request) -> larave
     .unique(format!("index.{version_id}"))
     .await?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "id": slug, "state": "queued" }))))
-}
-
-/// Letters, digits and `._/-`, at most 200, not starting with `-` or `/`.
-fn is_ref_name(name: &str) -> bool {
-    name.len() <= 200
-        && !name.starts_with(['-', '/'])
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
-        && !name.is_empty()
 }

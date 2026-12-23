@@ -8,6 +8,6 @@ mod user;
 pub use document::{Document, DocumentFactory};
 pub use index_run::IndexRun;
 pub use library::{Library, LibraryFactory, LibraryKind, LibraryState};
-pub use library_version::{LibraryVersion, LibraryVersionFactory, VersionState};
+pub use library_version::{LibraryVersion, LibraryVersionFactory, VersionSource, VersionState};
 pub use snippet::{Snippet, SnippetFactory, SnippetKind};
 pub use user::{User, UserFactory};

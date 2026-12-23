@@ -100,6 +100,45 @@ impl Repo {
         rev_parse(&work, name)
     }
 
+    /// A lightweight tag `name` on `main`, pushed; returns its commit.
+    pub fn tag(&self, name: &str) -> String {
+        let work = self.work();
+        git(&work, &["tag", name]);
+        git(&work, &["push", "-q", &self.path.to_string_lossy(), name]);
+        rev_parse(&work, name)
+    }
+
+    /// Writes `files` in a new commit on `main` and pushes it; returns the commit. A file whose
+    /// content is empty is deleted.
+    pub fn advance(&self, files: &[(&str, &str)]) -> String {
+        let work = self.work();
+        for (path, content) in files {
+            let file = work.join(path);
+            if content.is_empty() {
+                std::fs::remove_file(file).unwrap();
+            } else {
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, content).unwrap();
+            }
+        }
+        git(&work, &["add", "-A"]);
+        git(
+            &work,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "advance",
+            ],
+        );
+        git(&work, &["push", "-q", &self.path.to_string_lossy(), "main"]);
+        rev_parse(&work, "HEAD")
+    }
+
     fn work(&self) -> PathBuf {
         self.path.parent().unwrap().join("work")
     }

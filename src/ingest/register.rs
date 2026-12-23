@@ -6,7 +6,8 @@ use laravel::model::create;
 use laravel::workflow::Started;
 
 use crate::ingest::host::Host;
-use crate::models::{Library, LibraryKind, LibraryVersion};
+use crate::ingest::versions;
+use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource};
 
 /// The longest text a `string` column holds, as a slug or a clone URL.
 pub(crate) const MAX_COLUMN_CHARS: usize = 255;
@@ -61,6 +62,11 @@ pub async fn register(
             "a ref and a clone URL apply to git libraries only".to_owned(),
         ));
     }
+    if git_ref.is_some_and(|name| !versions::is_ref_name(name)) {
+        return Err(RegisterError::Invalid(
+            "the ref must be a branch or tag name".to_owned(),
+        ));
+    }
     let slug = slug_for(kind, target)?;
     let (title, repo_url) = match kind {
         LibraryKind::Git => {
@@ -91,6 +97,7 @@ pub async fn register(
         label: "latest",
         git_ref: git_ref.map(str::to_owned),
         is_default: true,
+        source: VersionSource::Default,
     })
     .await?;
     Ok(Registered { library, version })
