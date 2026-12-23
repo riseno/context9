@@ -1,5 +1,6 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -285,20 +286,30 @@ struct Blob {
     size: Option<u64>,
 }
 
+/// The commit's files, sized from the objects the clone fetched: `ls-tree -l` would need the
+/// blobs it left out, which git 2.39 with lazy fetches off fails on (later versions list `BAD`).
 async fn list_tree(config: &Ingest, dir: &str) -> laravel::Result<Vec<Blob>> {
-    let tree = run_git(config, vec!["-C", dir, "ls-tree", "-r", "-l", "-z", "HEAD"]).await?;
+    let check = "--batch-check=%(objectname) %(objectsize)";
+    let objects = run_git(config, vec!["-C", dir, "cat-file", "--batch-all-objects", check]).await?;
+    let sizes: HashMap<&str, u64> = objects
+        .lines()
+        .filter_map(|line| {
+            let (id, size) = line.split_once(' ')?;
+            Some((id, size.parse().ok()?))
+        })
+        .collect();
+    let tree = run_git(config, vec!["-C", dir, "ls-tree", "-r", "-z", "HEAD"]).await?;
     Ok(tree
         .split('\0')
         .filter_map(|entry| {
             let (meta, path) = entry.split_once('\t')?;
-            let [mode, kind, _, size] = meta.split_whitespace().collect::<Vec<_>>()[..] else {
+            let [mode, kind, id] = meta.split_whitespace().collect::<Vec<_>>()[..] else {
                 return None;
             };
             Some(Blob {
                 path: path.to_owned(),
                 regular: kind == "blob" && matches!(mode, "100644" | "100755"),
-                // An unfetched blob's size is listed as `BAD`.
-                size: size.parse().ok(),
+                size: sizes.get(id).copied(),
             })
         })
         .collect())
