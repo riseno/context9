@@ -1,1 +1,288 @@
+//! Markdown documents to code and info snippets. Pure functions, no I/O.
 
+use std::ops::Range;
+
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use serde::Serialize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SnippetKind {
+    Code,
+    Info,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Snippet {
+    pub kind: SnippetKind,
+    /// The nearest heading, else the document title, else empty.
+    pub title: String,
+    /// The prose paragraph directly before a code block (at most 500 characters), else empty.
+    pub description: String,
+    /// The first word of the fence's info string.
+    pub language: Option<String>,
+    /// The code, for `Code` snippets.
+    pub code: Option<String>,
+    /// `Code`: the code. `Info`: the section's prose, as Markdown.
+    pub content: String,
+    pub token_count: u32,
+    /// GitHub-style slug of the nearest heading.
+    pub anchor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParsedDoc {
+    /// Front matter `title`, else the first H1.
+    pub title: Option<String>,
+    pub snippets: Vec<Snippet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParseOptions {
+    /// Prose sections longer than this split at block boundaries. Code is never split.
+    pub max_snippet_tokens: u32,
+}
+
+impl Default for ParseOptions {
+    fn default() -> Self {
+        Self {
+            max_snippet_tokens: 800,
+        }
+    }
+}
+
+const MIN_PROSE_CHARS: usize = 40;
+const MAX_DESCRIPTION_CHARS: usize = 500;
+
+// ponytail: 4 bytes per token approximates BPE tokenizers; swap for a real tokenizer if budgets drift.
+pub fn count_tokens(text: &str) -> u32 {
+    u32::try_from(text.len().div_ceil(4)).unwrap_or(u32::MAX)
+}
+
+pub fn parse_markdown(source: &str, options: &ParseOptions) -> ParsedDoc {
+    // Postgres text cannot hold NUL, and CommonMark replaces it with U+FFFD anyway.
+    let source = source.replace('\0', "\u{FFFD}");
+    let (front_title, body) = split_front_matter(&source);
+
+    let mut doc = Sections::new(body, options.max_snippet_tokens);
+    let mut depth = 0usize;
+    let mut top: Option<(Range<usize>, bool)> = None;
+    let mut nested_code: Vec<Range<usize>> = Vec::new();
+    let mut heading: Option<(HeadingLevel, String)> = None;
+    let mut code: Option<(Option<String>, String, Range<usize>)> = None;
+
+    for (event, range) in Parser::new_ext(body, Options::ENABLE_TABLES).into_offset_iter() {
+        match event {
+            Event::Start(tag) => {
+                if depth == 0 {
+                    let prose = matches!(tag, Tag::Paragraph | Tag::List(_) | Tag::BlockQuote(_) | Tag::Table(_));
+                    if !prose && !matches!(tag, Tag::CodeBlock(_)) {
+                        doc.last_paragraph = None;
+                    }
+                    top = Some((range.clone(), prose));
+                }
+                match tag {
+                    Tag::Heading { level, .. } => {
+                        doc.flush_section();
+                        heading = Some((level, String::new()));
+                    }
+                    Tag::CodeBlock(kind) => {
+                        let language = match kind {
+                            CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(str::to_owned),
+                            CodeBlockKind::Indented => None,
+                        };
+                        code = Some((language, String::new(), range));
+                    }
+                    _ => {}
+                }
+                depth += 1;
+            }
+            Event::End(tag) => {
+                depth = depth.saturating_sub(1);
+                match tag {
+                    TagEnd::Heading(_) => {
+                        if let Some((level, text)) = heading.take() {
+                            doc.set_heading(level, text.trim());
+                        }
+                    }
+                    TagEnd::CodeBlock => {
+                        if let Some((language, text, range)) = code.take() {
+                            doc.push_code(language, text.trim_end());
+                            nested_code.push(range);
+                        }
+                    }
+                    TagEnd::Paragraph => {
+                        doc.last_paragraph = Some(body[range].split_whitespace().collect::<Vec<_>>().join(" "));
+                    }
+                    _ => {}
+                }
+                if depth == 0 {
+                    if let Some((range, true)) = top.take() {
+                        doc.push_prose(range, &nested_code);
+                    }
+                    nested_code.clear();
+                }
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, buffer)) = heading.as_mut() {
+                    buffer.push_str(&text);
+                } else if let Some((_, buffer, _)) = code.as_mut() {
+                    buffer.push_str(&text);
+                }
+            }
+            _ => {}
+        }
+    }
+    doc.flush_section();
+
+    let title = front_title.or(doc.first_h1);
+    let mut snippets = doc.snippets;
+    if let Some(title) = &title {
+        for snippet in snippets.iter_mut().filter(|snippet| snippet.title.is_empty()) {
+            snippet.title.clone_from(title);
+        }
+    }
+    ParsedDoc { title, snippets }
+}
+
+struct Sections<'a> {
+    body: &'a str,
+    max_tokens: u32,
+    title: String,
+    anchor: Option<String>,
+    prose: Vec<String>,
+    last_paragraph: Option<String>,
+    first_h1: Option<String>,
+    snippets: Vec<Snippet>,
+}
+
+impl<'a> Sections<'a> {
+    fn new(body: &'a str, max_tokens: u32) -> Self {
+        Self {
+            body,
+            max_tokens,
+            title: String::new(),
+            anchor: None,
+            prose: Vec::new(),
+            last_paragraph: None,
+            first_h1: None,
+            snippets: Vec::new(),
+        }
+    }
+
+    fn set_heading(&mut self, level: HeadingLevel, text: &str) {
+        if level == HeadingLevel::H1 && self.first_h1.is_none() && !text.is_empty() {
+            self.first_h1 = Some(text.to_owned());
+        }
+        self.title = text.to_owned();
+        self.anchor = Some(slug(text)).filter(|anchor| !anchor.is_empty());
+        self.last_paragraph = None;
+    }
+
+    fn push_code(&mut self, language: Option<String>, code: &str) {
+        let description = self
+            .last_paragraph
+            .take()
+            .map(|text| truncate(&text, MAX_DESCRIPTION_CHARS))
+            .unwrap_or_default();
+        if code.trim().is_empty() {
+            return;
+        }
+        self.snippets.push(Snippet {
+            kind: SnippetKind::Code,
+            title: self.title.clone(),
+            token_count: count_tokens(code) + count_tokens(&description),
+            description,
+            language,
+            code: Some(code.to_owned()),
+            content: code.to_owned(),
+            anchor: self.anchor.clone(),
+        });
+    }
+
+    /// Adds a top-level prose block's source, without the code blocks nested in it.
+    fn push_prose(&mut self, range: Range<usize>, nested_code: &[Range<usize>]) {
+        let mut text = String::new();
+        let mut start = range.start;
+        for code in nested_code
+            .iter()
+            .filter(|code| code.start >= range.start && code.end <= range.end)
+        {
+            text.push_str(&self.body[start..code.start]);
+            start = code.end;
+        }
+        text.push_str(&self.body[start..range.end]);
+        let text = text.trim();
+        if !text.is_empty() {
+            self.prose.push(text.to_owned());
+        }
+    }
+
+    fn flush_section(&mut self) {
+        let blocks = std::mem::take(&mut self.prose);
+        if blocks.iter().map(|block| block.chars().count()).sum::<usize>() < MIN_PROSE_CHARS {
+            return;
+        }
+        let mut chunk = String::new();
+        for block in blocks {
+            if !chunk.is_empty() && count_tokens(&chunk) + count_tokens(&block) > self.max_tokens {
+                self.push_info(std::mem::take(&mut chunk));
+            }
+            if !chunk.is_empty() {
+                chunk.push_str("\n\n");
+            }
+            chunk.push_str(&block);
+        }
+        self.push_info(chunk);
+    }
+
+    fn push_info(&mut self, content: String) {
+        self.snippets.push(Snippet {
+            kind: SnippetKind::Info,
+            title: self.title.clone(),
+            description: String::new(),
+            language: None,
+            code: None,
+            token_count: count_tokens(&content),
+            content,
+            anchor: self.anchor.clone(),
+        });
+    }
+}
+
+/// Splits leading `---` YAML front matter from the body and reads its `title`.
+fn split_front_matter(source: &str) -> (Option<String>, &str) {
+    let Some(rest) = source.strip_prefix("---\n").or_else(|| source.strip_prefix("---\r\n")) else {
+        return (None, source);
+    };
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if matches!(line.trim_end(), "---" | "...") {
+            let title = rest[..offset]
+                .lines()
+                .find_map(|line| line.strip_prefix("title:"))
+                .map(|value| value.trim().trim_matches(['"', '\'']).to_owned())
+                .filter(|value| !value.is_empty());
+            return (title, &rest[offset + line.len()..]);
+        }
+        offset += line.len();
+    }
+    (None, source)
+}
+
+// ponytail: no `-1` suffixes for repeated headings, as GitHub adds; the link still lands on the first.
+fn slug(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+fn truncate(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}

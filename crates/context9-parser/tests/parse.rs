@@ -1,0 +1,91 @@
+use context9_parser::{ParseOptions, SnippetKind, count_tokens, parse_markdown};
+
+fn fixture(name: &str) -> String {
+    std::fs::read_to_string(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+fn parse(source: &str) -> context9_parser::ParsedDoc {
+    parse_markdown(source, &ParseOptions::default())
+}
+
+#[test]
+fn code_block_gets_heading_title_and_preceding_paragraph() {
+    let doc = parse(&fixture("basic.md"));
+    let code: Vec<_> = doc.snippets.iter().filter(|s| s.kind == SnippetKind::Code).collect();
+
+    assert_eq!(doc.title.as_deref(), Some("Router"));
+    assert_eq!(code.len(), 1);
+    assert_eq!(code[0].title, "Basic routing");
+    assert_eq!(code[0].description, "Define a route.");
+    assert_eq!(code[0].language.as_deref(), Some("rust"));
+    assert_eq!(code[0].code.as_deref(), Some("route.get(\"/\", handler);"));
+    assert_eq!(code[0].content, "route.get(\"/\", handler);");
+    assert_eq!(code[0].anchor.as_deref(), Some("basic-routing"));
+}
+
+#[test]
+fn front_matter_title_wins() {
+    let doc = parse(&fixture("frontmatter.md"));
+
+    assert_eq!(doc.title.as_deref(), Some("Guide"));
+    assert!(!doc.snippets.is_empty());
+    assert!(doc.snippets.iter().all(|s| !s.content.contains("title:")));
+}
+
+#[test]
+fn prose_sections_become_info_snippets_and_short_ones_are_skipped() {
+    let long = "Routing sends each request to a handler. ".repeat(5);
+    let doc = parse(&format!("# Short\n\nTiny text.\n\n## Long\n\n{long}\n"));
+
+    assert_eq!(doc.snippets.len(), 1);
+    let info = &doc.snippets[0];
+    assert_eq!(info.kind, SnippetKind::Info);
+    assert_eq!(info.title, "Long");
+    assert_eq!(info.content, long.trim());
+    assert_eq!(info.code, None);
+    assert_eq!(info.token_count, count_tokens(long.trim()));
+}
+
+#[test]
+fn oversize_prose_splits_but_oversize_code_does_not() {
+    let paragraph = "A paragraph about configuration that is long enough to matter here. ".repeat(2);
+    let code = "let x = 1;\n".repeat(500);
+    let source = format!("# Config\n\n{paragraph}\n\n{paragraph}\n\n{paragraph}\n\n```rust\n{code}```\n");
+    let doc = parse_markdown(&source, &ParseOptions { max_snippet_tokens: 50 });
+
+    let info = doc.snippets.iter().filter(|s| s.kind == SnippetKind::Info).count();
+    let code_snippets: Vec<_> = doc.snippets.iter().filter(|s| s.kind == SnippetKind::Code).collect();
+    assert!(info >= 2, "{info} info snippets");
+    assert_eq!(code_snippets.len(), 1);
+    assert_eq!(code_snippets[0].content, code.trim_end());
+}
+
+#[test]
+fn tricky_inputs_do_not_panic() {
+    assert_eq!(
+        parse(""),
+        context9_parser::ParsedDoc {
+            title: None,
+            snippets: vec![]
+        }
+    );
+
+    let front_matter_only = parse("---\ntitle: Only\n---\n");
+    assert_eq!(front_matter_only.title.as_deref(), Some("Only"));
+    assert!(front_matter_only.snippets.is_empty());
+
+    let unclosed = parse(&fixture("tricky.md"));
+    let code = unclosed.snippets.iter().find(|s| s.kind == SnippetKind::Code).unwrap();
+    assert_eq!(code.content, "const a = { b: '}' };");
+    assert!(code.description.contains("{like this}"));
+
+    let nul = parse("# Nul\n\n```\na\u{0}b\n```\n");
+    assert!(nul.snippets.iter().all(|s| !s.content.contains('\u{0}')));
+
+    let big = format!("```\n{}\n```\n", "x".repeat(5 * 1024 * 1024));
+    let big = parse(&big);
+    assert_eq!(big.snippets.len(), 1);
+    assert_eq!(big.snippets[0].content.len(), 5 * 1024 * 1024);
+
+    assert!(parse("```rust\n```\n").snippets.is_empty());
+}
