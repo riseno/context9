@@ -176,7 +176,7 @@ fn enabled() -> Application {
 }
 
 fn mit() -> Value {
-    json!({ "stargazers_count": 5, "size": 100, "archived": false, "license": { "spdx_id": "MIT" } })
+    json!({ "stargazers_count": 500, "archived": false, "license": { "spdx_id": "MIT" } })
 }
 
 /// npm knows `widget` as github.com/acme/widget, the GitHub API says MIT; nothing else is known.
@@ -673,6 +673,42 @@ async fn request_by_id_maps_to_github(_app: Application) -> laravel::Result<()> 
         ondemand::request_by_id(&"/acme/proprietary".parse()?).await?,
         Lookup::Rejected { .. }
     ));
+    Ok(())
+}
+
+/// The reviewer's H4 probe, first half: anyone could add any GitHub repository by its ID. An ID
+/// needs the stars a search hit needs, and a GitHub API that does not answer adds nothing.
+#[laravel::test(app = enabled)]
+async fn an_id_needs_as_many_stars_as_a_search_hit(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "api.github.com/repos/acme/small",
+            json!({ "stargazers_count": 99, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("api.github.com/repos/acme/limited", 403)
+        .with(
+            "api.github.com/repos/acme/enough",
+            json!({ "stargazers_count": 100, "license": { "spdx_id": "MIT" } }),
+        );
+    let workflows = workflow::fake();
+
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/small".parse()?).await?,
+        Lookup::Rejected {
+            slug: "/acme/small".to_owned(),
+            reason: "the repository has fewer than 100 stars".to_owned()
+        }
+    );
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/limited".parse()?).await?,
+        Lookup::Unknown
+    );
+    assert_eq!(on_demand_count().await?, 0);
+    workflows.assert_nothing_started();
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/enough".parse()?).await?,
+        pending("/acme/enough")
+    );
     Ok(())
 }
 

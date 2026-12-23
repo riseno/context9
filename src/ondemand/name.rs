@@ -35,12 +35,19 @@ pub fn normalize(name: &str) -> String {
 }
 
 /// Whether `asked` names the library with this title or slug: equal after [`normalize`] to the
-/// title or to the slug's last segment (the part after `~` for other git hosts).
+/// title, or [`names_id`].
 pub fn is_match(asked: &str, title: &str, slug: &str) -> bool {
+    let normalized = normalize(asked);
+    names_id(asked, slug) || (!normalized.is_empty() && normalized == normalize(title))
+}
+
+/// Whether `asked` is the name in the library's ID: equal after [`normalize`] to the slug's last
+/// segment (the part after `~` for other git hosts). Unlike a title, no owner writes it.
+pub fn names_id(asked: &str, slug: &str) -> bool {
     let asked = normalize(asked);
     let segment = slug.rsplit('/').next().unwrap_or_default();
     let segment = segment.rsplit('~').next().unwrap_or_default();
-    !asked.is_empty() && (asked == normalize(title) || asked == normalize(segment))
+    !asked.is_empty() && asked == normalize(segment)
 }
 
 /// The GitHub `(owner, name)` a plain `/owner/name` ID stands for, its version ignored. `None` for

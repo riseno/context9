@@ -153,8 +153,13 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         None => (library.config.clone(), library.rules.clone()),
     };
     // The source's title and description are the owner's text: Postgres refuses NUL, and the title
-    // is one line of a `string` column.
-    let title = fetch.title.as_deref().and_then(|title| clean(title, MAX_TITLE_CHARS));
+    // is one line of a `string` column. An on-demand library keeps its repository's name, so its
+    // owner cannot title it after another library.
+    let title = fetch
+        .title
+        .as_deref()
+        .filter(|_| library.origin == LibraryOrigin::Operator)
+        .and_then(|title| clean(title, MAX_TITLE_CHARS));
     let description = fetch.description.clone().unwrap_or(fresh.description);
     update!(library {
         title: title.unwrap_or(fresh.title),

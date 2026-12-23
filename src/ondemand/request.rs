@@ -90,8 +90,8 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
         return Ok(Lookup::Busy);
     }
     let lookup = match source::resolve(name).await? {
-        Some(Source::Git { clone_url }) => add(LibraryKind::Git, &clone_url, &config).await?,
-        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, &config).await?,
+        Some(Source::Git { clone_url }) => add(LibraryKind::Git, &clone_url, 0, &config).await?,
+        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, 0, &config).await?,
         None => Lookup::Unknown,
     };
     remember(&key, &lookup, &config).await?;
@@ -122,7 +122,8 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     if pending_cap_reached(&config).await? {
         return Ok(Lookup::Busy);
     }
-    let lookup = add(LibraryKind::Git, &format!("https://github.com/{owner}/{name}"), &config).await?;
+    let url = format!("https://github.com/{owner}/{name}");
+    let lookup = add(LibraryKind::Git, &url, config.min_stars_search, &config).await?;
     remember(&key, &lookup, &config).await?;
     Ok(lookup)
 }
@@ -264,8 +265,8 @@ where
 }
 
 /// The found source as a library: an existing one's status, else the operator's policy and the
-/// GitHub API's view, then the library row and its first run.
-async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Result<Lookup> {
+/// GitHub API's view (with at least `min_stars`), then the library row and its first run.
+async fn add(kind: LibraryKind, target: &str, min_stars: i64, config: &OnDemand) -> laravel::Result<Lookup> {
     let Ok(slug) = register::slug_for(kind, target) else {
         return Ok(Lookup::Unknown);
     };
@@ -278,7 +279,7 @@ async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Res
             return Ok(rejected(&slug, "it is not allowed on this server"));
         }
         if kind == LibraryKind::Git
-            && let Some(lookup) = precheck(target, &slug).await
+            && let Some(lookup) = precheck(target, &slug, min_stars).await
         {
             return Ok(lookup);
         }
@@ -288,21 +289,24 @@ async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Res
 }
 
 /// What GitHub already says about the repository, so a clone that would be refused is never
-/// made: an archived repository, or a licence GitHub names that the pipeline would refuse. No
-/// licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned file, and the size to the
-/// clone's own cap, as GitHub's `size` is the whole history. A failed API call (60 an hour
-/// without `GITHUB_TOKEN`) proves nothing: the pipeline still checks the cloned licence file.
-async fn precheck(clone_url: &str, slug: &str) -> Option<Lookup> {
+/// made: an archived repository, fewer than `min_stars`, or a licence GitHub names that the
+/// pipeline would refuse. No licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned
+/// file, and the size to the clone's own cap, as GitHub's `size` is the whole history. A failed
+/// API call (60 an hour without `GITHUB_TOKEN`) proves nothing: the pipeline still checks the
+/// cloned licence file, but a star floor it cannot check adds nothing.
+async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
         return None;
     }
     let meta = match host::find(clone_url).await {
         Ok(Some(meta)) => meta,
         Ok(None) => return Some(Lookup::Unknown),
+        Err(_) if min_stars > 0 => return Some(Lookup::Unknown),
         Err(_) => return None,
     };
     let reason = match meta.license.as_deref() {
         _ if meta.archived => "the repository is archived".to_owned(),
+        _ if meta.stars.unwrap_or(0) < min_stars => format!("the repository has fewer than {min_stars} stars"),
         Some(id) if license::known(id).is_none() => license::not_indexed(Some(id)),
         _ => return None,
     };

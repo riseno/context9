@@ -1,16 +1,24 @@
+use std::cmp::Reverse;
+
 use context9_core::{SearchResult, version};
 use laravel::db::{self, Json};
 
+use crate::models::{Library, LibraryOrigin};
 use crate::ondemand::{self, Lookup, name, status};
 
 pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
+/// The most similar libraries ranked, so one named exactly so is found among others whose titles
+/// resemble the name more.
+const RANKED: i64 = 50;
 
-/// Active libraries with a served default version whose title or slug resembles `library_name`,
-/// best match first.
-// ponytail: ranks by name alone and ignores `query`; rank by snippet relevance once names often tie.
+/// Active libraries with a served default version whose title or slug resembles `library_name`:
+/// first the ones its ID names (`name::names_id`), then by stars, then by how much the title or
+/// slug resembles the name. A title is its owner's text, so it never outranks either.
+// ponytail: ranks by name and stars and ignores `query`; rank by snippet relevance once names often tie.
 pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> laravel::Result<Vec<SearchResult>> {
     let name = library_name.trim().to_lowercase();
     let pattern = format!("%{}%", escape_like(&name));
+    let ranked = limit.max(RANKED);
     let rows = db::query!(
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
@@ -24,16 +32,19 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
              AND (GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) >= 0.2
                   OR l.slug ILIKE {pattern} OR l.title ILIKE {pattern})
            ORDER BY score DESC, v.total_snippets DESC, l.id
-           LIMIT {limit}"#
+           LIMIT {ranked}"#
     )
     .select()
     .await?;
 
-    rows.iter().map(search_result).collect()
+    let mut results = rows.iter().map(search_result).collect::<laravel::Result<Vec<_>>>()?;
+    results.sort_by_key(|result| (Reverse(name::names_id(library_name, &result.id)), Reverse(result.stars)));
+    results.truncate(usize::try_from(limit).unwrap_or(0));
+    Ok(results)
 }
 
-/// [`resolve_libraries`], and for a name no result is exactly (`name::is_match`), an on-demand
-/// lookup: a library on its way is listed first as `initial` (or `error`), with the wait in its
+/// [`resolve_libraries`], and unless an operator's library is exactly the name
+/// (`name::is_match`), an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the wait in its
 /// description and `totalSnippets` -1; a served library the name resolves to is listed first. The
 /// lookup is returned too, for the callers to word a quota or capacity stop.
 pub async fn resolve_with_on_demand(
@@ -42,10 +53,7 @@ pub async fn resolve_with_on_demand(
     limit: i64,
 ) -> laravel::Result<(Vec<SearchResult>, Lookup)> {
     let mut results = resolve_libraries(library_name, query, limit).await?;
-    if results
-        .iter()
-        .any(|result| name::is_match(library_name, &result.title, &result.id))
-    {
+    if operator_named(library_name, &results).await? {
         return Ok((results, Lookup::Disabled));
     }
     let lookup = ondemand::request_by_name(library_name).await?;
@@ -71,6 +79,25 @@ pub async fn resolve_with_on_demand(
         results.truncate(usize::try_from(limit).unwrap_or(usize::MAX).max(1));
     }
     Ok((results, lookup))
+}
+
+/// Whether one of `results` is an operator's library that is exactly `library_name`. An on-demand
+/// one is no such answer: its name is looked up again, which costs nothing while an earlier lookup
+/// is remembered.
+async fn operator_named(library_name: &str, results: &[SearchResult]) -> laravel::Result<bool> {
+    let named: Vec<&str> = results
+        .iter()
+        .filter(|result| name::is_match(library_name, &result.title, &result.id))
+        .map(|result| result.id.as_str())
+        .collect();
+    if named.is_empty() {
+        return Ok(false);
+    }
+    let operator = Library::query()
+        .filter(Library::slug.is_in(named) & Library::origin.eq(LibraryOrigin::Operator))
+        .count()
+        .await?;
+    Ok(operator > 0)
 }
 
 /// A library with nothing served yet, as a result whose description says why.

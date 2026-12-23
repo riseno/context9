@@ -105,6 +105,32 @@ async fn resolve_ranks_exact_name_first(_app: Application) -> laravel::Result<()
     Ok(())
 }
 
+/// A library named exactly so by its ID comes first, the most-starred first; a title only its
+/// owner wrote never ranks above one.
+#[laravel::test]
+async fn resolve_ranks_by_trust_before_an_owner_title(_app: Application) -> laravel::Result<()> {
+    for (slug, title, stars, snippets) in [
+        ("/acme/django-kit", "Django", 50, 900),
+        ("/evil/django", "django", 150, 500),
+        ("/django/django", "django", 84_000, 1),
+    ] {
+        let library = create!(Library::factory() { slug, title, stars, state: LibraryState::Active }).await?;
+        create!(LibraryVersion::factory() {
+            library: &library,
+            state: VersionState::Finalized,
+            generation: 1,
+            total_snippets: snippets,
+        })
+        .await?;
+    }
+
+    let results = retrieval::resolve_libraries("Django", "models", 10).await?;
+
+    let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+    assert_eq!(ids, ["/django/django", "/evil/django", "/acme/django-kit"]);
+    Ok(())
+}
+
 #[laravel::test]
 async fn hybrid_prefers_snippets_that_match_both_signals(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();

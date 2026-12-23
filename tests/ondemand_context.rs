@@ -32,7 +32,7 @@ fn one_per_ip() -> Application {
 }
 
 fn mit() -> Value {
-    json!({ "stargazers_count": 5, "license": { "spdx_id": "MIT" } })
+    json!({ "stargazers_count": 500, "license": { "spdx_id": "MIT" } })
 }
 
 /// Embeddings, and the GitHub API saying `/acme/widget` is MIT.
@@ -193,7 +193,10 @@ async fn failed_then_retried(app: Application) -> laravel::Result<()> {
 async fn rejected_is_a_404_with_the_reason(app: Application) -> laravel::Result<()> {
     let _http = github(json!({ "stargazers_count": 500, "license": { "spdx_id": "BUSL-1.1" } }));
     let workflows = workflow::fake();
-    let reason = status::rejected_text("/acme/widget", "licence BUSL-1.1 is not an OSI-approved licence we index");
+    let reason = status::rejected_text(
+        "/acme/widget",
+        "licence BUSL-1.1 is not an OSI-approved licence we index",
+    );
 
     let response = context(&app, "/acme/widget", false).await;
     response.assert_not_found();
