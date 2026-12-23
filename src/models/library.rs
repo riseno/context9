@@ -52,6 +52,14 @@ impl LibraryKind {
     }
 }
 
+/// Who added a library: an operator, or a lookup of a library nobody had added.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryOrigin {
+    Operator,
+    OnDemand,
+}
+
 #[model]
 pub struct Library {
     pub id: u64,
@@ -71,6 +79,8 @@ pub struct Library {
     pub state: LibraryState,
     /// The slug a `Redirect` library moved to.
     pub redirect_to: Option<String>,
+    #[default]
+    pub origin: LibraryOrigin,
     pub config: Option<serde_json::Value>,
     pub rules: Option<serde_json::Value>,
     pub last_indexed_at: Option<Timestamp>,
