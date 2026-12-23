@@ -3,10 +3,12 @@
 use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use context9_parser::{Format, ParseOptions, SnippetKind, example_language, parse_markdown};
 use laravel::http::client::reqwest::Url;
-use laravel::process::Process;
+use laravel::process::{OutputKind, Process};
+use laravel::stream::StreamExt;
 use laravel::task;
 use laravel::time::ToSpan;
 
@@ -61,7 +63,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         false => RepoConfig::default(),
     });
     let (filter, filter_warnings) = DocFilter::new(&config);
-    let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
+    let mut warnings = [config_warnings, filter_warnings].concat();
     if version.is_default
         && config
             .branch
@@ -131,15 +133,39 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
 
 /// Tags with more than this are listed in part.
 const MAX_TAGS: usize = 5000;
+/// Git is stopped once the tag list it prints passes this, as a remote may advertise any number.
+pub const MAX_TAG_LIST_BYTES: usize = 1024 * 1024;
 
-/// The repository's tag names, at most 5000, leaving out names that are not
-/// [`versions::is_ref_name`].
+/// The repository's tag names, at most 5000 from the first megabyte of the list, leaving out
+/// names that are not [`versions::is_ref_name`].
 pub async fn list_tags(url: &str) -> laravel::Result<Vec<String>> {
     let config = Ingest::current();
     let remote = remote(url, &config).await?;
     let args = vec!["ls-remote", "--tags", "--refs", "--", remote.url.as_str()];
-    let output = run_git_remote(&config, &remote, args).await?;
-    Ok(output
+    let mut git = git_remote(&config, &remote, args)?.quietly().start()?;
+    let mut chunks = git.chunks();
+    let mut output = Vec::new();
+    while let Some(chunk) = chunks.next().await {
+        if chunk.kind() == OutputKind::Stdout {
+            output.extend_from_slice(chunk.bytes());
+        }
+        if output.len() > MAX_TAG_LIST_BYTES {
+            break;
+        }
+    }
+    // Unread chunks would pile up in memory while git stops.
+    drop(chunks);
+    match output.len() > MAX_TAG_LIST_BYTES {
+        true => {
+            git.stop(1.seconds()).await?;
+            // The last line may be cut.
+            output.truncate(output.iter().rposition(|byte| *byte == b'\n').unwrap_or(0));
+        }
+        false => {
+            git.wait().await?.ensure_successful()?;
+        }
+    }
+    Ok(String::from_utf8_lossy(&output)
         .lines()
         .filter_map(|line| line.split_once('\t')?.1.strip_prefix("refs/tags/"))
         .filter(|name| versions::is_ref_name(name))
@@ -392,10 +418,43 @@ async fn remote(url: &str, config: &Ingest) -> laravel::Result<Remote> {
         .host_str()
         .is_some_and(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().is_err());
     let pin = (named && !addresses.is_empty()).then(|| pin_for(&parsed, &addresses));
+    if pin.is_some() {
+        ensure_git_pins(config).await?;
+    }
     Ok(Remote {
         url: parsed.into(),
         pin,
     })
+}
+
+/// Git ignores a `-c` key it does not know, so a git without `http.curloptResolve` would look the
+/// host up again; it is refused for remote URLs. Checked once per process.
+async fn ensure_git_pins(config: &Ingest) -> laravel::Result<()> {
+    static VERSION: OnceLock<String> = OnceLock::new();
+    let version = match VERSION.get() {
+        Some(version) => version,
+        None => {
+            let output = run_git(config, vec!["--version"]).await?;
+            VERSION.get_or_init(|| output.trim().to_owned())
+        }
+    };
+    match pins_addresses(version) {
+        true => Ok(()),
+        false => Err(laravel::Error::msg(format!(
+            "{version} cannot pin a remote's address; context9 needs git 2.37 or newer"
+        ))),
+    }
+}
+
+/// Whether `git --version` names a git with `http.curloptResolve` (2.37 or newer).
+pub fn pins_addresses(version: &str) -> bool {
+    let mut numbers = version
+        .trim()
+        .strip_prefix("git version ")
+        .unwrap_or_default()
+        .split(['.', ' '])
+        .map(str::parse::<u32>);
+    matches!((numbers.next(), numbers.next()), (Some(Ok(major)), Some(Ok(minor))) if (major, minor) >= (2, 37))
 }
 
 /// `host:port:address[,address]`, the form `http.curloptResolve` takes, with the URL's port or 443.

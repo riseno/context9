@@ -23,6 +23,38 @@ fn repo() -> Repo {
     ])
 }
 
+#[laravel::test]
+async fn the_tag_list_is_read_up_to_its_byte_cap(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let head = repo.head();
+    // More than the cap of names git takes and `is_ref_name` refuses (`+`), sorted before `v1.0.0`.
+    let junk = format!("a+{}", "a".repeat(150));
+    let mut refs: String = (0..git::MAX_TAG_LIST_BYTES / junk.len() + 100)
+        .map(|index| format!("{head} refs/tags/{junk}{index:06}\n"))
+        .collect();
+    refs.push_str(&format!("{head} refs/tags/v1.0.0\n"));
+    std::fs::write(repo.path.join("packed-refs"), refs)?;
+
+    let tags = git::list_tags(&repo.url()).await?;
+
+    assert!(tags.is_empty(), "git was stopped before `v1.0.0`: {tags:?}");
+    Ok(())
+}
+
+#[test]
+fn pinning_needs_git_2_37() {
+    for old in ["git version 2.34.1", "git version 2.36.6", "not git", ""] {
+        assert!(!git::pins_addresses(old), "{old}");
+    }
+    for new in [
+        "git version 2.37.0",
+        "git version 2.50.1 (Apple Git-155)\n",
+        "git version 3.0.0",
+    ] {
+        assert!(git::pins_addresses(new), "{new}");
+    }
+}
+
 fn small_caps() -> Application {
     app::testing::configure()
         .with_env("INGEST_MAX_FILE_BYTES", "1000")
