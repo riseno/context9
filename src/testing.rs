@@ -17,6 +17,7 @@ pub fn configure() -> ApplicationBuilder {
             ("CACHE_STORE", "memory"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
+            ("INGEST_ALLOW_LOCAL", "true"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
             ("QUEUE_CONNECTION", "sync"),
@@ -25,5 +26,9 @@ pub fn configure() -> ApplicationBuilder {
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
+        .with_env(
+            "INGEST_WORK_DIR",
+            std::env::temp_dir().join("context9-ingest").to_string_lossy(),
+        )
         .refresh_database()
 }

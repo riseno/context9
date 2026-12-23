@@ -1,0 +1,143 @@
+mod support;
+
+use std::io::Read;
+use std::net::TcpListener;
+
+use app::ingest::{git, license};
+use laravel::testing::prelude::*;
+use support::git::Repo;
+
+const MIT: &str =
+    "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software...";
+
+fn repo() -> Repo {
+    Repo::new(&[
+        ("README.md", "# Demo\n\nA demo repository."),
+        ("docs/a.md", "# A\n\nSome docs."),
+        ("docs/big.md", &"x".repeat(2000)),
+        ("docs/notes.txt", "not markdown"),
+        ("node_modules/x.md", "# Vendored"),
+        ("LICENSE", MIT),
+    ])
+}
+
+fn small_caps() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_MAX_FILE_BYTES", "1000")
+        .create()
+}
+
+fn one_file_cap() -> Application {
+    app::testing::configure().with_env("INGEST_MAX_FILES", "1").create()
+}
+
+fn remote_only() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_ALLOW_LOCAL", "false")
+        .create()
+}
+
+fn one_second_timeout() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_CLONE_TIMEOUT_SECONDS", "1")
+        .create()
+}
+
+#[laravel::test]
+async fn clone_returns_sha_and_removes_dir_on_drop(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let checkout = git::clone_shallow(&repo.url(), None).await?;
+    let dir = checkout.dir.clone();
+
+    assert_eq!(checkout.commit_sha, repo.head());
+    assert_eq!(checkout.ref_name, "main");
+    assert!(dir.join("README.md").exists());
+    assert!(!dir.join(".git/hooks").exists(), "the checkout must not install hooks");
+
+    drop(checkout);
+    assert!(!dir.exists());
+    Ok(())
+}
+
+#[laravel::test(app = small_caps)]
+async fn doc_files_filters_and_sorts(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let checkout = git::clone_shallow(&repo.url(), None).await?;
+
+    let files = git::doc_files(&checkout)?;
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["README.md", "docs/a.md"]);
+    assert_eq!(files[1].bytes, 15);
+    Ok(())
+}
+
+#[laravel::test(app = one_file_cap)]
+async fn doc_files_enforces_the_file_cap(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let checkout = git::clone_shallow(&repo.url(), None).await?;
+
+    let error = git::doc_files(&checkout).expect_err("too many files");
+    assert!(error.to_string().contains("too many documentation files"), "{error}");
+    Ok(())
+}
+
+#[laravel::test(app = remote_only)]
+async fn https_only_unless_local_allowed(_app: Application) {
+    let repo = repo();
+    for url in [
+        repo.url(),
+        "http://example.com/acme/docs.git".to_owned(),
+        "--upload-pack=touch".to_owned(),
+    ] {
+        let error = git::clone_shallow(&url, None).await.expect_err("rejected");
+        assert!(error.to_string().contains("https://"), "{error}");
+        assert!(git::resolve_ref(&url, None).await.is_err());
+    }
+}
+
+#[laravel::test(app = one_second_timeout)]
+async fn clone_times_out_and_errors_cleanly(_app: Application) {
+    // Accepts the connection and never answers the TLS handshake.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.read(&mut [0; 1024]);
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        }
+    });
+
+    let error = git::clone_shallow(&format!("https://127.0.0.1:{port}/acme/docs.git"), None)
+        .await
+        .expect_err("timed out");
+    assert!(error.to_string().contains("timeout"), "{error}");
+}
+
+#[laravel::test]
+async fn resolve_ref_matches_clone_sha(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+
+    let (sha, ref_name) = git::resolve_ref(&repo.url(), None).await?;
+    assert_eq!(sha, repo.head());
+    assert_eq!(ref_name, "main");
+
+    let (sha, _) = git::resolve_ref(&repo.url(), Some("main")).await?;
+    assert_eq!(sha, git::clone_shallow(&repo.url(), Some("main")).await?.commit_sha);
+    Ok(())
+}
+
+#[laravel::test]
+fn license_detects_mit_and_returns_none_for_unknown() {
+    let dir = std::env::temp_dir()
+        .join("context9-license")
+        .join(laravel::str::ulid().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+
+    assert_eq!(license::detect(&dir), None);
+    std::fs::write(dir.join("LICENSE.md"), MIT).unwrap();
+    assert_eq!(license::detect(&dir).as_deref(), Some("MIT"));
+    std::fs::write(dir.join("LICENSE.md"), "All rights reserved.").unwrap();
+    assert_eq!(license::detect(&dir), None);
+
+    std::fs::remove_dir_all(&dir).unwrap();
+}
