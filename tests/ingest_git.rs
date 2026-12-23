@@ -5,10 +5,8 @@ use std::net::TcpListener;
 
 use app::ingest::{git, license};
 use laravel::testing::prelude::*;
+use support::MIT;
 use support::git::Repo;
-
-const MIT: &str =
-    "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software...";
 
 fn repo() -> Repo {
     Repo::new(&[

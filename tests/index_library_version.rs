@@ -1,0 +1,215 @@
+mod support;
+
+use app::models::{Library, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::workflows::IndexLibraryVersion;
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use support::git::Repo;
+use support::{MIT, fake_embeddings};
+
+fn docs_repo() -> Repo {
+    Repo::new(&[
+        (
+            "README.md",
+            "# Demo\n\n[![CI](https://example.com/badge.svg)](https://example.com)\n\n* [Routing](docs/routing.md)\n\n[Demo](https://example.com) is a library for routing docs.\n",
+        ),
+        (
+            "docs/routing.md",
+            "# Routing\n\nDefine routes with closures and handlers in your app.\n\n```rust\nroute.get(\"/\", home);\n```\n",
+        ),
+        (
+            "docs/tricky.md",
+            "# Tricky\n\nBraces {x}, 'quotes', \"double\" and a NUL \u{0} in prose.\n\n```js\nconst a = { b: '}' };\n```\n",
+        ),
+        ("LICENSE", MIT),
+    ])
+}
+
+async fn version_for(url: &str) -> laravel::Result<LibraryVersion> {
+    let library = create!(Library {
+        slug: "/acme/demo",
+        title: "demo",
+        description: "",
+        repo_url: url
+    })
+    .await?;
+    create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await
+}
+
+async fn count(version_id: u64, generation: i32) -> laravel::Result<i64> {
+    let snippets = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version_id) & Snippet::generation.eq(generation))
+        .count()
+        .await?;
+    Ok(snippets as i64)
+}
+
+#[laravel::test]
+async fn indexes_a_repo_end_to_end(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.state, VersionState::Finalized);
+    assert_eq!(version.generation, 1);
+    assert_eq!(version.commit_sha.as_deref(), Some(repo.head().as_str()));
+    let snippets = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id))
+        .get()
+        .await?;
+    assert!(snippets.len() >= 4, "{} snippets", snippets.len());
+    assert_eq!(version.total_snippets, snippets.len() as i64);
+    assert!(
+        snippets
+            .iter()
+            .all(|snippet| snippet.embedding.is_some() && snippet.generation == 1)
+    );
+    let routing = format!("/blob/{}/docs/routing.md#routing", repo.head());
+    assert!(snippets.iter().any(|snippet| snippet.source_url.ends_with(&routing)));
+    assert!(snippets.iter().any(|snippet| snippet.content.contains("{ b: '}' }")));
+
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.state, LibraryState::Active);
+    assert_eq!(library.license.as_deref(), Some("MIT"));
+    assert_eq!(
+        library.description,
+        "[Demo](https://example.com) is a library for routing docs."
+    );
+    assert_eq!(library.default_branch.as_deref(), Some("main"));
+    app.assert_database_has(
+        "index_runs",
+        json!({ "library_version_id": version.id, "stage": "finalized" }),
+    )
+    .await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn reindex_swaps_generations_atomically(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_for(&repo.url()).await?;
+    let index = || IndexLibraryVersion {
+        library_version_id: version.id,
+    };
+    app.workflow(index()).await.assert_completed();
+    let served = count(version.id, 1).await?;
+
+    // Staged and embedded but not finalized: readers still get generation 1.
+    app.workflow(index()).with_step("finalize", ()).await.assert_completed();
+    assert_eq!(LibraryVersion::find_or_fail(version.id).await?.generation, 1);
+    assert_eq!(count(version.id, 1).await?, served);
+    assert_eq!(count(version.id, 2).await?, served);
+
+    app.workflow(index()).await.assert_completed();
+    assert_eq!(LibraryVersion::find_or_fail(version.id).await?.generation, 2);
+    assert_eq!(count(version.id, 1).await?, 0);
+    assert_eq!(count(version.id, 2).await?, served);
+    Ok(())
+}
+
+#[laravel::test]
+async fn failed_clone_keeps_previous_generation(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_for(&repo.url()).await?;
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+    let served = count(version.id, 1).await?;
+    let mut library = Library::find_or_fail(version.library_id).await?;
+    update!(library {
+        repo_url: format!("{}-missing", repo.url())
+    })
+    .await?;
+
+    let run = app
+        .workflow(IndexLibraryVersion {
+            library_version_id: version.id,
+        })
+        .await;
+    run.assert_retrying("fetch and parse");
+    for _ in 0..2 {
+        app.travel(2.minutes());
+        run.advance().await;
+    }
+    run.assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.state, VersionState::Error);
+    assert!(version.error.is_some_and(|error| error.contains("missing")));
+    assert_eq!(version.generation, 1);
+    assert_eq!(count(version.id, 1).await?, served);
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Active
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn repo_without_docs_errors(app: Application) -> laravel::Result<()> {
+    let repo = Repo::new(&[("src/main.rs", "fn main() {}\n")]);
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.state, VersionState::Error);
+    assert_eq!(version.error.as_deref(), Some("no documentation files found"));
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Queued
+    );
+    app.assert_database_has(
+        "index_runs",
+        json!({ "library_version_id": version.id, "stage": "failed" }),
+    )
+    .await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn library_add_command_creates_rows_and_starts_workflow(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+
+    app.command(&format!("library:add Acme/Demo --sync --url {}", repo.url()))
+        .await
+        .assert_successful();
+
+    let library = Library::first_where(Library::slug.eq("/acme/demo"))
+        .await?
+        .expect("library");
+    assert_eq!(library.title, "Demo");
+    assert_eq!(library.state, LibraryState::Active);
+    let version = LibraryVersion::first_where(LibraryVersion::library_id.eq(library.id))
+        .await?
+        .expect("version");
+    assert_eq!(version.state, VersionState::Finalized);
+    assert!(version.is_default);
+
+    app.command("library:add acme/demo").await.assert_failed();
+    app.command("library:remove /acme/demo").await.assert_successful();
+    app.assert_database_empty("libraries").await;
+    Ok(())
+}
