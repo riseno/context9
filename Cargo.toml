@@ -14,6 +14,7 @@ name = "app"
 members = ["crates/*"]
 
 [dependencies]
+laravel-ai = { path = "crates/laravel-ai" }
 laravel-rust = { version = "0.4", features = ["database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
