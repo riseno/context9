@@ -115,6 +115,36 @@ async fn previous_versions_start_runs_for_new_config_versions(app: Application) 
     Ok(())
 }
 
+/// The reviewer's M1 probe: an on-demand repository's `previousVersions` queued up to nine runs,
+/// with no quota spent and no cap checked.
+#[laravel::test]
+async fn an_on_demand_library_indexes_its_default_branch_only(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        ("docs/guide.md", OLD),
+        ("LICENSE", support::MIT),
+        ("context9.json", r#"{"previousVersions":[{"tag":"v1"}]}"#),
+    ]);
+    repo.tag("v1");
+    let (mut library, latest) = library_for(&repo).await?;
+    laravel::model::update!(library {
+        origin: app::models::LibraryOrigin::OnDemand
+    })
+    .await?;
+    let workflows = workflow::fake();
+
+    index(&app, latest.id).await;
+
+    assert!(version_labelled(&library, "v1").await?.is_none());
+    workflows.assert_nothing_started();
+    let warnings = warnings_of(latest.id).await?;
+    assert!(
+        warnings.contains(&"`previousVersions` is not applied to a library added on demand".to_owned()),
+        "{warnings:?}"
+    );
+    Ok(())
+}
+
 #[laravel::test]
 async fn previous_versions_are_indexed_on_the_sync_queue(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();

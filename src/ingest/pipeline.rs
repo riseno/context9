@@ -172,8 +172,14 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     })
     .await?;
 
-    let synced = match (&fetch.config, library.kind) {
-        (Some(config), LibraryKind::Git) => versions::sync_config(&library, config).await?,
+    // An on-demand library indexes its default branch only: its lookup paid for one run, not for
+    // every version its owner lists. An operator may add versions to it.
+    let synced = match (&fetch.config, library.kind, library.origin) {
+        (Some(config), LibraryKind::Git, LibraryOrigin::Operator) => versions::sync_config(&library, config).await?,
+        (Some(config), LibraryKind::Git, LibraryOrigin::OnDemand) if !config.previous_versions.is_empty() => Synced {
+            warnings: vec!["`previousVersions` is not applied to a library added on demand".to_owned()],
+            ..Synced::default()
+        },
         _ => Synced::default(),
     };
     fetch.warnings.extend(synced.warnings);
