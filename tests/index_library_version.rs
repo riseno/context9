@@ -338,11 +338,11 @@ async fn source_urls_are_percent_encoded(app: Application) -> laravel::Result<()
 #[laravel::test]
 async fn unsupported_kind_fails_with_a_clear_error(app: Application) -> laravel::Result<()> {
     let library = create!(Library {
-        slug: "/openapi/api.test",
-        kind: LibraryKind::Openapi,
-        title: "API",
+        slug: "/websites/docs.test",
+        kind: LibraryKind::Website,
+        title: "Docs",
         description: "",
-        repo_url: "https://api.test/openapi.json"
+        repo_url: "https://docs.test/"
     })
     .await?;
     let version = create!(LibraryVersion {
@@ -360,7 +360,7 @@ async fn unsupported_kind_fails_with_a_clear_error(app: Application) -> laravel:
 
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!(version.state, VersionState::Error);
-    assert_eq!(version.error.as_deref(), Some("openapi sources are not supported yet"));
+    assert_eq!(version.error.as_deref(), Some("website sources are not supported yet"));
     Ok(())
 }
 

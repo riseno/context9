@@ -20,6 +20,9 @@ pub struct Ingest {
     /// The most a clone may transfer and write to disk.
     #[env("INGEST_MAX_CLONE_BYTES", default = 200_000_000)]
     pub max_clone_bytes: u64,
+    /// The most an OpenAPI spec may be; specs are often larger than a doc file.
+    #[env("INGEST_MAX_SPEC_BYTES", default = 5_000_000)]
+    pub max_spec_bytes: u64,
     /// Per HTTP request, redirect hops counted separately.
     #[env("INGEST_HTTP_TIMEOUT_SECONDS", default = 15)]
     pub http_timeout_seconds: u64,

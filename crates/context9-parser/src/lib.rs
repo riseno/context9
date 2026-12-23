@@ -4,6 +4,7 @@ mod format;
 mod html;
 mod ipynb;
 mod mdx;
+mod openapi;
 mod rst;
 
 use std::ops::Range;
@@ -15,6 +16,7 @@ pub use format::{Format, parse};
 pub use html::{HtmlMeta, html_links, html_meta, parse_html};
 pub use ipynb::parse_ipynb;
 pub use mdx::parse_mdx;
+pub use openapi::{OpenapiInfo, openapi_info, parse_openapi};
 pub use rst::parse_rst;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -313,7 +315,7 @@ fn split_front_matter(source: &str) -> (Option<String>, &str) {
 }
 
 // ponytail: no `-1` suffixes for repeated headings, as GitHub adds; the link still lands on the first.
-fn slug(heading: &str) -> String {
+pub(crate) fn slug(heading: &str) -> String {
     heading
         .to_lowercase()
         .chars()

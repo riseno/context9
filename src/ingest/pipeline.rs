@@ -153,7 +153,8 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             ..Staged::default()
         };
         for file in &fetch.files {
-            let bytes = files::read_bounded(&file.abs, max_file_bytes)?;
+            // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
+            let bytes = files::read_bounded(&file.abs, file.bytes.max(max_file_bytes))?;
             // ponytail: parses on the worker's async thread; move to spawn_blocking if large docs stall it.
             let text = String::from_utf8_lossy(&bytes);
             let parsed = context9_parser::parse(file.format, &file.path, &text, &ParseOptions::default());

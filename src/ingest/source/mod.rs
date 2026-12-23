@@ -1,6 +1,7 @@
 //! Fetching a library's documentation, one module per `LibraryKind`.
 
 mod llms;
+mod openapi;
 pub mod pages;
 
 use std::path::PathBuf;
@@ -43,6 +44,7 @@ pub async fn fetch(library: &Library, version: &LibraryVersion) -> laravel::Resu
     match library.kind {
         LibraryKind::Git => git::fetch_git(library, version).await,
         LibraryKind::Llmstxt => llms::fetch_llms(library).await,
+        LibraryKind::Openapi => openapi::fetch_openapi(library).await,
         kind => Err(workflow::fatal(laravel::Error::msg(format!(
             "{} sources are not supported yet",
             kind.as_str()

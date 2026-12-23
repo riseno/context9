@@ -19,6 +19,8 @@ pub struct Budget {
     pub max_pages: usize,
     /// Bytes of the pages kept.
     pub max_bytes: u64,
+    /// Bytes of one page.
+    pub max_page_bytes: u64,
     /// Checked before each request.
     pub deadline: Instant,
     /// The pause between two requests.
@@ -31,6 +33,7 @@ impl Budget {
         Budget {
             max_pages: config.crawl_max_pages,
             max_bytes: config.max_total_bytes,
+            max_page_bytes: config.max_file_bytes,
             deadline: Instant::now() + Duration::from_secs(config.crawl_max_seconds),
             delay: Duration::from_millis(config.crawl_delay_ms),
         }
@@ -46,7 +49,6 @@ pub struct PageStore {
     bytes: u64,
     pages: usize,
     budget: Budget,
-    max_file_bytes: u64,
     last_request: Option<Instant>,
     /// The limit that ended the crawl.
     exhausted: Option<&'static str>,
@@ -69,7 +71,6 @@ impl PageStore {
             bytes: 0,
             pages: 0,
             budget,
-            max_file_bytes: config.max_file_bytes,
             last_request: None,
             exhausted: None,
             warnings: Vec::new(),
@@ -81,7 +82,7 @@ impl PageStore {
         self.request(url).await.map_err(workflow::fatal)
     }
 
-    /// Waits out the delay, then fetches `url` within `INGEST_MAX_FILE_BYTES`. `None` and a
+    /// Waits out the delay, then fetches `url` within the page cap. `None` and a
     /// warning when the budget is spent or the fetch fails.
     pub async fn get(&mut self, url: &str) -> Option<Page> {
         if self.exhausted.is_none() {
@@ -110,7 +111,7 @@ impl PageStore {
         }
         self.last_request = Some(Instant::now());
         self.pages += 1;
-        net::fetch(url, self.max_file_bytes).await
+        net::fetch(url, self.budget.max_page_bytes).await
     }
 
     /// Stores `page.body` as `{host}{path}`, linked to the page's URL. A page already stored is

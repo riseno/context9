@@ -1,4 +1,4 @@
-use crate::{ParseOptions, ParsedDoc, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_rst};
+use crate::{ParseOptions, ParsedDoc, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_openapi, parse_rst};
 
 /// The kinds of documents the parser reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +10,8 @@ pub enum Format {
     Html,
     /// An `llms.txt` index, which is Markdown; never inferred from a path.
     Llms,
+    /// An OpenAPI 3.x spec, JSON or YAML; never inferred from a path.
+    Openapi,
 }
 
 impl Format {
@@ -34,6 +36,7 @@ impl Format {
             Format::Rst => "rst",
             Format::Html => "html",
             Format::Llms => "llms",
+            Format::Openapi => "openapi",
         }
     }
 }
@@ -46,5 +49,6 @@ pub fn parse(format: Format, _path: &str, source: &str, options: &ParseOptions) 
         Format::Ipynb => parse_ipynb(source, options),
         Format::Rst => parse_rst(source, options),
         Format::Html => parse_html(source, options),
+        Format::Openapi => parse_openapi(source, options),
     }
 }

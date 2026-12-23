@@ -10,4 +10,6 @@ publish = false
 htmd = "0.8.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# Operations and properties keep the spec's order.
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
