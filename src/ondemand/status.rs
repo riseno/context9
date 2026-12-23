@@ -1,0 +1,104 @@
+//! Where a library stands on its way to being served, and what an agent is told meanwhile.
+
+use laravel::time::Timestamp;
+
+use crate::config::ondemand::OnDemand;
+use crate::models::{Library, LibraryState, LibraryVersion, VersionState};
+
+/// The shortest "ask again" wait, so an agent never polls in a tight loop.
+const MIN_ETA_SECONDS: u64 = 15;
+const MAX_REASON_CHARS: usize = 200;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// The default version is served.
+    Ready,
+    /// Queued or indexing, nothing served yet.
+    Pending { eta_seconds: u64 },
+    /// The first run failed; the next lookup after the retry delay starts another.
+    Failed { reason: String, retry_in_seconds: u64 },
+    /// The first run failed and the retry delay has passed.
+    RetryDue,
+    /// Disallowed: by its owner, or by the licence check.
+    Rejected { reason: String },
+}
+
+/// The status of the library with this ID, `None` when there is none.
+pub async fn status_of(slug: &str) -> laravel::Result<Option<Status>> {
+    let Some(library) = Library::first_where(Library::slug.eq(slug)).await? else {
+        return Ok(None);
+    };
+    let version = LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+        .first()
+        .await?;
+    let error = version.as_ref().and_then(|version| version.error.clone());
+    if library.state == LibraryState::Disallowed {
+        return Ok(Some(Status::Rejected {
+            reason: reason(error.as_deref()),
+        }));
+    }
+    let Some(version) = version else {
+        return Ok(Some(pending(laravel::now().timestamp())));
+    };
+    if version.generation > 0 {
+        return Ok(Some(Status::Ready));
+    }
+    let config = OnDemand::current();
+    if version.state == VersionState::Error {
+        let retry_in = (config.retry_minutes * 60).saturating_sub(seconds_since(version.updated_at));
+        return Ok(Some(match retry_in {
+            0 => Status::RetryDue,
+            seconds => Status::Failed {
+                reason: reason(error.as_deref()),
+                retry_in_seconds: seconds,
+            },
+        }));
+    }
+    Ok(Some(pending(version.created_at)))
+}
+
+fn pending(since: Timestamp) -> Status {
+    let eta = OnDemand::current().eta_seconds.saturating_sub(seconds_since(since));
+    Status::Pending {
+        eta_seconds: eta.max(MIN_ETA_SECONDS),
+    }
+}
+
+fn seconds_since(at: Timestamp) -> u64 {
+    u64::try_from(laravel::now().timestamp().duration_since(at).as_secs()).unwrap_or(0)
+}
+
+/// A run's error as one line of at most 200 characters, without a final period.
+pub fn reason(error: Option<&str>) -> String {
+    let line = error
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line: String = line.chars().take(MAX_REASON_CHARS).collect();
+    match line.trim_end_matches('.') {
+        "" => "the indexer gave no reason".to_owned(),
+        line => line.to_owned(),
+    }
+}
+
+pub fn pending_text(slug: &str, eta_seconds: u64) -> String {
+    format!(
+        "{slug} is being indexed. This is not an error. Ask again in about {eta_seconds} seconds with the same \
+         library ID; until then there is no documentation to return."
+    )
+}
+
+pub fn failed_text(slug: &str, reason: &str, retry_in_seconds: u64) -> String {
+    let minutes = retry_in_seconds.div_ceil(60).max(1);
+    let unit = if minutes == 1 { "minute" } else { "minutes" };
+    format!(
+        "Indexing {slug} failed: {reason}. It will be tried again in about {minutes} {unit}. This is not an error \
+         in your request."
+    )
+}
+
+pub fn rejected_text(slug: &str, reason: &str) -> String {
+    format!("{slug} cannot be indexed: {reason}.")
+}

@@ -4,3 +4,4 @@ pub mod name;
 pub mod policy;
 pub mod registry;
 pub mod source;
+pub mod status;
