@@ -2,7 +2,7 @@
 
 Free, MIT, self-hostable alternative to [Context7](https://github.com/upstash/context7): up-to-date library docs for AI coding agents, served over MCP. Stack: **Laravel for Rust** (Laravel Rust).
 
-Status: plan only. Nothing is implemented. No GitHub remote exists; the repo stays local until the owner decides (see [Open questions](#7-open-questions-for-the-owner)).
+Status: plan only. Nothing is implemented. No GitHub remote exists; the repo stays private/local until M5 is done (see [Decisions](#7-decisions-owner-resolved)).
 
 ## 0. Findings this plan rests on
 
@@ -38,7 +38,6 @@ Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rus
 | Docs parsing/chunking | Nothing | **Crate: `context9-parser`** (framework-agnostic, publishable) |
 | Website crawler | Nothing | **Package: `laravel-crawler`** (M2) |
 | Git host metadata (stars, license, default branch) | `laravel-jit` has GitHub/GitLab/Bitbucket providers (access management; check whether it exposes repo metadata) | thin client if not |
-| Local-only mode without Postgres | SQLite supported but no vector support | optional `sqlite-vec` backend, backlog T41 |
 
 ## 1. Architecture
 
@@ -64,10 +63,10 @@ Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rus
 
 Workspace crates:
 
-- `crates/context9-core`: DTOs for the `/v2` API, library-ID parser, API client. No framework dependency.
+- `crates/context9-core`: DTOs for the `/v2` API, library-ID parser, text formatters, MCP tool definitions. No framework dependency.
 - `crates/context9-parser`: md/mdx/rst/html/ipynb to sections and code blocks, plus chunker and token counter. Publishable.
 - `crates/context9-cli`: binary `context9`: `mcp` (stdio proxy to an API URL), `search`, `docs`, `add`. Thin and needs no database, so users install a small binary.
-- `crates/context9-server`: the Laravel Rust app (lib named `app`, like `origin`): models, handlers, jobs, workflows, console commands. Server ops use the framework's own `laravel` commands (`laravel library:add …`).
+- Repo root: the Laravel Rust app (package `context9`, lib named `app`, like `origin`): models, handlers, jobs, workflows, console commands; the workspace members are `crates/*`. Server ops use the framework's own `laravel` commands (`laravel library:add …`).
 - Gap packages built in-repo first, extracted to their own repos once stable: `laravel-mcp`, `laravel-ai`, `laravel-crawler`.
 
 Ingestion (workflow `IndexLibraryVersion`, one run per library version):
@@ -98,7 +97,7 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 | Language/framework | Rust 1.99, `laravel-rust` 0.4 (`database-postgres`, `search` only if T02 says yes), Axum underneath | Owner's mandate; one static binary, low RAM, which keeps hosting free-tier sized |
 | DB | PostgreSQL 17 + `pgvector` + built-in FTS + `pg_trgm` | One store for data, jobs, vectors and text; all supported by the framework's builder; self-host is `docker compose up` |
 | Queue | `database` driver (Postgres) | No Redis to run. Move to Redis only if job throughput needs it |
-| Embeddings | Any OpenAI-compatible `/v1/embeddings` server. Default: open-weights model on CPU through Ollama or llama.cpp. Candidate: `nomic-embed-text` v1.5 (768-d, Apache-2.0), or a 384-d `bge-small` if storage matters (decision in T07, locks `vector(N)`) | Zero per-token cost; hosted APIs stay swappable by URL |
+| Embeddings | Any OpenAI-compatible `/v1/embeddings` server. Default: open-weights model on CPU through Ollama or llama.cpp. Candidate: `nomic-embed-text` v1.5 (768-d, Apache-2.0), or a 384-d `bge-small` if storage matters (decided: 768-d, see §7) | Zero per-token cost; hosted APIs stay swappable by URL |
 | Reranker (M4) | Cross-encoder (`bge-reranker` family) behind an HTTP `/rerank` (TEI-style) | Optional, off by default, degrades gracefully |
 | LLM enrichment (M3, optional) | Small local instruct model via Ollama's OpenAI-compatible chat endpoint | No paid dependency; skippable |
 | Git | `git` CLI through `laravel::process` | Simplest, battle-tested; no libgit2/gix build weight |
@@ -187,7 +186,7 @@ Goal: Markdown to snippets, no I/O. Scope: CommonMark parse (verify crate choice
 Goal: safe checkout of a repo ref to a temp dir. Scope: shallow + blobless + sparse clone via `laravel::process`, ref resolution (branch/tag/SHA), `ls-remote` SHA check, hooks/submodules/credential prompts off, size/time caps, file listing with ignore rules, cleanup on drop; tests against a local bare repo. Deps: T01. Done when: tests prove caps and hook-disabling work; scratch dir configurable.
 
 **T07 `laravel-ai` v0: embeddings client.**
-Goal: provider-agnostic embeddings. Scope: OpenAI-compatible `/v1/embeddings` client on `laravel::http::client` (batching, retries, timeout, dimension check), service provider + env config, `Fake` for tests, adapter to `app.search().embed_with`; pick and document the default model/dimension (§2, owner question 4); compose service running it; verify the request/response fields against the server's current docs. Deps: T01. Done when: unit tests with fakes pass; an `#[ignore]` integration test embeds text against the compose server and checks dimensions.
+Goal: provider-agnostic embeddings. Scope: OpenAI-compatible `/v1/embeddings` client on `laravel::http::client` (batching, retries, timeout, dimension check), service provider + env config, `Fake` for tests, adapter to `app.search().embed_with`; pick and document the default model/dimension (§7 decision 4); compose service running it; verify the request/response fields against the server's current docs. Deps: T01. Done when: unit tests with fakes pass; an `#[ignore]` integration test embeds text against the compose server and checks dimensions.
 
 **T08 Ingestion workflow v0.**
 Goal: index a repo end to end. Scope: `IndexLibraryVersion` workflow (resolve, fetch+parse into `documents`/staged `snippets`, embed batch, atomic finalize with `generation`), unique jobs, `index_runs` stats, failure handling that keeps the old generation; commands `library:add <owner/repo> [--ref]`, `library:reindex`, `library:remove`. Deps: T04, T05, T06, T07. Done when: a feature test indexes a local fixture repo with faked embeddings; manual run indexes one real small repo with the compose embedder.
@@ -272,20 +271,22 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T40 Launch readiness.** Goal: safe to open. Scope: licence and takedown policy, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT`, issue templates, trademark/name check, dependency audit (`cargo audit`, `cargo deny`), release binaries for macOS/Linux/Windows, publish extracted `laravel-mcp`, `laravel-ai`, `context9-parser`, `laravel-crawler` crates, then make the repo public. Deps: T37, T38, T39. Done when: checklist signed off by the owner; public repo and first release exist.
 
-**T41 (backlog) Lite mode.** Goal: run with no Postgres. Scope: SQLite + `sqlite-vec` backend behind the retrieval service. Deps: T09. Done when: M1 demo runs on SQLite. Only if owner wants it (question 7).
+**T41 (dropped).** SQLite lite mode, decision 7.
 
 Parallelism after T01: T02, T03, T05, T06, T07, T11 are independent; T04 follows T02; T08 and T09 follow their inputs; T10 and T12 can run side by side.
 
-## 7. Open questions for the owner
+## 7. Decisions (owner, resolved)
 
-1. **Name and trademark.** Is "context9" final? Context7 tool descriptions and the "Context7-compatible library ID" wording will be reworded; is API-level compatibility with a competitor's routes acceptable to you?
-2. **Content licensing.** Index any public repo, or only OSI-licensed docs? What takedown policy do we publish? (Plan assumes OSI-licensed only, with `disallow` honoured.)
-3. **Hosting budget.** Strict $0 (free-tier ARM VM, reclaim risk, small corpus) or a ~€10–60/mo budget? Who pays, and are Sponsors acceptable?
-4. **Embedding model.** Lock 768-d (`nomic-embed-text`) or 384-d? It fixes the `vector(N)` column. Is CPU-only hosting acceptable?
-5. **Gap packages.** Who builds `laravel-mcp`, `laravel-ai`, `laravel-crawler` (a separate team or in this repo first)? Plan: in-repo first (T07, T11), extract in T40. Under which org/crate names, and are they MIT too?
-6. **Auth.** Is anonymous read access with a GitHub-login free key for higher limits right, or do you want keys mandatory?
-7. **Lite mode.** Is requiring Postgres (via `docker compose`) fine for local use, or is a SQLite-only mode needed (T41)?
-8. **Scope.** Confirm out of scope: experimental code tools (`grep-code` etc.), diff/upgrade guides, Docs7/Ask sites, private-repo indexing (self-host only).
-9. **Repo and timeline.** GitHub org/name and when it goes public (nothing has been pushed; no remote exists). Do you want M1 reviewed privately first?
-10. **LLM use.** Is deterministic extraction (no LLM) as the default acceptable, with LLM enrichment optional and only if the eval proves it helps?
-11. **Toolchain.** Rust 1.99 and `laravel-rust` 0.4 are required by the framework; confirm that is acceptable for contributors and CI.
+1. **Name.** `context9` is final. Serve Context7-compatible `/v2` routes and tool names; all descriptions are reworded in our own words, no Context7 branding.
+2. **Licensing.** Index only OSI-licensed public sources; honour `disallow`; publish a takedown policy at launch.
+3. **Hosting.** Target $0 at launch (free-tier ARM VM, off-box backups). GitHub Sponsors/OpenCollective welcome; nothing is gated.
+4. **Embeddings.** `nomic-embed-text` v1.5, 768-d, on CPU behind an OpenAI-compatible endpoint. Store as `halfvec(768)` if the framework supports the halfvec ops we need; **it does not in `laravel-rust` 0.4.0** (no `halfvec` in schema builder or query builder), so the column is `vector(768)`. Revisit halfvec in T29 via raw SQL if storage needs it.
+5. **Gap packages.** `laravel-mcp`, `laravel-ai`, `laravel-crawler` are built inside this repo first and extracted later; MIT.
+6. **Auth.** Anonymous read access. An optional free key via GitHub login raises limits only.
+7. **Local mode.** Postgres via `docker compose`; no SQLite mode (T41 is dropped).
+8. **Out of scope.** Experimental code tools, diff/upgrade guides, Docs7/Ask sites, private-repo indexing.
+9. **Visibility.** The repo stays private/local until M5 is done. The Creator reviews M1 before work continues.
+10. **Extraction.** Deterministic extraction is the default; LLM enrichment only if the M4 eval proves it helps.
+11. **Toolchain.** Rust 1.99 and `laravel-rust` 0.4 accepted.
+
+The M1 implementation plan is `docs/superpowers/plans/2026-12-23-context9-m1.md`.
