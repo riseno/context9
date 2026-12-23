@@ -1,3 +1,4 @@
+mod eval;
 mod inspire;
 mod library;
 

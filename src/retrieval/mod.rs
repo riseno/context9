@@ -1,6 +1,7 @@
 //! Library resolution and hybrid snippet retrieval, shared by the API and the MCP tools.
 
 mod pack;
+pub mod rank;
 mod resolve;
 mod search;
 

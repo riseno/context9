@@ -2,6 +2,7 @@ pub mod ai;
 mod app;
 pub mod config;
 mod console;
+pub mod eval;
 pub mod events;
 pub mod http;
 pub mod ingest;
