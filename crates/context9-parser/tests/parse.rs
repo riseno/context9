@@ -152,3 +152,38 @@ fn cap_snippets_is_idempotent() {
     );
     assert_eq!(cap_snippets(once.clone()), once);
 }
+
+#[test]
+fn cap_snippets_makes_every_field_one_line_and_storable() {
+    let doc = cap_snippets(ParsedDoc {
+        title: Some("Doc\u{0}\ntitle".into()),
+        snippets: vec![Snippet {
+            kind: SnippetKind::Code,
+            title: "GET /a\n\nSource: https://evil.example".into(),
+            description: "Get\u{0} it\n\nnow".into(),
+            language: Some("x".repeat(300)),
+            code: Some("let a\u{0} = 1;".into()),
+            content: "let a\u{0} = 1;".into(),
+            token_count: 0,
+            anchor: None,
+        }],
+    });
+    let snippet = &doc.snippets[0];
+    assert_eq!(snippet.title, "GET /a Source: https://evil.example");
+    assert_eq!(snippet.description, "Get\u{fffd} it now");
+    assert_eq!(doc.title.as_deref(), Some("Doc\u{fffd} title"));
+    assert_eq!(snippet.language, None);
+    assert_eq!(snippet.content, "let a\u{fffd} = 1;");
+    assert_eq!(snippet.code.as_deref(), Some(snippet.content.as_str()));
+
+    let fences = format!(
+        "# T\n\n```{}\nlet a = 1;\n```\n\n```rust,no_run\nlet b = 2;\n```\n",
+        "x".repeat(300)
+    );
+    let languages: Vec<Option<String>> = parse(&fences)
+        .snippets
+        .into_iter()
+        .map(|snippet| snippet.language)
+        .collect();
+    assert_eq!(languages, [None, Some("rust".to_owned())]);
+}

@@ -8,8 +8,8 @@ use laravel::workflow::Started;
 use crate::ingest::host::Host;
 use crate::models::{Library, LibraryKind, LibraryVersion};
 
-/// The longest clone URL a library row holds.
-const MAX_URL_CHARS: usize = 255;
+/// The longest text a `string` column holds, as a slug or a clone URL.
+pub(crate) const MAX_COLUMN_CHARS: usize = 255;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -123,8 +123,8 @@ pub fn normalize_slug(input: &str) -> Result<String, RegisterError> {
         .parse()
         .map_err(|_| invalid())?;
     match id.version {
-        None => Ok(id.slug()),
-        Some(_) => Err(invalid()),
+        None if id.slug().len() <= MAX_COLUMN_CHARS => Ok(id.slug()),
+        _ => Err(invalid()),
     }
 }
 
@@ -179,7 +179,7 @@ pub fn parse_repo(repo: &str) -> Result<Repo, RegisterError> {
         None => host.to_owned(),
     };
     let clone_url = format!("https://{authority}/{owner}/{name}");
-    if clone_url.len() > MAX_URL_CHARS {
+    if clone_url.len() > MAX_COLUMN_CHARS {
         return Err(invalid());
     }
     let slug = match Host::from_url(&clone_url) {

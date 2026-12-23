@@ -350,3 +350,16 @@ async fn ssrf_is_refused(app: Application) -> laravel::Result<()> {
     assert!(error.contains("larger than"), "{error}");
     Ok(())
 }
+
+#[laravel::test]
+async fn a_page_path_longer_than_the_column_is_cut(app: Application) -> laravel::Result<()> {
+    let long = format!("/{}.md", "p".repeat(1100));
+    let _http = site(&[
+        ("/llms.txt", markdown(&format!("# Docs Test\n\n- [Long]({long})\n"))),
+        (&long, markdown(A)),
+    ]);
+    let (paths, _) = crawl(&app).await?;
+    assert_eq!(paths.len(), 2, "{paths:?}");
+    assert!(paths.iter().all(|path| path.len() <= 1024), "{paths:?}");
+    Ok(())
+}

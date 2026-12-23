@@ -1,7 +1,7 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use context9_parser::{ParseOptions, SnippetKind};
+use context9_parser::{ParseOptions, SnippetKind, clean};
 use laravel::db::{self, Vector, values};
 use laravel::model::{create, update};
 use laravel::{task, workflow};
@@ -37,6 +37,8 @@ const EMBED_BATCH: u64 = 64;
 // ponytail: a character cap keeps CPU embedding time bounded; nomic-embed-text truncates at 2048 tokens anyway.
 const MAX_EMBED_CHARS: usize = 6000;
 const INSERT_CHUNK: usize = 1000;
+/// `documents.path` holds at most this.
+const MAX_PATH_BYTES: usize = 1024;
 
 /// Fetches the version's documentation and stages its documents and snippets at the next generation.
 pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<Staged> {
@@ -89,7 +91,8 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     let default_branch = match version.git_ref {
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
         _ => fresh.default_branch,
-    };
+    }
+    .filter(|branch| branch.len() <= register::MAX_COLUMN_CHARS);
     let (config, rules) = match &fetch.config {
         Some(config) => (
             Some(serde_json::to_value(config)?),
@@ -97,9 +100,13 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         ),
         None => (library.config.clone(), library.rules.clone()),
     };
+    // The source's title and description are the owner's text: Postgres refuses NUL, and the title
+    // is one line of a `string` column.
+    let title = fetch.title.as_deref().and_then(|title| clean(title, 200));
+    let description = fetch.description.clone().unwrap_or(fresh.description);
     update!(library {
-        title: fetch.title.clone().unwrap_or(fresh.title),
-        description: fetch.description.clone().unwrap_or(fresh.description),
+        title: title.unwrap_or(fresh.title),
+        description: description.replace('\0', "\u{FFFD}"),
         license: fetch.license.clone().or(fresh.license),
         stars: fresh.stars,
         default_branch,
@@ -208,7 +215,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             let document = create!(Document {
                 library_version_id: version_id,
                 generation,
-                path: &file.path,
+                path: &file.path[..file.path.floor_char_boundary(MAX_PATH_BYTES)],
                 kind: file.format.as_str(),
                 content_hash,
                 bytes: i64::try_from(file.bytes).unwrap_or(i64::MAX),

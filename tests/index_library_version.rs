@@ -752,3 +752,38 @@ async fn a_license_no_longer_in_the_repo_is_cleared(app: Application) -> laravel
     assert_eq!(Library::find_or_fail(library.id).await?.license, None);
     Ok(())
 }
+
+#[laravel::test]
+async fn one_bad_field_does_not_fail_the_library(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let long = "x".repeat(300);
+    let config = json!({ "description": "Owner text with a NUL \u{0} in it", "redirect": format!("/acme/{long}") });
+    let repo = Repo::new(&[
+        ("context9.json", &config.to_string()),
+        (
+            "docs/a.md",
+            &format!("# A\n\nA fence info word longer than the column holds.\n\n```{long}\nlet a = 1;\n```\n"),
+        ),
+    ]);
+    // A default branch whose name is longer than the column holds.
+    let branch = format!("{}/{}", "b".repeat(200), "c".repeat(100));
+    let status = std::process::Command::new("git")
+        .args(["branch", "-m", "main", &branch])
+        .current_dir(&repo.path)
+        .status()?;
+    assert!(status.success());
+
+    let (version, run) = index_and_get_run(&app, &repo).await?;
+
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.description, "Owner text with a NUL \u{fffd} in it");
+    assert_eq!(library.default_branch, None);
+    let warnings = warnings(&run);
+    assert!(warnings.iter().any(|w| w.contains("`redirect`")), "{warnings:?}");
+    let code = Snippet::first_where(Snippet::content.eq("let a = 1;"))
+        .await?
+        .expect("code");
+    assert_eq!(code.language, None);
+    Ok(())
+}

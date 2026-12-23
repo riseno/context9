@@ -151,3 +151,29 @@ async fn spec_cap_applies_instead_of_the_file_cap(app: Application) -> laravel::
     .assert_completed();
     Ok(())
 }
+
+#[laravel::test]
+async fn nul_bytes_and_a_long_title_do_not_fail_the_spec(app: Application) -> laravel::Result<()> {
+    let spec = serde_json::json!({
+        "openapi": "3.0.0",
+        "info": { "title": "T".repeat(300), "version": "1", "description": "An API \u{0} described" },
+        "paths": { "/pets\u{0}": { "get": {
+            "summary": "List \u{0} pets",
+            "description": "Lists the pets in the store, with a NUL \u{0} in the middle.",
+            "responses": { "200": { "description": "ok \u{0}" } }
+        } } }
+    });
+    let _http = fake_embeddings().with("api.test/nul.json", json_body(spec.to_string()));
+    let version = openapi_version("/openapi/api.test-nul.json", "https://api.test/nul.json").await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.title.chars().count(), 200);
+    assert!(!library.description.contains('\0'));
+    Ok(())
+}

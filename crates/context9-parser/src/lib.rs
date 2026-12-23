@@ -115,8 +115,12 @@ pub fn parse_markdown(source: &str, options: &ParseOptions) -> ParsedDoc {
                         heading = Some((level, String::new()));
                     }
                     Tag::CodeBlock(kind) => {
+                        // `rust,no_run` names Rust with rustdoc's attributes.
                         let language = match kind {
-                            CodeBlockKind::Fenced(info) => info.split_whitespace().next().map(str::to_owned),
+                            CodeBlockKind::Fenced(info) => info
+                                .split(|c: char| c.is_whitespace() || c == ',')
+                                .next()
+                                .map(str::to_owned),
                             CodeBlockKind::Indented => None,
                         };
                         code = Some((language, String::new(), range));
@@ -173,24 +177,34 @@ pub fn parse_markdown(source: &str, options: &ParseOptions) -> ParsedDoc {
     cap_snippets(ParsedDoc { title, snippets })
 }
 
-/// Content and code cut to `MAX_CONTENT_TOKENS`, titles to 200 characters and descriptions to 500,
-/// with `token_count` recomputed. Every parser's output goes through this. Idempotent.
+/// Every field fit to store and to answer with: titles on one line of at most 200 characters,
+/// descriptions of 500, content and code cut to `MAX_CONTENT_TOKENS`, NUL replaced, the language
+/// a safe fence word or none, and `token_count` recomputed. Every parser's output goes through
+/// this. Idempotent.
 pub fn cap_snippets(mut doc: ParsedDoc) -> ParsedDoc {
-    if let Some(title) = &mut doc.title {
-        truncate_chars(title, MAX_TITLE_CHARS);
-    }
+    doc.title = doc.title.and_then(|title| clean(&title, MAX_TITLE_CHARS));
     for snippet in &mut doc.snippets {
-        truncate_chars(&mut snippet.title, MAX_TITLE_CHARS);
-        truncate_chars(&mut snippet.description, MAX_DESCRIPTION_CHARS);
+        snippet.title = clean(&snippet.title, MAX_TITLE_CHARS).unwrap_or_default();
+        snippet.description = clean(&snippet.description, MAX_DESCRIPTION_CHARS).unwrap_or_default();
+        snippet.language = snippet.language.as_deref().and_then(fence_language).map(str::to_owned);
+        replace_nul(&mut snippet.content);
         snippet
             .content
             .truncate(truncate_to_tokens(&snippet.content, MAX_CONTENT_TOKENS).len());
         if let Some(code) = &mut snippet.code {
+            replace_nul(code);
             code.truncate(truncate_to_tokens(code, MAX_CONTENT_TOKENS).len());
         }
         snippet.token_count = count_tokens(&snippet.content) + count_tokens(&snippet.description);
     }
     doc
+}
+
+/// Postgres text cannot hold NUL; CommonMark reads it as U+FFFD.
+fn replace_nul(text: &mut String) {
+    if text.contains('\0') {
+        *text = text.replace('\0', "\u{FFFD}");
+    }
 }
 
 struct Sections<'a> {
@@ -375,9 +389,10 @@ pub fn llms_summary(source: &str) -> (Option<String>, Option<String>) {
     )
 }
 
-/// Whitespace collapsed and cut to `max_chars`; `None` when nothing is left.
-pub(crate) fn clean(text: &str, max_chars: usize) -> Option<String> {
+/// One line: whitespace collapsed, NUL replaced and cut to `max_chars`; `None` when nothing is left.
+pub fn clean(text: &str, max_chars: usize) -> Option<String> {
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    replace_nul(&mut text);
     truncate_chars(&mut text, max_chars);
     Some(text).filter(|text| !text.is_empty())
 }

@@ -19,11 +19,12 @@ pub fn format_search_results(results: &[SearchResult]) -> String {
         .join(RESULT_SEPARATOR)
 }
 
+/// Owner-supplied fields are put on one line, so they can't add lines or results of their own.
 fn format_result(result: &SearchResult) -> String {
     let mut lines = vec![
-        format!("- Title: {}", result.title),
+        format!("- Title: {}", one_line(&result.title)),
         format!("- Library ID: {}", result.id),
-        format!("- Description: {}", result.description),
+        format!("- Description: {}", one_line(&result.description)),
         format!("- Code Snippets: {}", result.total_snippets),
         format!("- Source Reputation: {}", reputation(result.trust_score)),
     ];
@@ -31,9 +32,13 @@ fn format_result(result: &SearchResult) -> String {
         lines.push(format!("- Benchmark Score: {score}"));
     }
     if let Some(source) = &result.source {
-        lines.push(format!("- Source: {source}"));
+        lines.push(format!("- Source: {}", one_line(source)));
     }
     lines.join("\n")
+}
+
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn reputation(trust_score: Option<f64>) -> &'static str {

@@ -22,7 +22,7 @@ pub async fn fetch_openapi(library: &Library) -> laravel::Result<Fetch> {
     Ok(Fetch {
         checkout,
         files,
-        title: Some(info.title).filter(|title| !title.trim().is_empty()),
+        title: Some(info.title),
         description: info
             .description
             .map(|description| description.chars().take(500).collect()),

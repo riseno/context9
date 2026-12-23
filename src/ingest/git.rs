@@ -57,10 +57,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     };
     Ok(Fetch {
         license: license::detect(&checkout.dir),
-        title: config
-            .project_title
-            .as_ref()
-            .map(|title| title.chars().take(200).collect()),
+        title: config.project_title.clone(),
         description: config.description.clone().or_else(readme),
         config: Some(config),
         checkout,
