@@ -98,7 +98,7 @@ Source: {source_url}
 ```
 ````
 
-The `{description}` paragraph and its blank line are left out when the description is empty; with no language the fence is a bare ```` ``` ````. Info snippet:
+The `{description}` paragraph and its blank line are left out when the description is empty; with no language the fence is a bare ```` ``` ````. When the code holds a run of three or more backticks, the fence is one backtick longer than its longest run. Info snippet:
 
 ```
 ### {title}

@@ -114,4 +114,12 @@ fn context_text_matches_contract() {
         format_context(&[bare], None),
         format!("### Routing\n\n{source}\n\n```\nroute.get(\"/\", home);\n```")
     );
+
+    let mut markdown = snippet("code", "");
+    markdown.language = Some("md".into());
+    markdown.code = Some("```js\nlet a;\n```".into());
+    assert_eq!(
+        format_context(&[markdown], None),
+        format!("### Routing\n\n{source}\n\n````md\n```js\nlet a;\n```\n````")
+    );
 }

@@ -67,7 +67,10 @@ fn format_snippet(snippet: &ContextSnippet) -> String {
                 text.push_str("\n\n");
             }
             let language = snippet.language.as_deref().unwrap_or_default();
-            text.push_str(&format!("```{language}\n{code}\n```"));
+            // A fence longer than any backtick run in the code, so a ``` line inside doesn't close it.
+            let longest_run = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+            let fence = "`".repeat(longest_run.max(2) + 1);
+            text.push_str(&format!("{fence}{language}\n{code}\n{fence}"));
         }
         None => text.push_str(&snippet.content),
     }
