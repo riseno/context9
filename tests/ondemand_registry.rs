@@ -95,6 +95,17 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
     );
     let pypi = registry::parse(
         Registry::PyPi,
+        &json!({ "info": { "home_page": null, "project_urls": { "Homepage": "https://github.com/hukkin/tomli", "Changelog": "https://github.com/hukkin/tomli/blob/master/CHANGELOG.md" } } }),
+        "tomli",
+    )
+    .unwrap();
+    assert_eq!(
+        pypi.repo_url.as_deref(),
+        Some("https://github.com/hukkin/tomli"),
+        "a repository given only as the homepage project URL"
+    );
+    let pypi = registry::parse(
+        Registry::PyPi,
         &json!({ "info": { "home_page": "https://docs.test/" } }),
         "x",
     )

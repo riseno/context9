@@ -134,8 +134,10 @@ pub fn parse(registry: Registry, body: &Value, name: &str) -> Option<Found> {
                     })
                     .collect()
             };
+            // Many projects link their repository only as the homepage.
             let mut repos = project_urls(&["Source", "Source Code", "Repository", "Code", "GitHub"]);
             repos.push(text(&info["home_page"]));
+            repos.extend(project_urls(&["Homepage"]));
             let homepage = project_urls(&["Homepage", "Documentation"])
                 .into_iter()
                 .flatten()
