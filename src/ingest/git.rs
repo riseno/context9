@@ -241,6 +241,7 @@ async fn list_tree(config: &Ingest, dir: &str) -> laravel::Result<Vec<Blob>> {
 async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<String>> {
     let mut warnings = Vec::new();
     let mut paths = Vec::new();
+    let mut bytes = 0;
     for blob in list_tree(config, dir).await? {
         let fits = blob.regular && blob.size.is_some_and(|bytes| bytes <= config.max_file_bytes);
         let path = blob.path.as_str();
@@ -249,10 +250,11 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<Strin
             warnings.push(format!("{path} is not a regular file within the size cap; ignored"));
         }
         if fits && (Format::from_path(path).is_some() || license::FILES.contains(&path) || owner_config) {
+            bytes += blob.size.unwrap_or_default();
             paths.push(blob.path);
         }
     }
-    check_out(config, dir, &paths).await?;
+    check_out(config, dir, &paths, bytes).await?;
     Ok(warnings)
 }
 
@@ -286,7 +288,8 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
         });
     }
     let paths: Vec<String> = files.iter().map(|file| file.path.clone()).collect();
-    check_out(&config, &dir, &paths).await?;
+    let bytes = files.iter().map(|file| file.bytes).sum();
+    check_out(&config, &dir, &paths, bytes).await?;
     checkout.fallback = true;
     Ok(files)
 }
@@ -307,9 +310,17 @@ fn is_example(path: &str) -> bool {
         && example_language(path).is_some()
 }
 
-async fn check_out(config: &Ingest, dir: &str, paths: &[String]) -> laravel::Result<()> {
+/// Checks out `paths`, which hold `bytes`, unless the clone would then hold more than
+/// `INGEST_MAX_CLONE_BYTES`: a tree may name one small blob any number of times.
+async fn check_out(config: &Ingest, dir: &str, paths: &[String], bytes: u64) -> laravel::Result<()> {
     if paths.is_empty() {
         return Ok(());
+    }
+    if size_of(Path::new(dir)).await? + bytes > config.max_clone_bytes {
+        return Err(laravel::Error::msg(format!(
+            "repository checkout exceeds {} bytes",
+            config.max_clone_bytes
+        )));
     }
     let list = Path::new(dir).join(".git/context9-paths");
     std::fs::write(&list, paths.join("\0"))?;

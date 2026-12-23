@@ -48,6 +48,26 @@ fn scratch_dir() -> std::path::PathBuf {
     std::env::temp_dir().join("context9-transfer-cap")
 }
 
+fn small_checkout_cap() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_MAX_CLONE_BYTES", "100000")
+        .with_env("INGEST_WORK_DIR", checkout_scratch_dir().to_string_lossy())
+        .create()
+}
+
+fn checkout_scratch_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("context9-checkout-cap")
+}
+
+/// What a failed clone left in `dir`, the shared `home` aside.
+fn leftovers(dir: &std::path::Path) -> Vec<std::ffi::OsString> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name != "home")
+        .collect()
+}
+
 fn one_second_timeout() -> Application {
     app::testing::configure()
         .with_env("INGEST_CLONE_TIMEOUT_SECONDS", "1")
@@ -225,10 +245,20 @@ async fn clone_over_the_transfer_cap_errors_and_cleans_up(_app: Application) {
 
     let error = git::clone_shallow(&repo.url(), None).await.expect_err("over the cap");
     assert!(error.to_string().contains("exceeds"), "{error}");
-    let left: Vec<_> = std::fs::read_dir(scratch_dir())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .filter(|name| name != "home")
-        .collect();
+    let left = leftovers(&scratch_dir());
+    assert!(left.is_empty(), "{left:?}");
+}
+
+#[laravel::test(app = small_checkout_cap)]
+async fn checkout_over_the_clone_cap_errors_before_writing(_app: Application) {
+    // One 50 KB blob that 100 tree entries name: a tiny transfer, a 5 MB checkout.
+    let zeros = "0".repeat(50_000);
+    let paths: Vec<String> = (0..100).map(|index| format!("docs/{index}.md")).collect();
+    let files: Vec<(&str, &str)> = paths.iter().map(|path| (path.as_str(), zeros.as_str())).collect();
+    let repo = Repo::new(&files);
+
+    let error = git::clone_shallow(&repo.url(), None).await.expect_err("over the cap");
+    assert!(error.to_string().contains("checkout exceeds 100000 bytes"), "{error}");
+    let left = leftovers(&checkout_scratch_dir());
     assert!(left.is_empty(), "{left:?}");
 }
