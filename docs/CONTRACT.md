@@ -161,7 +161,7 @@ The texts:
 
 - pending: `{id} is being indexed. This is not an error. Ask again in about {n} seconds with the same library ID; until then there is no documentation to return.` `{n}` is `ONDEMAND_ETA_SECONDS` less the time since the library was queued, at least 15.
 - failed: `Indexing {id} failed: {reason}. It will be tried again in about {m} minutes. This is not an error in your request.` (`1 minute` in the singular). The first lookup `ONDEMAND_RETRY_MINUTES` after the failure starts a new run. A run that has not moved for three times `ONDEMAND_STALE_MINUTES` answers as failed with the reason `the indexer is not running`.
-- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is archived` or `the repository is larger than this server's clone limit`.
+- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server` or `the repository is archived`.
 - limited: `New libraries are being added at a limited rate. Try this lookup again in about {m} minutes.`
 
 The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and ignores `state`, so the pending entry reads as an ordinary result whose description says to ask again; context9's own tool text leaves the line out the same way. The client treats any `2xx` from `/v2/context` as the answer, so the `202` body reaches the agent as the tool's text with `isError: false`.

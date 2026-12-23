@@ -12,7 +12,6 @@ use laravel::time::ToSpan;
 use laravel::{cache, context, db};
 use serde::{Deserialize, Serialize};
 
-use crate::config::ingest::Ingest;
 use crate::config::ondemand::OnDemand;
 use crate::ingest::host::{self, Host};
 use crate::ingest::license;
@@ -285,9 +284,11 @@ async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Res
     .await
 }
 
-/// What GitHub already says about the repository, so a clone that the pipeline's licence check
-/// would refuse is never made. A failed API call (60 an hour without `GITHUB_TOKEN`) proves
-/// nothing: the pipeline still checks the cloned licence file.
+/// What GitHub already says about the repository, so a clone that would be refused is never
+/// made: an archived repository, or a licence GitHub names that the pipeline would refuse. No
+/// licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned file, and the size to the
+/// clone's own cap, as GitHub's `size` is the whole history. A failed API call (60 an hour
+/// without `GITHUB_TOKEN`) proves nothing: the pipeline still checks the cloned licence file.
 async fn precheck(clone_url: &str, slug: &str) -> Option<Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
         return None;
@@ -297,15 +298,10 @@ async fn precheck(clone_url: &str, slug: &str) -> Option<Lookup> {
         Ok(None) => return Some(Lookup::Unknown),
         Err(_) => return None,
     };
-    let max_kb = Ingest::current().max_clone_bytes / 1024;
-    let reason = if meta.archived {
-        "the repository is archived".to_owned()
-    } else if meta.size_kb.is_some_and(|kb| u64::try_from(kb).unwrap_or(0) > max_kb) {
-        "the repository is larger than this server's clone limit".to_owned()
-    } else if meta.license.as_deref().and_then(license::known).is_none() {
-        license::not_indexed(meta.license.as_deref())
-    } else {
-        return None;
+    let reason = match meta.license.as_deref() {
+        _ if meta.archived => "the repository is archived".to_owned(),
+        Some(id) if license::known(id).is_none() => license::not_indexed(Some(id)),
+        _ => return None,
     };
     Some(rejected(slug, &reason))
 }

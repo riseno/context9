@@ -411,7 +411,7 @@ async fn hostile_names_never_reach_the_network(_app: Application) -> laravel::Re
 
 #[laravel::test(app = enabled)]
 async fn rejected_is_cached_and_never_registered(_app: Application) -> laravel::Result<()> {
-    let http = registries(json!({ "stargazers_count": 5, "license": null }));
+    let http = registries(json!({ "stargazers_count": 5, "license": { "spdx_id": "BUSL-1.1" } }));
     let workflows = workflow::fake();
 
     let Lookup::Rejected { slug, reason } = ondemand::request_by_name("widget").await? else {
@@ -431,32 +431,57 @@ async fn rejected_is_cached_and_never_registered(_app: Application) -> laravel::
 }
 
 #[laravel::test(app = enabled)]
-async fn archived_proprietary_and_huge_repositories_are_rejected(_app: Application) -> laravel::Result<()> {
+async fn archived_and_proprietary_repositories_are_rejected(_app: Application) -> laravel::Result<()> {
     let _workflows = workflow::fake();
     let _http = client::fake()
         .with(
             "api.github.com/repos/acme/old",
-            json!({ "stargazers_count": 5, "archived": true, "license": { "spdx_id": "MIT" } }),
+            json!({ "stargazers_count": 500, "archived": true, "license": { "spdx_id": "MIT" } }),
         )
         .with(
             "api.github.com/repos/acme/busl",
-            json!({ "stargazers_count": 5, "license": { "spdx_id": "BUSL-1.1" } }),
-        )
-        .with(
-            "api.github.com/repos/acme/huge",
-            json!({ "stargazers_count": 5, "size": 900_000, "license": { "spdx_id": "MIT" } }),
+            json!({ "stargazers_count": 500, "license": { "spdx_id": "BUSL-1.1" } }),
         );
-    for (id, says) in [
-        ("/acme/old", "archived"),
-        ("/acme/busl", "BUSL-1.1"),
-        ("/acme/huge", "large"),
-    ] {
+    for (id, says) in [("/acme/old", "archived"), ("/acme/busl", "BUSL-1.1")] {
         let Lookup::Rejected { reason, .. } = ondemand::request_by_id(&id.parse()?).await? else {
             panic!("expected Rejected for {id}");
         };
         assert!(reason.contains(says), "{reason}");
     }
     assert_eq!(on_demand_count().await?, 0);
+    Ok(())
+}
+
+/// The reviewer's H2 probe: GitHub's `size` is the whole history, and these clone at depth 1 in
+/// 12 to 40 MB. The clone's own cap bounds them; GitHub's `NOASSERTION` (numpy) or no licence
+/// leaves the licence to the cloned file.
+#[laravel::test(app = enabled)]
+async fn large_histories_and_unclassified_licences_are_cloned_to_look(_app: Application) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    let meta = |stars: i64, size_kb: i64, license: Value| json!({ "stargazers_count": stars, "size": size_kb, "archived": false, "license": license });
+    let bsd = json!({ "spdx_id": "BSD-3-Clause" });
+    let repos = [
+        ("/django/django", meta(84_000, 287_000, bsd.clone())),
+        ("/rails/rails", meta(57_000, 304_000, json!({ "spdx_id": "MIT" }))),
+        ("/pandas-dev/pandas", meta(46_000, 434_000, bsd)),
+        ("/angular/angular", meta(97_000, 686_000, json!({ "spdx_id": "MIT" }))),
+        (
+            "/spring-projects/spring-boot",
+            meta(77_000, 235_000, json!({ "spdx_id": "Apache-2.0" })),
+        ),
+        (
+            "/numpy/numpy",
+            meta(30_000, 120_000, json!({ "spdx_id": "NOASSERTION" })),
+        ),
+        ("/acme/plain", meta(500, 100, Value::Null)),
+    ];
+    let _http = repos.iter().fold(client::fake(), |fake, (slug, body)| {
+        fake.with(&format!("api.github.com/repos{slug}"), body.clone())
+    });
+    for (slug, _) in &repos {
+        assert_eq!(ondemand::request_by_id(&slug.parse()?).await?, pending(slug), "{slug}");
+    }
+    workflows.assert_started_times::<IndexLibraryVersion>(repos.len());
     Ok(())
 }
 

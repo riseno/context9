@@ -59,8 +59,6 @@ pub struct RepoMeta {
     pub default_branch: Option<String>,
     /// An SPDX identifier.
     pub license: Option<String>,
-    /// The repository's size in KB, on GitHub.
-    pub size_kb: Option<i64>,
     pub archived: bool,
 }
 
@@ -105,7 +103,6 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
                 .as_str()
                 .filter(|id| *id != "NOASSERTION")
                 .map(|id| license::known(id).unwrap_or(id).to_owned()),
-            size_kb: body["size"].as_i64(),
             archived: body["archived"].as_bool().unwrap_or(false),
         },
         Host::GitLab => RepoMeta {

@@ -100,20 +100,20 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test(app = remote_only)]
-async fn metadata_reads_size_and_archived(_app: Application) -> laravel::Result<()> {
+async fn metadata_reads_archived(_app: Application) -> laravel::Result<()> {
     let _http = client::fake().with(
         "api.github.com/repos/acme/demo",
         json_body(json!({ "stargazers_count": 1, "size": 2048, "archived": true, "license": null })),
     );
     let meta = host::metadata("https://github.com/acme/demo").await?;
-    assert_eq!((meta.size_kb, meta.archived, meta.license), (Some(2048), true, None));
+    assert_eq!((meta.archived, meta.license), (true, None));
 
     let _http = client::fake().with(
         "api.github.com/repos/acme/demo",
         json_body(json!({ "stargazers_count": 1 })),
     );
     let meta = host::metadata("https://github.com/acme/demo").await?;
-    assert_eq!((meta.size_kb, meta.archived), (None, false));
+    assert!(!meta.archived);
     Ok(())
 }
 
