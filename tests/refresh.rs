@@ -404,6 +404,42 @@ async fn run_due_respects_the_batch(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+fn batch_of_one() -> Application {
+    app::testing::configure().with_env("REFRESH_BATCH", "1").create()
+}
+
+#[laravel::test(app = batch_of_one)]
+async fn a_due_hot_library_is_not_starved_by_cold_ones_checked_earlier(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let at = |hours: i64| -> Timestamp { laravel::now().minus(hours.hours()).timestamp() };
+    for index in 0..4 {
+        let mut cold = served_row(
+            &repo,
+            &format!("/acme/cold{index}"),
+            LibraryState::Active,
+            VersionState::Finalized,
+        )
+        .await?;
+        update!(cold { checked_at: at(8) }).await?;
+    }
+    let mut hot = served_row(&repo, "/acme/hot", LibraryState::Active, VersionState::Finalized).await?;
+    update!(hot { checked_at: at(7) }).await?;
+    let library_id = hot.library_id;
+    let day = laravel::time::today();
+    db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({library_id}, {day}, 100)")
+        .insert()
+        .await?;
+
+    let summary = refresh::run_due().await?;
+
+    assert_eq!(summary.checked, 1);
+    assert!(
+        reload(&hot).await?.checked_at > Some(at(1)),
+        "the hot library was the one checked"
+    );
+    Ok(())
+}
+
 #[laravel::test(app = no_time)]
 async fn run_due_stops_at_the_deadline(_app: Application) -> laravel::Result<()> {
     let repo = repo();

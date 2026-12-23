@@ -125,8 +125,10 @@ async fn start(version_id: u64, force: bool) -> laravel::Result<Checked> {
 /// Checks the due versions of active libraries (finalized, or in error with a served
 /// generation), oldest check first, at most `REFRESH_BATCH`, starting none after
 /// `REFRESH_MAX_SECONDS`.
-// ponytail: checks run one at a time, one `ls-remote` each; add a small concurrency limit if the
-// due versions outnumber what one tick can check.
+// ponytail: every version not checked within the shortest interval is read and `is_due` picks in
+// Rust, so a cold library checked long ago never crowds out a due hot one; compute the due time in
+// SQL if that read grows slow. Checks run one at a time, one `ls-remote` each; add a small
+// concurrency limit if the due versions outnumber what one tick can check.
 pub async fn run_due() -> laravel::Result<RunSummary> {
     let config = Refresh::current();
     let started = Instant::now();
@@ -135,16 +137,15 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
     let due_before: Timestamp = now
         .minus(i64::try_from(config.hot_hours).unwrap_or(i64::MAX).hours())
         .timestamp();
-    let limit = i64::try_from(config.batch.saturating_mul(4)).unwrap_or(i64::MAX);
     let rows = db::query!(
         "SELECT v.id, v.is_default, v.check_failures, v.checked_at, l.kind,
-                COALESCE((SELECT SUM(q.queries) FROM query_stats q
-                          WHERE q.library_id = l.id AND q.day > {since}), 0)::bigint AS queries
+                COALESCE(q.queries, 0)::bigint AS queries
          FROM library_versions v JOIN libraries l ON l.id = v.library_id
+         LEFT JOIN (SELECT library_id, SUM(queries) AS queries FROM query_stats
+                    WHERE day > {since} GROUP BY library_id) q ON q.library_id = l.id
          WHERE l.state = 'active' AND v.generation > 0 AND v.state IN ('finalized', 'error')
            AND (v.checked_at IS NULL OR v.checked_at <= {due_before})
-         ORDER BY v.checked_at NULLS FIRST, v.id
-         LIMIT {limit}"
+         ORDER BY v.checked_at NULLS FIRST, v.id"
     )
     .select()
     .await?;
