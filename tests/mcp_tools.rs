@@ -4,7 +4,7 @@ use app::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 use context9_core::{NOT_FOUND_TEXT, format_search_results};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use support::{fake_embeddings, seed_demo};
+use support::{every_snippet, fake_embeddings, seed_demo};
 
 fn message(method: &str, params: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
@@ -62,7 +62,7 @@ async fn resolve_returns_contract_text(app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = every_snippet)]
 async fn query_docs_returns_snippets_text(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     seed_demo().await?;

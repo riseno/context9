@@ -257,8 +257,8 @@ async fn collapse_frees_budget_for_other_sections(_app: Application) -> laravel:
         .await?;
     let asked = request("salt", None);
 
-    let without = tuned(&asked, &Retrieval::current()).await?;
-    let collapsed = tuned(&asked, &with(&[("per_section", "1")])).await?;
+    let without = tuned(&asked, &with(&[("per_section", "0")])).await?;
+    let collapsed = tuned(&asked, &Retrieval::current()).await?;
 
     assert_eq!(
         without.iter().filter(|title| *title == "The Salt").count(),

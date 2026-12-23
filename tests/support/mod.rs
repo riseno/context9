@@ -10,6 +10,7 @@ use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, Snip
 use laravel::db::Vector;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
+use laravel::testing::prelude::Application;
 use serde_json::{Value, json};
 
 pub const MIT: &str =
@@ -24,6 +25,13 @@ pub fn fake_embeddings() -> HttpFake {
             .collect();
         json!({ "data": data })
     })
+}
+
+/// An app answering with every snippet of a section: the demo's code and prose share theirs.
+pub fn every_snippet() -> Application {
+    app::testing::configure()
+        .with_env("RETRIEVAL_PER_SECTION", "0")
+        .create()
 }
 
 /// An active `/acme/demo` serving one code and one info snippet about routing.

@@ -6,7 +6,7 @@ use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET}
 use context9_core::{NOT_FOUND_TEXT, format_context};
 use laravel::testing::prelude::*;
 use serde_json::Value;
-use support::{fake_embeddings, seed_demo};
+use support::{every_snippet, fake_embeddings, seed_demo};
 
 /// Every key path in `value`; arrays contribute their first element's keys.
 fn key_paths(value: &Value, prefix: &str, paths: &mut BTreeSet<String>) {
@@ -56,7 +56,7 @@ async fn search_returns_contract_shape(app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = every_snippet)]
 async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     seed_demo().await?;
@@ -80,7 +80,7 @@ async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = every_snippet)]
 async fn context_json_matches_fixture_keys(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     seed_demo().await?;

@@ -17,6 +17,9 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 6 (P1) | B0 → B1 | all | hit@5 / MRR | 0.878 / 0.731 (115 scored) | 0.850 / 0.708 (127 scored); the 11 other libraries' rows unchanged | same |
 | 2026-12-23 | 7 | B1 | all | returned lists equal to B1's | — | 127 / 127; `eval:run --set rrf_k=30` runs | `eval:run --out eval/runs/t7.json`, compared per question with `jq` |
 | 2026-12-23 | 7 | — | 100 ranked rows | the Rust stage (`order`, `collapse_sections`), debug build | — | p50 0.6 ms, p95 1.4 ms, max 4.6 ms over 1,000 runs; `bench_100k` p50 271 ms, p95 407 ms under a load average of ~25 (spike: 233 / 276 ms) | a one-off timing test, not kept |
+| 2026-12-23 | 8 (P3) | B1 | all | duplicate share / token waste | 0.247 / 0.899 | 0.000 / 0.936 (`RETRIEVAL_PER_SECTION=1`; waste rises as the budget a section's repeats took goes to other sections) | `eval:run --out eval/runs/t8.json` |
+| 2026-12-23 | 8 (P3) | B1 | tune | hit@5 / MRR | 0.849 / 0.709 | 0.877 / 0.720 | same |
+| 2026-12-23 | 8 (P3) | B1 | holdout | hit@5 / MRR | 0.857 / 0.703 | 0.857 / 0.713 | same |
 
 ## Runs
 
@@ -75,3 +78,13 @@ Corpus B1: B0 with django re-indexed by Task 6 (10,453 snippets). `eval:run --ou
 | /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 0.856 | 0.115 | 0.000 | 288 | 766 |
 | /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.806 | 0.864 | 0.370 | 0.000 | 291 | 1269 |
 | /tj/commander.js | 11 | 0.818 | 0.818 | 0.909 | 0.909 | 0.864 | 0.846 | 0.910 | 0.300 | 0.288 | 770 | 1063 |
+
+### Task 8: snippets per section (2026-12-23)
+
+`scripts/eval-sweep.sh per_section 0 1 2` on B1 (0 is B1's ranking). 1 has the best MRR on both splits and no duplicates; 2 keeps a sixth of the tokens in repeats and gains no hit@5, so the default is 1. A section's code and prose snippets now count as one: when the prose ranks first, the code block is not in the answer (its own snippet carries the prose as its description, so the other way round loses nothing). Latency in these runs is not comparable: an enrichment re-index and the HNSW bench ran beside them.
+
+| per_section | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.849 | 0.709 | 0.9 | 0.239 | 0.16 | 2487 | 0.857 | 0.703 | 0.893 | 0.289 | 0.184 | 2198 | 0.917 |
+| 1 | 0.877 | 0.72 | 0.934 | 0 | 0.216 | 2091 | 0.857 | 0.713 | 0.947 | 0 | 0.203 | 1310 | 0.917 |
+| 2 | 0.849 | 0.712 | 0.916 | 0.162 | 0.181 | 1471 | 0.857 | 0.704 | 0.925 | 0.176 | 0.196 | 1445 | 0.917 |
