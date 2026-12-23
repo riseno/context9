@@ -52,12 +52,13 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     let (config, config_warnings) = repo_config::load(&checkout.dir);
     let (filter, filter_warnings) = DocFilter::new(&config);
     let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
-    if config
-        .branch
-        .as_ref()
-        .is_some_and(|branch| *branch != checkout.ref_name)
+    if version.is_default
+        && config
+            .branch
+            .as_ref()
+            .is_some_and(|branch| *branch != checkout.ref_name)
     {
-        warnings.push("`branch` is not applied until versions land".to_owned());
+        warnings.push("`branch` is not applied; the default branch is indexed".to_owned());
     }
     let mut files = doc_files(&checkout, &filter)?;
     if files.iter().all(|file| is_root_readme(&file.path)) {

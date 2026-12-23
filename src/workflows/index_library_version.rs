@@ -8,6 +8,25 @@ use crate::ingest::pipeline;
 #[derive(Queueable)]
 pub struct IndexLibraryVersion {
     pub library_version_id: u64,
+    /// Index even when the ref still names the commit that is served.
+    #[serde(default)]
+    pub force: bool,
+}
+
+impl IndexLibraryVersion {
+    pub fn new(library_version_id: u64) -> Self {
+        Self {
+            library_version_id,
+            force: false,
+        }
+    }
+
+    pub fn forced(library_version_id: u64) -> Self {
+        Self {
+            library_version_id,
+            force: true,
+        }
+    }
 }
 
 #[workflow(name = "context9.index_library_version", queue = "indexing")]

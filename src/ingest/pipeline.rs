@@ -13,8 +13,10 @@ use crate::config::ingest::Ingest;
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
+use crate::ingest::versions::{self, Synced};
 use crate::ingest::{files, register};
 use crate::models::{Document, IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
+use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -31,6 +33,9 @@ pub struct Staged {
     /// Only the README and examples were staged.
     #[serde(default)]
     pub fallback: bool,
+    /// Versions `previousVersions` added, indexed once this run finalizes.
+    #[serde(default)]
+    pub new_versions: Vec<u64>,
 }
 
 const EMBED_BATCH: u64 = 64;
@@ -40,7 +45,10 @@ const INSERT_CHUNK: usize = 1000;
 /// `documents.path` holds at most this.
 const MAX_PATH_BYTES: usize = 1024;
 
-/// Fetches the version's documentation and stages its documents and snippets at the next generation.
+/// Fetches the version's documentation and stages its documents and snippets at the next
+/// generation. Only the default version's run speaks for the library: it applies the owner's
+/// state, writes the library's metadata and config, and syncs `previousVersions`. Another
+/// version's own `context9.json` only filters its files.
 pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<Staged> {
     let mut version = LibraryVersion::find_or_fail(version_id).await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
@@ -68,6 +76,12 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         .delete()
         .await?;
 
+    if !version.is_default && matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
+        return Err(workflow::fatal(laravel::Error::msg(
+            "the library is disallowed or moved by its owner",
+        )));
+    }
+
     // Worked out on a copy, as `update!` writes only the fields that differ from `library`. The
     // license is found anew each run: the license file's, else the host's.
     let mut fresh = Library {
@@ -75,18 +89,22 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         ..library.clone()
     };
     let metadata_warning = match fresh.kind {
-        LibraryKind::Git => apply_metadata(&mut fresh, host::metadata(&library.repo_url).await),
+        LibraryKind::Git if version.is_default => apply_metadata(&mut fresh, host::metadata(&library.repo_url).await),
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
     fetch.warnings.extend(metadata_warning);
-    if let Some(config) = &fetch.config
+    if version.is_default
+        && let Some(config) = &fetch.config
         && let Some(warning) = apply_owner_state(&mut library, config).await?
     {
         fetch.warnings.push(warning);
     }
     if fetch.files.is_empty() {
         return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
+    }
+    if !version.is_default {
+        return stage(&library, version_id, &fetch, generation).await;
     }
     let default_branch = match version.git_ref {
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
@@ -115,7 +133,14 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     })
     .await?;
 
-    stage(&library, version_id, &fetch, generation).await
+    let synced = match (&fetch.config, library.kind) {
+        (Some(config), LibraryKind::Git) => versions::sync_config(&library, config).await?,
+        _ => Synced::default(),
+    };
+    fetch.warnings.extend(synced.warnings);
+    let mut staged = stage(&library, version_id, &fetch, generation).await?;
+    staged.new_versions = synced.created;
+    Ok(staged)
 }
 
 /// Fills the library from its host's metadata: the stars, and the default branch, description and
@@ -315,7 +340,8 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
     }
 }
 
-/// Serves the staged generation and deletes the previous one, in one transaction.
+/// Serves the staged generation and deletes the previous one, in one transaction. The default
+/// version's run then starts runs for the versions `previousVersions` added.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
@@ -332,12 +358,24 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         .await?;
         // The owner's `disallow` or `redirect` stands until a run finds it gone.
         let mut library = Library::find_or_fail(version.library_id).await?;
-        if !matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
+        if !version.is_default {
+            update!(library {
+                last_indexed_at: laravel::now()
+            })
+            .await?;
+        } else if !matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
             update!(library {
                 state: LibraryState::Active,
                 last_indexed_at: laravel::now()
             })
             .await?;
+        }
+        // Started on commit; a retried finalize finds the runs by their key.
+        for id in &staged.new_versions {
+            IndexLibraryVersion::new(*id)
+                .start()
+                .unique(format!("index.{id}"))
+                .await?;
         }
 
         // Snippets cascade with their documents.

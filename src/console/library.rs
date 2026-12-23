@@ -153,10 +153,7 @@ async fn find(slug: &str) -> laravel::Result<Library> {
 }
 
 async fn index(version_id: u64, sync: bool, console: &mut Console) -> laravel::Result<()> {
-    let start = IndexLibraryVersion {
-        library_version_id: version_id,
-    }
-    .start();
+    let start = IndexLibraryVersion::new(version_id).start();
     let start = if sync { start.on_connection("sync") } else { start };
     register::ensure_started(start.unique(format!("index.{version_id}")).await?, sync)?;
     if !sync {

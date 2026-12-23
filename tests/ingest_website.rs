@@ -100,19 +100,13 @@ async fn website_version(url: &str) -> laravel::Result<LibraryVersion> {
 }
 
 async fn index(app: &Application, version: &LibraryVersion) {
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 }
 
 async fn failure(app: &Application, version: &LibraryVersion) -> laravel::Result<String> {
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
     Ok(LibraryVersion::find_or_fail(version.id).await?.error.expect("error"))
 }
 

@@ -43,7 +43,7 @@ A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<versio
 }
 ```
 
-`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). context9 leaves them out when it has no value rather than sending `null`, because the client labels a `null` trust score `Low` instead of `Unknown`; it has no benchmark scores, so `benchmarkScore` is never sent. `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
+`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). context9 leaves them out when it has no value rather than sending `null`, because the client labels a `null` trust score `Low` instead of `Unknown`; it has no benchmark scores, so `benchmarkScore` is never sent. `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. `versions` lists the library's other indexed versions (tags and branches added by the operator or the owner's `previousVersions`), newest first; a version is listed once its first index run has finalized. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
 
 ## Context JSON
 

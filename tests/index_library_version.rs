@@ -57,11 +57,9 @@ async fn indexes_a_repo_end_to_end(app: Application) -> laravel::Result<()> {
     let repo = docs_repo();
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!(version.state, VersionState::Finalized);
@@ -107,9 +105,7 @@ async fn reindex_swaps_generations_atomically(app: Application) -> laravel::Resu
     let _http = fake_embeddings();
     let repo = docs_repo();
     let version = version_for(&repo.url()).await?;
-    let index = || IndexLibraryVersion {
-        library_version_id: version.id,
-    };
+    let index = || IndexLibraryVersion::new(version.id);
     app.workflow(index()).await.assert_completed();
     let served = count(version.id, 1).await?;
 
@@ -131,11 +127,9 @@ async fn failed_clone_keeps_previous_generation(app: Application) -> laravel::Re
     let _http = fake_embeddings();
     let repo = docs_repo();
     let version = version_for(&repo.url()).await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
     let served = count(version.id, 1).await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
     update!(library {
@@ -143,11 +137,7 @@ async fn failed_clone_keeps_previous_generation(app: Application) -> laravel::Re
     })
     .await?;
 
-    let run = app
-        .workflow(IndexLibraryVersion {
-            library_version_id: version.id,
-        })
-        .await;
+    let run = app.workflow(IndexLibraryVersion::new(version.id)).await;
     run.assert_retrying("fetch and parse");
     for _ in 0..2 {
         app.travel(2.minutes());
@@ -172,11 +162,7 @@ async fn repo_without_docs_errors(app: Application) -> laravel::Result<()> {
     let repo = Repo::new(&[("src/main.rs", "fn main() {}\n")]);
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
 
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!(version.state, VersionState::Error);
@@ -198,11 +184,7 @@ async fn repo_without_snippets_errors(app: Application) -> laravel::Result<()> {
     let repo = Repo::new(&[("README.md", "# Demo\n\nShort.\n"), ("docs/a.md", "# A\n## B\n")]);
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
 
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!(version.error.as_deref(), Some("no documentation snippets found"));
@@ -227,11 +209,9 @@ async fn oversized_code_block_is_cut_to_fit(app: Application) -> laravel::Result
     )]);
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 
     let snippets = Snippet::query()
         .filter(Snippet::library_version_id.eq(version.id))
@@ -252,9 +232,7 @@ async fn commit_sha_changes_only_when_a_run_finalizes(app: Application) -> larav
     let _http = fake_embeddings();
     let repo = docs_repo();
     let version = version_for(&repo.url()).await?;
-    let index = || IndexLibraryVersion {
-        library_version_id: version.id,
-    };
+    let index = || IndexLibraryVersion::new(version.id);
 
     app.workflow(index()).with_step("finalize", ()).await.assert_completed();
     assert_eq!(LibraryVersion::find_or_fail(version.id).await?.commit_sha, None);
@@ -308,11 +286,9 @@ async fn source_urls_are_percent_encoded(app: Application) -> laravel::Result<()
     ]);
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 
     let urls: Vec<String> = Snippet::query()
         .filter(Snippet::library_version_id.eq(version.id))
@@ -348,11 +324,9 @@ async fn mdx_and_notebooks_are_indexed(app: Application) -> laravel::Result<()> 
     ]);
     let version = version_for(&repo.url()).await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 
     app.assert_database_has("documents", json!({ "path": "docs/a.mdx", "kind": "mdx" }))
         .await;
@@ -363,11 +337,9 @@ async fn mdx_and_notebooks_are_indexed(app: Application) -> laravel::Result<()> 
 
 async fn index_and_get_run(app: &Application, repo: &Repo) -> laravel::Result<(LibraryVersion, IndexRun)> {
     let version = version_for(&repo.url()).await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
     let run = IndexRun::first_where(IndexRun::library_version_id.eq(version.id))
         .await?
         .expect("run");
@@ -449,10 +421,7 @@ async fn config_symlink_is_not_followed(app: Application) -> laravel::Result<()>
 async fn index_from(app: &Application, version: &LibraryVersion, repo: &Repo) -> laravel::Result<()> {
     let mut library = Library::find_or_fail(version.library_id).await?;
     update!(library { repo_url: repo.url() }).await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await;
+    app.workflow(IndexLibraryVersion::new(version.id)).await;
     Ok(())
 }
 

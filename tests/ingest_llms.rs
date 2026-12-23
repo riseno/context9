@@ -55,11 +55,9 @@ async fn llms_version(slug: &str, url: &str) -> laravel::Result<LibraryVersion> 
 }
 
 async fn index(app: &Application, version: &LibraryVersion) {
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 }
 
 /// The indexed document paths, sorted, and the last run's warnings.
@@ -309,11 +307,7 @@ fn remote_only() -> Application {
 async fn ssrf_is_refused(app: Application) -> laravel::Result<()> {
     let http = client::fake();
     let local = llms_version("/llmstxt/127.0.0.1", "https://127.0.0.1/llms.txt").await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: local.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(local.id)).await.assert_failed();
     let error = LibraryVersion::find_or_fail(local.id).await?.error.expect("error");
     assert!(error.contains("private or local"), "{error}");
     http.assert_sent_count(0);
@@ -341,11 +335,7 @@ async fn ssrf_is_refused(app: Application) -> laravel::Result<()> {
     http.assert_not_sent(|request| request.url().contains("169.254.169.254"));
 
     let big = llms_version("/llmstxt/big", "https://93.184.216.34/big.txt").await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: big.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(big.id)).await.assert_failed();
     let error = LibraryVersion::find_or_fail(big.id).await?.error.expect("error");
     assert!(error.contains("larger than"), "{error}");
     Ok(())

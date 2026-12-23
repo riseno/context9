@@ -54,7 +54,8 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | `disallow: true` | the library's documents are deleted and it is no longer served |
 | `redirect: "/owner/name"` | queries are answered from that library, with a note that it moved |
 | `rules` | stored (at most 20, each at most 500 characters, control characters removed); not yet shown to agents |
-| `branch`, `previousVersions` | read and warned about; applied when versions land (M3) |
+| `previousVersions: [{"tag": "v1.2.0"}]` | on the default branch: each tag the repository has becomes a version, indexed from the tag (within the version cap); a tag dropped from the list is removed again. A tag's own `context9.json` only filters that tag's files |
+| `branch` | warned about; the default branch is indexed |
 
 ### Limits
 
@@ -88,6 +89,6 @@ With `INGEST_ADMIN_TOKEN` set, `POST /api/v2/add/repo/{github,gitlab,bitbucket,g
 - Git doesn't follow redirects (`http.followRedirects=false`), so a renamed GitHub repository must be added by its current URL.
 - The clone byte cap is polled every 200 ms and checked again after the clone, so a very fast transfer can overshoot the cap before git is stopped, but the clone then still fails.
 - Crawls are sequential, stay on one origin and skip URLs with query strings; sites rendered by JavaScript are not supported.
-- `context9.json`'s `branch` and `previousVersions` are only stored and warned about until versions land (M3), and `rules` are stored but not shown to agents yet.
+- `context9.json`'s `branch` is warned about and not applied, and `rules` are stored but not shown to agents yet.
 - Nested GitLab subgroups, AsciiDoc and docs extracted from code comments are not supported.
 - The language boost's size and one `UPDATE` per embedded snippet (review #17) are left for M4.

@@ -41,11 +41,7 @@ async fn openapi_version(slug: &str, url: &str) -> laravel::Result<LibraryVersio
 
 /// Runs the index workflow, which must fail, and returns the version's error.
 async fn failure(app: &Application, version: &LibraryVersion) -> laravel::Result<String> {
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!(version.state, VersionState::Error);
     Ok(version.error.expect("error"))
@@ -141,11 +137,9 @@ fn small_file_cap() -> Application {
 async fn spec_cap_applies_instead_of_the_file_cap(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings().with("api.test/openapi.json", json_body(petstore()));
     let version = openapi_version("/openapi/api.test-openapi.json", "https://api.test/openapi.json").await?;
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
     Ok(())
 }
 
@@ -163,11 +157,9 @@ async fn nul_bytes_and_a_long_title_do_not_fail_the_spec(app: Application) -> la
     let _http = fake_embeddings().with("api.test/nul.json", json_body(spec.to_string()));
     let version = openapi_version("/openapi/api.test-nul.json", "https://api.test/nul.json").await?;
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
 
     let library = Library::find_or_fail(version.library_id).await?;
     assert_eq!(library.title.chars().count(), 200);

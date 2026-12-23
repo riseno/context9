@@ -45,11 +45,9 @@ async fn library_for(repo: &Repo) -> laravel::Result<(Library, LibraryVersion)> 
 }
 
 async fn index(app: &Application, version_id: u64) {
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version_id,
-    })
-    .await
-    .assert_completed();
+    app.workflow(IndexLibraryVersion::new(version_id))
+        .await
+        .assert_completed();
 }
 
 async fn snippets_of(version_id: u64) -> laravel::Result<u64> {
@@ -263,11 +261,7 @@ async fn failed_run_deletes_its_staged_generation_and_keeps_the_served_one(app: 
     repo.advance(&[("docs/more.md", "# More\n\nAnother page about handlers and routes.\n")]);
 
     let _http = client::fake().with("*/embeddings", 500);
-    let run = app
-        .workflow(IndexLibraryVersion {
-            library_version_id: latest.id,
-        })
-        .await;
+    let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;
     run.assert_retrying("embed");
     for _ in 0..2 {
         app.travel(2.minutes());
@@ -311,11 +305,7 @@ async fn library_snippet_cap_counts_every_version_and_generation(app: Applicatio
         .await
         .expect("v1");
 
-    app.workflow(IndexLibraryVersion {
-        library_version_id: v1.id,
-    })
-    .await
-    .assert_failed();
+    app.workflow(IndexLibraryVersion::new(v1.id)).await.assert_failed();
 
     let v1 = LibraryVersion::find_or_fail(v1.id).await?;
     assert_eq!(v1.state, VersionState::Error);

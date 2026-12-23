@@ -6,7 +6,8 @@ use laravel::model::create;
 
 use crate::config::ingest::Ingest;
 use crate::ingest::git;
-use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource};
+use crate::ingest::repo_config::RepoConfig;
+use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
 
 #[derive(Debug, thiserror::Error)]
 pub enum VersionError {
@@ -109,6 +110,100 @@ pub async fn discover(library: &Library, limit: usize) -> laravel::Result<Vec<St
     sort_newest(&mut tags);
     tags.truncate(limit.min(room));
     Ok(tags)
+}
+
+/// What [`sync_config`] changed.
+#[derive(Debug, Default)]
+pub struct Synced {
+    /// `Config` versions the config lists that were never indexed, to start runs for.
+    pub created: Vec<u64>,
+    pub removed: usize,
+    pub warnings: Vec<String>,
+}
+
+/// For the default version's run: makes the library's `Config` versions match the config's
+/// `previousVersions`: valid tag names (`latest` and repeats ignored) that the repository has,
+/// within `INGEST_MAX_VERSIONS`. `Config` versions no longer listed are deleted with their
+/// documents; `Operator` and `Default` versions are never touched. Problems are warnings.
+pub async fn sync_config(library: &Library, config: &RepoConfig) -> laravel::Result<Synced> {
+    let mut synced = Synced::default();
+    let mut wanted: Vec<&str> = Vec::new();
+    let mut invalid = 0;
+    for entry in &config.previous_versions {
+        match entry.tag.trim() {
+            tag if !is_ref_name(tag) => invalid += 1,
+            tag if wanted.iter().any(|wanted| wanted.eq_ignore_ascii_case(tag)) => {}
+            tag => wanted.push(tag),
+        }
+    }
+    if invalid > 0 {
+        synced.warnings.push(format!(
+            "{invalid} `previousVersions` entries are not tag names; ignored"
+        ));
+    }
+    let listed = |label: &str| wanted.iter().any(|wanted| wanted.eq_ignore_ascii_case(label));
+    let versions = of(library).await?;
+    for version in &versions {
+        if version.source == VersionSource::Config && !listed(&version.label) {
+            // Documents, snippets and runs cascade.
+            version.clone().delete().await?;
+            synced.removed += 1;
+        }
+    }
+    let missing: Vec<&str> = wanted
+        .iter()
+        .copied()
+        .filter(|tag| !versions.iter().any(|version| version.label.eq_ignore_ascii_case(tag)))
+        .collect();
+    if !missing.is_empty() {
+        add_listed(library, &missing, &mut synced.warnings).await;
+    }
+    synced.created = of(library)
+        .await?
+        .into_iter()
+        .filter(|version| {
+            version.source == VersionSource::Config
+                && version.generation == 0
+                && version.state == VersionState::Queued
+                && listed(&version.label)
+        })
+        .map(|version| version.id)
+        .collect();
+    Ok(synced)
+}
+
+/// Adds the `missing` tags the repository has, in order, until the version cap.
+async fn add_listed(library: &Library, missing: &[&str], warnings: &mut Vec<String>) {
+    let Ok(tags) = git::list_tags(&library.repo_url).await else {
+        warnings.push("could not list the repository's tags; `previousVersions` not applied".to_owned());
+        return;
+    };
+    let mut not_found = Vec::new();
+    for tag in missing {
+        let Some(tag) = tags.iter().find(|name| name.eq_ignore_ascii_case(tag)) else {
+            not_found.push(*tag);
+            continue;
+        };
+        match add(library, tag, VersionSource::Config).await {
+            Ok(_) => {}
+            Err(VersionError::TooMany(cap)) => {
+                warnings.push(format!(
+                    "`previousVersions` from `{tag}` on do not fit under the {cap}-version cap; ignored"
+                ));
+                break;
+            }
+            Err(_) => warnings.push(format!("`previousVersions` tag `{tag}` could not be added; ignored")),
+        }
+    }
+    if let [first, rest @ ..] = not_found.as_slice() {
+        let more = match rest.len() {
+            0 => String::new(),
+            count => format!(" and {count} more"),
+        };
+        warnings.push(format!(
+            "`previousVersions` tag `{first}`{more} not found in the repository; ignored"
+        ));
+    }
 }
 
 async fn of(library: &Library) -> laravel::Result<Vec<LibraryVersion>> {
