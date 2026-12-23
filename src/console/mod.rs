@@ -5,6 +5,7 @@ use laravel::schedule::{self, Schedule};
 use laravel::time::ToSpan;
 
 use crate::ingest::refresh;
+use crate::ondemand::requeue;
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -16,6 +17,16 @@ fn schedule(schedule: &mut Schedule) {
         .every_fifteen_minutes()
         .without_overlapping_for(30.minutes())
         .on_one_runner();
+    schedule
+        .call(requeue_stalled)
+        .name("ondemand-requeue")
+        .every_five_minutes()
+        .without_overlapping_for(10.minutes())
+        .on_one_runner();
+    schedule
+        .command("workflow:recover")
+        .every_five_minutes()
+        .on_one_runner();
 }
 
 async fn refresh_due() -> laravel::Result<()> {
@@ -26,5 +37,11 @@ async fn refresh_due() -> laravel::Result<()> {
         summary.failed,
         "refreshed due versions"
     );
+    Ok(())
+}
+
+async fn requeue_stalled() -> laravel::Result<()> {
+    let started = requeue::requeue_stalled().await?;
+    tracing::info!(started, "requeued stalled on-demand runs");
     Ok(())
 }

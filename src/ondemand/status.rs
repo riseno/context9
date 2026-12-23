@@ -15,7 +15,8 @@ pub enum Status {
     Ready,
     /// Queued or indexing, nothing served yet.
     Pending { eta_seconds: u64 },
-    /// The first run failed; the next lookup after the retry delay starts another.
+    /// The first run failed, or has not moved for three times `ONDEMAND_STALE_MINUTES`; the next
+    /// lookup after the retry delay starts another.
     Failed { reason: String, retry_in_seconds: u64 },
     /// The first run failed and the retry delay has passed.
     RetryDue,
@@ -53,6 +54,15 @@ pub async fn status_of(slug: &str) -> laravel::Result<Option<Status>> {
                 reason: reason(error.as_deref()),
                 retry_in_seconds: seconds,
             },
+        }));
+    }
+    // Nothing has moved for three requeue windows: telling the agent to ask again in 15 seconds
+    // would keep it polling a queue nobody works.
+    let stale_seconds = config.stale_minutes.saturating_mul(60);
+    if seconds_since(version.updated_at) > stale_seconds.saturating_mul(3) {
+        return Ok(Some(Status::Failed {
+            reason: "the indexer is not running".to_owned(),
+            retry_in_seconds: stale_seconds,
         }));
     }
     Ok(Some(pending(version.created_at)))
