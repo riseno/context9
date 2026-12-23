@@ -10,6 +10,11 @@ publish = false
 [lib]
 name = "app"
 
+# The `context9` binary is the CLI (crates/context9-cli); one target directory holds both.
+[[bin]]
+name = "context9-server"
+path = "src/main.rs"
+
 [workspace]
 members = ["crates/*"]
 
