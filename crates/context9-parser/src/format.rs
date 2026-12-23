@@ -1,4 +1,4 @@
-use crate::{ParseOptions, ParsedDoc, parse_ipynb, parse_markdown, parse_mdx, parse_rst};
+use crate::{ParseOptions, ParsedDoc, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_rst};
 
 /// The kinds of documents the parser reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +7,7 @@ pub enum Format {
     Mdx,
     Ipynb,
     Rst,
+    Html,
     /// An `llms.txt` index, which is Markdown; never inferred from a path.
     Llms,
 }
@@ -20,6 +21,7 @@ impl Format {
             "mdx" => Some(Format::Mdx),
             "ipynb" => Some(Format::Ipynb),
             "rst" => Some(Format::Rst),
+            "html" | "htm" => Some(Format::Html),
             _ => None,
         }
     }
@@ -30,6 +32,7 @@ impl Format {
             Format::Mdx => "mdx",
             Format::Ipynb => "ipynb",
             Format::Rst => "rst",
+            Format::Html => "html",
             Format::Llms => "llms",
         }
     }
@@ -42,5 +45,6 @@ pub fn parse(format: Format, _path: &str, source: &str, options: &ParseOptions) 
         Format::Mdx => parse_mdx(source, options),
         Format::Ipynb => parse_ipynb(source, options),
         Format::Rst => parse_rst(source, options),
+        Format::Html => parse_html(source, options),
     }
 }

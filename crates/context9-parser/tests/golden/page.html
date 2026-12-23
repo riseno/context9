@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Routing | Acme Docs</title>
+  <meta name="description" content="How the Acme router maps requests to handlers.">
+  <style>.hero { color: red; }</style>
+  <script>console.log("tracking");</script>
+</head>
+<body>
+  <header class="site-header"><a href="/">Acme Docs</a> SITE HEADER TEXT</header>
+  <nav class="menu"><a href="/docs/intro">Intro</a> <a href="/docs/routing">Routing</a> NAV TEXT</nav>
+  <div class="cookie-banner">We use cookies COOKIE TEXT <button>Accept</button></div>
+  <aside class="sidebar"><a href="/docs/api">API</a> SIDEBAR TEXT</aside>
+  <main>
+    <div class="breadcrumbs"><a href="/docs/">Docs</a> BREADCRUMB TEXT</div>
+    <article>
+      <h1>Routing</h1>
+      <p>The router maps each incoming request to a handler, using the method and the path.</p>
+      <svg width="10" height="10"><circle cx="5" cy="5" r="4"/></svg>
+      <h2>Defining routes</h2>
+      <p>Register a handler for a path with <code>router.get</code>, as in this example:</p>
+      <pre><code class="language-js">router.get("/users/:id", showUser);</code></pre>
+      <ul>
+        <li>Paths may hold parameters such as <code>:id</code>.</li>
+        <li>Handlers run in the order they were registered.</li>
+      </ul>
+      <table>
+        <thead><tr><th>Method</th><th>Helper</th></tr></thead>
+        <tbody><tr><td>GET</td><td>router.get</td></tr><tr><td>POST</td><td>router.post</td></tr></tbody>
+      </table>
+      <p>See <a href="https://example.com/spec">the spec</a>, <a href="javascript:alert(1)">this</a> or <a href="mailto:docs@example.com">mail us</a>.</p>
+      <div class="edit-page"><a href="https://github.com/acme/docs/edit/main/routing.md">Edit this page EDIT TEXT</a></div>
+    </article>
+  </main>
+  <footer>FOOTER TEXT <a href="/privacy">Privacy</a></footer>
+  <script>console.log("tracking");</script>
+</body>
+</html>
