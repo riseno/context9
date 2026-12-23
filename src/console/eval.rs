@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use laravel::console::{Console, command};
 
+use crate::config::retrieval::Retrieval;
 use crate::eval::question::{self, Split};
 use crate::eval::run::{self, Report};
 use crate::retrieval;
@@ -28,8 +29,18 @@ pub async fn eval_run(
     /// The token budget of each answer.
     #[arg(long, default_value_t = retrieval::DEFAULT_TOKEN_BUDGET)]
     budget: u32,
+    /// A retrieval setting for this run, as `rrf_k=30`; repeatable.
+    #[arg(long)]
+    set: Vec<String>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
+    let mut tuning = Retrieval::current();
+    for setting in &set {
+        let (key, value) = setting
+            .split_once('=')
+            .ok_or_else(|| laravel::Error::msg(format!("--set takes key=value, got {setting}")))?;
+        tuning.set(key, value).map_err(laravel::Error::msg)?;
+    }
     let split = match split.as_str() {
         "all" => None,
         "tune" => Some(Split::Tune),
@@ -45,7 +56,7 @@ pub async fn eval_run(
         library.as_ref().is_none_or(|library| asked.library == *library)
             && split.is_none_or(|split| question::split(&asked.id) == split)
     });
-    let report = run::run(&asked, budget).await?;
+    let report = run::run(&asked, budget, &tuning).await?;
     console.line(report.markdown());
     if let Some(out) = out {
         std::fs::write(&out, serde_json::to_vec_pretty(&report)?)?;

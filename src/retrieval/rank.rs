@@ -1,4 +1,9 @@
-//! What retrieval knows about a snippet beyond its scores.
+//! How retrieval orders the snippets its rankings found, and what it knows about a snippet
+//! beyond its scores.
+
+use context9_core::ContextSnippet;
+
+use crate::config::retrieval::Retrieval;
 
 /// Directory names and file stems of release history.
 const HISTORY_WORDS: [&str; 9] = [
@@ -22,4 +27,37 @@ pub fn is_history(path: &str) -> bool {
     dirs.split('/')
         .chain([stem])
         .any(|part| HISTORY_WORDS.iter().any(|word| part.eq_ignore_ascii_case(word)))
+}
+
+/// A snippet a ranking found, with the score it is ordered by.
+#[derive(Debug, Clone)]
+pub struct Ranked {
+    pub snippet: ContextSnippet,
+    pub score: f64,
+}
+
+/// Reciprocal rank fusion of a snippet's places in the vector and full-text rankings (`None`:
+/// not in that ranking).
+pub fn fuse(vector_rank: Option<i64>, fts_rank: Option<i64>, tuning: &Retrieval) -> f64 {
+    let part = |weight: f64, rank: Option<i64>| rank.map_or(0.0, |rank| weight / (tuning.rrf_k + rank as f64));
+    part(tuning.vector_weight, vector_rank) + part(tuning.fts_weight, fts_rank)
+}
+
+/// `rows` best first by score, a snippet in the requested `language` boosted; ties keep their
+/// order.
+pub fn order(mut rows: Vec<Ranked>, language: Option<&str>, tuning: &Retrieval) -> Vec<Ranked> {
+    if let Some(language) = language.map(str::to_lowercase) {
+        for row in &mut rows {
+            if row
+                .snippet
+                .language
+                .as_deref()
+                .is_some_and(|own| own.to_lowercase() == language)
+            {
+                row.score += tuning.language_boost;
+            }
+        }
+    }
+    rows.sort_by(|a, b| b.score.total_cmp(&a.score));
+    rows
 }

@@ -1,0 +1,49 @@
+use laravel::config::Section;
+
+/// The weights snippets are ranked by. The defaults are M3's ranking; `eval:run --set` tries
+/// others on a clone.
+#[derive(Debug, Clone, Section)]
+pub struct Retrieval {
+    /// Reciprocal rank fusion's constant: a place `r` in a ranking adds `weight / (rrf_k + r)`.
+    #[env("RETRIEVAL_RRF_K", default = 60.0)]
+    pub rrf_k: f64,
+    #[env("RETRIEVAL_VECTOR_WEIGHT", default = 1.0)]
+    pub vector_weight: f64,
+    #[env("RETRIEVAL_FTS_WEIGHT", default = 1.0)]
+    pub fts_weight: f64,
+    /// The snippets each ranking, vector and full-text, contributes.
+    #[env("RETRIEVAL_CANDIDATES", default = 50)]
+    pub candidates: i64,
+    /// Added to the score of a snippet in the requested language.
+    #[env("RETRIEVAL_LANGUAGE_BOOST", default = 0.02)]
+    pub language_boost: f64,
+}
+
+impl Retrieval {
+    pub fn current() -> Retrieval {
+        laravel::config().section::<Retrieval>().clone()
+    }
+
+    /// Sets the field `key` names, as `eval:run --set rrf_k=30` does.
+    pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        let bad = || format!("{key}: `{value}` is not a valid value");
+        let number = || {
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|number| number.is_finite())
+                .ok_or_else(bad)
+        };
+        match key {
+            "rrf_k" => self.rrf_k = number()?,
+            "vector_weight" => self.vector_weight = number()?,
+            "fts_weight" => self.fts_weight = number()?,
+            "language_boost" => self.language_boost = number()?,
+            "candidates" => {
+                self.candidates = value.parse().ok().filter(|count| *count > 0).ok_or_else(bad)?;
+            }
+            _ => return Err(format!("unknown retrieval setting `{key}`")),
+        }
+        Ok(())
+    }
+}

@@ -5,6 +5,7 @@ use std::time::Instant;
 use laravel::db;
 use serde::{Deserialize, Serialize};
 
+use crate::config::retrieval::Retrieval;
 use crate::eval::metrics::{self, Judged, Summary};
 use crate::eval::question::{self, Expected, Kind, Question, Split};
 use crate::models::Library;
@@ -40,8 +41,9 @@ pub struct Returned {
 }
 
 /// Asks every question of its library, as `query-docs` would, and judges the answers against the
-/// expected sections the index holds. A library with nothing served answers nothing.
-pub async fn run(questions: &[Question], budget: u32) -> laravel::Result<Report> {
+/// expected sections the index holds, ranked by `tuning`. A library with nothing served answers
+/// nothing.
+pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> laravel::Result<Report> {
     let mut indexes = HashMap::new();
     let mut report = Report::default();
     for question in questions {
@@ -66,7 +68,7 @@ pub async fn run(questions: &[Question], budget: u32) -> laravel::Result<Report>
             version: question.version.clone(),
         };
         let started = Instant::now();
-        let answer = match retrieval::query_context(&request, budget).await? {
+        let answer = match retrieval::query_context_tuned(&request, budget, tuning).await? {
             ContextOutcome::Found(answer) => answer.snippets,
             ContextOutcome::NotFound => Vec::new(),
         };

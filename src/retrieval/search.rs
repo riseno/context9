@@ -4,7 +4,9 @@ use laravel::db;
 use laravel::time::Timestamp;
 
 use super::pack;
+use super::rank::{self, Ranked};
 use crate::ai::{self, Input};
+use crate::config::retrieval::Retrieval;
 use crate::models::{Library, LibraryState, LibraryVersion};
 use crate::ondemand::{self, Lookup};
 
@@ -12,6 +14,8 @@ pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
 /// Longer queries are cut, which bounds the embedding request and the tsquery (Postgres rejects
 /// one over 1 MB).
 const MAX_QUERY_CHARS: usize = 1000;
+/// The best-ranked snippets an answer is packed from.
+const PACKED_FROM: usize = 30;
 
 #[derive(Debug, Clone)]
 pub struct ContextRequest {
@@ -73,6 +77,15 @@ pub async fn query_or_request(request: &ContextRequest, token_budget: u32) -> la
 /// the newest one answers while the default has never finalized. A served version with no
 /// snippets is not found.
 pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
+    query_context_tuned(request, token_budget, &Retrieval::current()).await
+}
+
+/// [`query_context`] ranked by `tuning`.
+pub async fn query_context_tuned(
+    request: &ContextRequest,
+    token_budget: u32,
+    tuning: &Retrieval,
+) -> laravel::Result<ContextOutcome> {
     let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
         return Err(laravel::Error::msg("query must not be empty"));
@@ -134,7 +147,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         .await?
         .pop()
         .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
-    let (version_id, language) = (served.id, request.language.clone());
+    let (version_id, candidates) = (served.id, tuning.candidates);
     // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
     // embedding call, may have been replaced and deleted by a re-index since.
     // ponytail: exact vector scan of the version (no ANN index), ~250 ms at 100k snippets (docs/spikes/retrieval-latency.md); add HNSW past ~50k.
@@ -145,7 +158,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
                  FROM snippets
                  WHERE library_version_id = {version_id} AND embedding IS NOT NULL
                    AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
-                 ORDER BY distance LIMIT 50
+                 ORDER BY distance LIMIT {candidates}
              ) nearest
          ), fts AS (
              SELECT id, rank() OVER (ORDER BY score DESC) AS r FROM (
@@ -153,26 +166,23 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
                  FROM snippets, websearch_to_tsquery('english', {query}) AS terms
                  WHERE library_version_id = {version_id} AND tsv @@ terms
                    AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
-                 ORDER BY score DESC LIMIT 50
+                 ORDER BY score DESC LIMIT {candidates}
              ) matched
-         ), fused AS (
-             SELECT COALESCE(vec.id, fts.id) AS id,
-                    COALESCE(1.0 / (60 + vec.r), 0) + COALESCE(1.0 / (60 + fts.r), 0) AS score
-             FROM vec FULL JOIN fts ON fts.id = vec.id
          )
-         SELECT s.kind, s.title, s.description, s.language, s.code, s.content, s.source_url, s.token_count,
+         SELECT vec.r AS vector_rank, fts.r AS fts_rank,
+                s.kind, s.title, s.description, s.language, s.code, s.content, s.source_url, s.token_count,
                 d.title AS page_title, d.path AS source_file
-         FROM fused JOIN snippets s ON s.id = fused.id JOIN documents d ON d.id = s.document_id
-         ORDER BY fused.score + CASE WHEN lower(s.language) = lower({language}::text) THEN 0.02 ELSE 0 END DESC, s.id
-         LIMIT 30"
+         FROM vec FULL JOIN fts ON fts.id = vec.id
+         JOIN snippets s ON s.id = COALESCE(vec.id, fts.id) JOIN documents d ON d.id = s.document_id
+         ORDER BY s.id"
     )
     .select()
     .await?;
 
-    let ranked = rows
+    let found = rows
         .iter()
         .map(|row| {
-            Ok(ContextSnippet {
+            let snippet = ContextSnippet {
                 kind: row.try_get("kind")?,
                 title: row.try_get("title")?,
                 description: row.try_get("description")?,
@@ -183,12 +193,19 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
                 token_count: row.try_get("token_count")?,
                 page_title: row.try_get("page_title")?,
                 source_file: row.try_get("source_file")?,
-            })
+            };
+            let score = rank::fuse(row.try_get("vector_rank")?, row.try_get("fts_rank")?, tuning);
+            Ok(Ranked { snippet, score })
         })
         .collect::<laravel::Result<Vec<_>>>()?;
-    if ranked.is_empty() {
+    if found.is_empty() {
         return Ok(ContextOutcome::NotFound);
     }
+    let ranked = rank::order(found, request.language.as_deref(), tuning)
+        .into_iter()
+        .take(PACKED_FROM)
+        .map(|ranked| ranked.snippet)
+        .collect();
     if let Err(error) = count_query(library.id).await {
         laravel::report(error);
     }

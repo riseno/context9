@@ -1,3 +1,4 @@
+use app::config::retrieval::Retrieval;
 use app::eval::question;
 use app::eval::run::{self, Report};
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
@@ -78,7 +79,7 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     );
     let questions = question::load(&dir)?;
 
-    let report = run::run(&questions, 5000).await?;
+    let report = run::run(&questions, 5000, &Retrieval::current()).await?;
 
     assert_eq!(report.summary.questions, 1);
     assert_eq!(report.summary.hit_at_1, 1.0);
@@ -99,7 +100,7 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
 
 #[laravel::test]
 async fn empty_question_set_reports_zeros(_app: Application) -> laravel::Result<()> {
-    let report = run::run(&[], 5000).await?;
+    let report = run::run(&[], 5000, &Retrieval::current()).await?;
 
     assert_eq!(report, Report::default());
     assert!(
