@@ -26,3 +26,57 @@ services:
       - "11434:11434"
     volumes:
       - ${CONTEXT9_DATA_DIR:-./storage/docker}/ollama:/root/.ollama
+
+  # `docker compose --profile app up -d --wait` adds context9 itself, from one image: the
+  # migrations once, then the server, the queue worker and the scheduler. Plain `docker compose
+  # up` stays Postgres and Ollama, for running context9 on the host (scripts/stack.sh).
+  migrate:
+    profiles: ["app"]
+    build: .
+    image: context9
+    command: ["migrate"]
+    env_file: .env
+    environment: &app-environment
+      DATABASE_URL: postgres://postgres:password@postgres:5432/context9
+      EMBEDDINGS_URL: http://embeddings:11434/v1
+      INGEST_WORK_DIR: /var/lib/context9/ingest
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: "8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  server:
+    profiles: ["app"]
+    image: context9
+    env_file: .env
+    environment: *app-environment
+    ports:
+      - "${SERVER_PORT:-8000}:8000"
+    volumes: &app-volumes
+      - ${CONTEXT9_DATA_DIR:-./storage/docker}/ingest:/var/lib/context9/ingest
+    depends_on: &app-depends-on
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /up HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    profiles: ["app"]
+    image: context9
+    command: ["queue:work", "--queue=indexing,default", "--concurrency=2"]
+    env_file: .env
+    environment: *app-environment
+    volumes: *app-volumes
+    depends_on: *app-depends-on
+
+  scheduler:
+    profiles: ["app"]
+    image: context9
+    command: ["schedule:work"]
+    env_file: .env
+    environment: *app-environment
+    depends_on: *app-depends-on

@@ -2,7 +2,8 @@
 # The M3 demo (docs/DEMO.md): starts Postgres and Ollama with Docker Compose, indexes
 # pallets/itsdangerous at its default branch and at tag 2.1.2, asks it through MCP with an exact
 # version, a range and no version, shows a refresh that finds nothing to do, runs the upstream
-# Context7 MCP client against the API, and leaves the server running on DEMO_PORT (8091).
+# Context7 MCP client against the API, and leaves the server, the queue worker and the scheduler
+# running (scripts/stack.sh), the server on DEMO_PORT (8091).
 # Prints Markdown, so `scripts/demo.sh | tee transcript.md` reads as a transcript.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -109,16 +110,17 @@ sql -c "SELECT v.label, r.stats->'embedding'->>'embedded' AS embedded, r.stats->
         WHERE l.slug = '$library' ORDER BY r.id"
 printf '```\n'
 
-step "Start the server on port $port"
+step "Start the server, the queue worker and the scheduler on port $port"
 if curl -fsS "$base/up" >/dev/null 2>&1; then
     echo "A server is already answering on $base."
+    run scripts/stack.sh status
 else
-    SERVER_PORT=$port nohup "$bin" >storage/logs/demo-server.log 2>&1 &
-    echo $! >storage/logs/demo-server.pid
+    SERVER_PORT=$port run scripts/stack.sh up
     for _ in $(seq 60); do curl -fsS "$base/up" >/dev/null 2>&1 && break; sleep 1; done
-    curl -fsS "$base/up" >/dev/null || { cat storage/logs/demo-server.log; exit 1; }
-    echo "Serving $base (pid $(cat storage/logs/demo-server.pid), log storage/logs/demo-server.log)."
+    curl -fsS "$base/up" >/dev/null || { cat storage/logs/server.log; exit 1; }
+    echo "Serving $base (logs in storage/logs/{server,worker,scheduler}.log)."
 fi
+echo 'The worker and scheduler run beside the server, so queued libraries index without `--sync`.'
 
 step "resolve-library-id over MCP ($base/mcp)"
 printf '```console\n$ resolve-library-id {"libraryName":"itsdangerous","query":"%s"}\n' "$question"
@@ -176,6 +178,6 @@ claude mcp add --transport http context9 $base/mcp
 claude mcp add context9-upstream -e CONTEXT7_API_URL=$base/api -- npx -y $upstream_client
 \`\`\`
 
-The server keeps running on $base. Stop it with \`kill \$(cat storage/logs/demo-server.pid)\` and the
-services with \`docker compose down\`.
+The server, the worker and the scheduler keep running on $base. Stop them with
+\`scripts/stack.sh down\` and the services with \`docker compose down\`.
 EOF

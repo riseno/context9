@@ -4,7 +4,7 @@
 
 1. Docker Compose starts Postgres (pgvector) and Ollama; the `nomic-embed-text` model is pulled once.
 2. The server is built, the migrations run, and both versions are indexed (61 snippets at `main`, 85 at `2.1.2`).
-3. The server starts on port 8091 (`DEMO_PORT`) and stays running.
+3. `scripts/stack.sh up` starts the server on port 8091 (`DEMO_PORT`), the queue worker and the scheduler, and they stay running, so a queued library indexes without `--sync`.
 4. `resolve-library-id` over MCP (`/mcp`) finds the library; the search API behind it lists its other version, `["2.1.2"]` (the tool's text, like upstream's, has no versions line).
 5. `query-docs` asks the same question three times: with the exact version `2.1.2`, with the range `^2.1`, and with no version. Each answer is followed by the version that answered it, read from the commit its `Source:` links are pinned to, and by the `version` object of the same request's JSON form. The range answer starts with `Note: version ^2.1 resolved to 2.1.2.`; with no version, `latest` answers.
 6. `library:refresh` checks both versions with `git ls-remote`, finds their refs unchanged, and starts nothing: `Checked 2 versions: 0 started, 0 failed.`, with the same generations, index runs and `indexed` times before and after; only `checked` moves.
@@ -54,6 +54,6 @@ Then ask, for example, "use context9 to show me how itsdangerous signs a value t
 ## Stop it
 
 ```shell
-kill "$(cat storage/logs/demo-server.pid)"
+scripts/stack.sh down
 docker compose down
 ```

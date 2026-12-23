@@ -1,0 +1,6 @@
+.env
+.git
+.superpowers
+node_modules
+storage/docker
+target
