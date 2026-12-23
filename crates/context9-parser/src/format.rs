@@ -1,9 +1,11 @@
-use crate::{ParseOptions, ParsedDoc, parse_markdown};
+use crate::{ParseOptions, ParsedDoc, parse_ipynb, parse_markdown, parse_mdx};
 
 /// The kinds of documents the parser reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Md,
+    Mdx,
+    Ipynb,
     /// An `llms.txt` index, which is Markdown; never inferred from a path.
     Llms,
 }
@@ -14,6 +16,8 @@ impl Format {
         let (_, extension) = path.rsplit_once('.')?;
         match extension.to_ascii_lowercase().as_str() {
             "md" | "markdown" => Some(Format::Md),
+            "mdx" => Some(Format::Mdx),
+            "ipynb" => Some(Format::Ipynb),
             _ => None,
         }
     }
@@ -21,6 +25,8 @@ impl Format {
     pub fn as_str(self) -> &'static str {
         match self {
             Format::Md => "md",
+            Format::Mdx => "mdx",
+            Format::Ipynb => "ipynb",
             Format::Llms => "llms",
         }
     }
@@ -30,5 +36,7 @@ impl Format {
 pub fn parse(format: Format, _path: &str, source: &str, options: &ParseOptions) -> ParsedDoc {
     match format {
         Format::Md | Format::Llms => parse_markdown(source, options),
+        Format::Mdx => parse_mdx(source, options),
+        Format::Ipynb => parse_ipynb(source, options),
     }
 }

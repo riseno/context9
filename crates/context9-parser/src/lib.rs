@@ -1,6 +1,8 @@
 //! Documentation files to code and info snippets. Pure functions, no I/O.
 
 mod format;
+mod ipynb;
+mod mdx;
 
 use std::ops::Range;
 
@@ -8,6 +10,8 @@ use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, T
 use serde::Serialize;
 
 pub use format::{Format, parse};
+pub use ipynb::parse_ipynb;
+pub use mdx::parse_mdx;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

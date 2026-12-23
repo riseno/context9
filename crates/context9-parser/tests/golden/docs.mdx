@@ -1,0 +1,58 @@
+---
+title: Caching guide
+---
+import { Tabs, Tab } from '@x/ui'
+import {
+  Callout,
+  Image,
+} from '@x/ui/extra'
+export const meta = {
+  sidebar: 'guides',
+  order: 2,
+}
+
+# Caching
+
+Use the cache to keep responses fast between requests to the same page, and
+press <Kbd>R</Kbd> in the dashboard to refresh it.
+
+<Callout type="warn">Be careful with caching.</Callout>
+
+## Install
+
+Install the cache package with the package manager you already use.
+
+<Tabs items={['npm','pnpm']}>
+<Tab value="npm">
+
+```bash
+npm install @x/cache
+```
+
+</Tab>
+<Tab value="pnpm">
+
+```shell
+pnpm add @x/cache
+```
+
+</Tab>
+</Tabs>
+
+<Image src="a.png" alt="" />
+
+{/* a comment
+that spans two lines */}
+
+## Writing MDX
+
+The fence below shows MDX source, and it must survive as code. Mention the `<Tabs>` component inline.
+
+````mdx
+import x from 'y'
+
+<Tabs>
+```js
+const a = 1;
+```
+````

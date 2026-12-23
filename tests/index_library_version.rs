@@ -362,3 +362,29 @@ async fn unsupported_kind_fails_with_a_clear_error(app: Application) -> laravel:
     assert_eq!(version.error.as_deref(), Some("openapi sources are not supported yet"));
     Ok(())
 }
+
+#[laravel::test]
+async fn mdx_and_notebooks_are_indexed(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let notebook = r##"{"cells":[{"cell_type":"markdown","source":"# Notebook\n\nLoad the client before you call the API."},{"cell_type":"code","source":"client = Client()"}]}"##;
+    let repo = Repo::new(&[
+        (
+            "docs/a.mdx",
+            "import { Note } from '@x/ui'\n\n# A\n\n<Note>Configure the router before you add any routes.</Note>\n",
+        ),
+        ("examples/n.ipynb", notebook),
+    ]);
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+
+    app.assert_database_has("documents", json!({ "path": "docs/a.mdx", "kind": "mdx" }))
+        .await;
+    app.assert_database_has("documents", json!({ "path": "examples/n.ipynb", "kind": "ipynb" }))
+        .await;
+    Ok(())
+}
