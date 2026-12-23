@@ -357,8 +357,8 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
 }
 
 /// Serves the staged generation and deletes the previous one, in one transaction; an unchanged
-/// run keeps the served generation. The default version's run then starts runs for the versions
-/// `previousVersions` added.
+/// run keeps the served generation and its `indexed_at`. The default version's run then starts
+/// runs for the versions never indexed.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
@@ -366,7 +366,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             update!(version {
                 state: VersionState::Finalized,
                 error: None::<String>,
-                indexed_at: laravel::now(),
+                check_failures: 0,
                 checked_at: laravel::now(),
             })
             .await?;
@@ -379,6 +379,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
                 total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
                 total_tokens: i64::try_from(staged.tokens).unwrap_or(i64::MAX),
                 fallback: staged.fallback,
+                check_failures: 0,
                 indexed_at: laravel::now(),
             })
             .await?;
@@ -427,7 +428,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
 }
 
 /// Marks the version's last run failed and deletes what it staged. The served generation, if
-/// any, keeps serving.
+/// any, keeps serving. The failure counts toward the refresh backoff.
 pub async fn fail(version_id: u64, message: &str) -> laravel::Result<()> {
     let Some(mut version) = LibraryVersion::find(version_id).await? else {
         return Ok(());
@@ -439,7 +440,8 @@ pub async fn fail(version_id: u64, message: &str) -> laravel::Result<()> {
         .await?;
     update!(version {
         state: VersionState::Error,
-        error: message
+        error: message,
+        check_failures: version.check_failures.saturating_add(1),
     })
     .await?;
     let runs = IndexRun::query().filter(IndexRun::library_version_id.eq(version_id) & IndexRun::finished_at.is_null());

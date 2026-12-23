@@ -1,10 +1,11 @@
 mod support;
 
+use app::ingest::refresh::CheckFailed;
 use app::ingest::{register, versions};
 use app::models::{Library, LibraryKind, LibraryVersion, VersionSource};
 use app::workflows::IndexLibraryVersion;
 use laravel::http::client;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::workflow;
@@ -133,6 +134,23 @@ async fn one_version_by_label(app: Application) -> laravel::Result<()> {
     workflows.assert_started_where::<IndexLibraryVersion>(|run| run.library_version_id == v1.id);
     let missing = refresh(&app, json!({ "libraryId": "/acme/demo", "version": "v9" })).await;
     assert_error(&missing, 404, "version_not_found");
+    Ok(())
+}
+
+#[laravel::test(app = admin)]
+async fn a_check_that_fails_is_reported(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = repo();
+    let (mut library, _) = indexed(&app, &repo).await?;
+    update!(library {
+        repo_url: format!("{}-gone", repo.url())
+    })
+    .await?;
+
+    let response = refresh(&app, json!({ "libraryId": "/acme/demo" })).await;
+
+    assert_eq!(response.json(), json!({ "checked": 1, "started": 0, "failed": 1 }));
+    response.assert_reported::<CheckFailed>();
     Ok(())
 }
 

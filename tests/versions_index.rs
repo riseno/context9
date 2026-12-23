@@ -3,7 +3,7 @@ mod support;
 use std::process::Command;
 
 use app::ingest::versions;
-use app::ingest::{embedding, pipeline, register};
+use app::ingest::{embedding, pipeline, refresh, register};
 use app::models::{
     Document, IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, VersionSource, VersionState,
 };
@@ -241,6 +241,30 @@ async fn a_broken_config_keeps_the_last_good_one(app: Application) -> laravel::R
             "{warnings:?}"
         );
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_config_version_whose_first_run_failed_is_retried(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        ("docs/guide.md", OLD),
+        ("context9.json", r#"{"previousVersions":[{"tag":"v1"}]}"#),
+    ]);
+    repo.tag("v1");
+    let (library, latest) = library_for(&repo).await?;
+    {
+        let _workflows = workflow::fake();
+        index(&app, latest.id).await;
+    }
+    let v1 = version_labelled(&library, "v1").await?.expect("v1 created");
+    // As the workflow leaves a first run that failed, such as on an embeddings outage.
+    pipeline::fail(v1.id, "embeddings server unreachable").await?;
+    let workflows = workflow::fake();
+
+    refresh::run_due().await?;
+
+    workflows.assert_started_where::<IndexLibraryVersion>(|run| run.library_version_id == v1.id);
     Ok(())
 }
 

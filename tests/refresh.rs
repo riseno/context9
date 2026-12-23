@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use app::config::refresh::Refresh;
 use app::ingest::refresh::{self, Checked, Tier};
-use app::ingest::{register, versions};
+use app::ingest::{pipeline, register, versions};
 use app::models::{IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionSource, VersionState};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use app::workflows::IndexLibraryVersion;
@@ -365,13 +365,96 @@ async fn a_version_in_error_with_a_served_generation_is_retried(_app: Applicatio
 }
 
 #[laravel::test]
-async fn a_version_never_finalized_is_not_refreshed(_app: Application) -> laravel::Result<()> {
+async fn a_failed_first_run_is_retried_with_backoff(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
     let repo = repo();
-    let mut version = served_row(&repo, "/acme/a", LibraryState::Active, VersionState::Error).await?;
+    repo.tag("v1");
+    let (library, _) = indexed(&app, &repo).await?;
+    let v1 = versions::add(&library, "v1", VersionSource::Operator)
+        .await
+        .expect("v1");
+    // As the workflow leaves a first run that failed, such as on an embeddings outage.
+    pipeline::fail(v1.id, "embeddings server unreachable").await?;
+    let workflows = workflow::fake();
+    let retries = || {
+        workflows
+            .started::<IndexLibraryVersion>()
+            .iter()
+            .filter(|run| run.library_version_id == v1.id)
+            .count()
+    };
+
+    refresh::run_due().await?;
+    assert_eq!(retries(), 1, "retried at the next tick");
+
+    pipeline::fail(v1.id, "embeddings server unreachable").await?;
+    app.travel(23.hours());
+    refresh::run_due().await?;
+    assert_eq!(retries(), 1, "after two failures, 24 hours on the hot schedule");
+    app.travel(1.hours());
+    refresh::run_due().await?;
+    assert_eq!(retries(), 2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_queued_version_is_left_to_its_run(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let mut version = served_row(&repo, "/acme/a", LibraryState::Active, VersionState::Queued).await?;
     update!(version { generation: 0 }).await?;
 
     assert_eq!(refresh::run_due().await?.checked, 0);
     assert!(!was_checked(&version).await?);
+    Ok(())
+}
+
+#[laravel::test]
+async fn failing_runs_back_off(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = repo();
+    let (library, version) = indexed(&app, &repo).await?;
+    // Every run of the next commit fails: it has no documentation.
+    repo.advance(&[("docs/guide.md", ""), ("src/lib.rs", "fn main() {}\n")]);
+
+    let mut failures = Vec::new();
+    for _ in 0..3 {
+        let checked = refresh::check(&reload(&version).await?, &library, false).await?;
+        assert_eq!(checked, Checked::Started);
+        failures.push(reload(&version).await?.check_failures);
+    }
+
+    assert_eq!(failures, [1, 2, 3]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_version_deleted_during_the_tick_does_not_end_it(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let configured = Repo::new(&[
+        (
+            "docs/guide.md",
+            "# Guide\n\nThe guide explains how routes reach their handlers.\n",
+        ),
+        ("context9.json", r#"{"previousVersions":[{"tag":"v1"}]}"#),
+    ]);
+    configured.tag("v1");
+    let (library, _) = indexed(&app, &configured).await?;
+    let other_repo = repo();
+    let other = served_row(
+        &other_repo,
+        "/acme/other",
+        LibraryState::Active,
+        VersionState::Finalized,
+    )
+    .await?;
+    // The run the tick starts for `latest` deletes v1, whose row the tick has already read.
+    configured.advance(&[("context9.json", "{}")]);
+
+    refresh::run_due().await?;
+
+    let v1 = LibraryVersion::first_where(LibraryVersion::library_id.eq(library.id) & LibraryVersion::label.eq("v1"));
+    assert!(v1.await?.is_none());
+    assert!(was_checked(&other).await?, "the rows after it are still checked");
     Ok(())
 }
 
@@ -491,6 +574,8 @@ async fn non_git_source_with_the_same_digest_ends_without_a_new_generation(app: 
         .filter(Snippet::library_version_id.eq(version.id))
         .get()
         .await?;
+    let indexed_at = reload(&version).await?.indexed_at;
+    app.travel(1.hours());
 
     let http = site(A);
     assert_eq!(refresh::check(&version, &library, false).await?, Checked::Started);
@@ -498,6 +583,8 @@ async fn non_git_source_with_the_same_digest_ends_without_a_new_generation(app: 
     http.assert_not_sent(|request| request.url().contains("/embeddings"));
     let unchanged = reload(&version).await?;
     assert_eq!((unchanged.generation, unchanged.state), (1, VersionState::Finalized));
+    assert_eq!(unchanged.indexed_at, indexed_at, "the content is as old as it was");
+    assert!(unchanged.checked_at > indexed_at);
     let after = Snippet::query()
         .filter(Snippet::library_version_id.eq(version.id))
         .get()
