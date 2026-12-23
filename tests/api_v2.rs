@@ -188,6 +188,8 @@ async fn version_fallback_adds_note_header(app: Application) -> laravel::Result<
 
 #[laravel::test]
 async fn throttles_after_60_requests(app: Application) -> laravel::Result<()> {
+    // The bucket refills one request a second, so a slow run would otherwise get one back.
+    app.freeze_time();
     for _ in 0..60 {
         app.get("/api/v2/libs/search?libraryName=demo&query=routing")
             .await
