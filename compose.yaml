@@ -1,0 +1,28 @@
+name: context9
+
+# Local services for context9. Data lives under CONTEXT9_DATA_DIR (default ./storage/docker),
+# so nothing is kept in Docker's own volume store.
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: context9
+    ports:
+      - "5432:5432"
+    volumes:
+      - ${CONTEXT9_DATA_DIR:-./storage/docker}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # OpenAI-compatible embeddings at http://127.0.0.1:11434/v1. Pull the model once with
+  # scripts/pull-embedding-model.sh.
+  embeddings:
+    image: ollama/ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ${CONTEXT9_DATA_DIR:-./storage/docker}/ollama:/root/.ollama
