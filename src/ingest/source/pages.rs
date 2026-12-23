@@ -1,0 +1,190 @@
+//! Fetched pages written to a scratch directory, within one budget shared by a run's requests.
+
+use std::time::{Duration, Instant};
+
+use context9_parser::Format;
+use laravel::http::client::reqwest::Url;
+use laravel::{task, workflow};
+use sha2::{Digest, Sha256};
+
+use crate::config::ingest::Ingest;
+use crate::ingest::git::{self, Checkout};
+use crate::ingest::net::{self, Page};
+use crate::ingest::source::DocFile;
+
+const MAX_WARNINGS: usize = 20;
+
+pub struct Budget {
+    /// Requests, the first included.
+    pub max_pages: usize,
+    /// Bytes of the pages kept.
+    pub max_bytes: u64,
+    /// Checked before each request.
+    pub deadline: Instant,
+    /// The pause between two requests.
+    pub delay: Duration,
+}
+
+impl Budget {
+    pub fn from_config() -> Budget {
+        let config = Ingest::current();
+        Budget {
+            max_pages: config.crawl_max_pages,
+            max_bytes: config.max_total_bytes,
+            deadline: Instant::now() + Duration::from_secs(config.crawl_max_seconds),
+            delay: Duration::from_millis(config.crawl_delay_ms),
+        }
+    }
+}
+
+/// Writes fetched pages into a scratch directory as `DocFile`s, enforcing the budget.
+pub struct PageStore {
+    /// Owns the scratch directory, so it is removed however the run ends.
+    checkout: Checkout,
+    /// Each with the SHA-256 of its content.
+    files: Vec<(DocFile, [u8; 32])>,
+    bytes: u64,
+    pages: usize,
+    budget: Budget,
+    max_file_bytes: u64,
+    last_request: Option<Instant>,
+    /// The limit that ended the crawl.
+    exhausted: Option<&'static str>,
+    warnings: Vec<String>,
+}
+
+impl PageStore {
+    pub fn new(budget: Budget) -> laravel::Result<PageStore> {
+        let config = Ingest::current();
+        let dir = git::work_dir(&config).join(laravel::str::ulid().to_string().to_lowercase());
+        std::fs::create_dir_all(&dir)?;
+        Ok(PageStore {
+            checkout: Checkout {
+                dir,
+                commit_sha: String::new(),
+                ref_name: String::new(),
+                warnings: Vec::new(),
+            },
+            files: Vec::new(),
+            bytes: 0,
+            pages: 0,
+            budget,
+            max_file_bytes: config.max_file_bytes,
+            last_request: None,
+            exhausted: None,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// The first page of a run, which no budget refuses. Its failure fails the run.
+    pub async fn fetch_first(&mut self, url: &str) -> laravel::Result<Page> {
+        self.request(url).await.map_err(workflow::fatal)
+    }
+
+    /// Waits out the delay, then fetches `url` within `INGEST_MAX_FILE_BYTES`. `None` and a
+    /// warning when the budget is spent or the fetch fails.
+    pub async fn get(&mut self, url: &str) -> Option<Page> {
+        if self.exhausted.is_none() {
+            if self.pages >= self.budget.max_pages {
+                self.exhaust("page limit reached");
+            } else if Instant::now() >= self.budget.deadline {
+                self.exhaust("time limit reached");
+            }
+        }
+        if self.exhausted.is_some() {
+            return None;
+        }
+        match self.request(url).await {
+            Ok(page) => Some(page),
+            Err(error) => {
+                self.warn(format!("skipped {}: {error}", shorten(url)));
+                None
+            }
+        }
+    }
+
+    // ponytail: sequential fetching; raise concurrency only with a per-host limiter.
+    async fn request(&mut self, url: &str) -> laravel::Result<Page> {
+        if let Some(last) = self.last_request {
+            task::sleep(self.budget.delay.saturating_sub(last.elapsed())).await;
+        }
+        self.last_request = Some(Instant::now());
+        self.pages += 1;
+        net::fetch(url, self.max_file_bytes).await
+    }
+
+    /// Stores `page.body` as `{host}{path}`, linked to the page's URL. A page already stored is
+    /// skipped; one past the byte budget ends the crawl.
+    pub fn save(&mut self, page: &Page, format: Format) -> laravel::Result<()> {
+        let mut url = page.url.clone();
+        url.set_fragment(None);
+        let path = page_path(&url);
+        if self.files.iter().any(|(file, _)| file.path == path) {
+            return Ok(());
+        }
+        let bytes = page.body.len() as u64;
+        if self.bytes + bytes > self.budget.max_bytes {
+            self.exhaust("size limit reached");
+            return Ok(());
+        }
+        // Named by position, so nothing in the URL reaches the file system.
+        let abs = self.checkout.dir.join(self.files.len().to_string());
+        std::fs::write(&abs, &page.body)?;
+        self.bytes += bytes;
+        let file = DocFile {
+            path,
+            abs,
+            bytes,
+            format,
+            url: Some(url.into()),
+        };
+        self.files.push((file, Sha256::digest(&page.body).into()));
+        Ok(())
+    }
+
+    pub fn warn(&mut self, warning: String) {
+        match self.warnings.len() {
+            ..MAX_WARNINGS => self.warnings.push(warning),
+            MAX_WARNINGS => self.warnings.push("more pages were skipped; not shown".to_owned()),
+            _ => {}
+        }
+    }
+
+    fn exhaust(&mut self, reason: &'static str) {
+        self.exhausted = Some(reason);
+        self.warn(format!("{reason}; the remaining pages were skipped"));
+    }
+
+    /// The scratch directory with its files sorted by path and a `commit_sha` that digests their
+    /// paths and contents, so unchanged pages give the same SHA.
+    pub fn finish(self) -> (Checkout, Vec<DocFile>, Vec<String>) {
+        let mut files = self.files;
+        files.sort_by(|(a, _), (b, _)| a.path.cmp(&b.path));
+        let mut digest = Sha256::new();
+        for (file, hash) in &files {
+            digest.update(file.path.as_bytes());
+            digest.update([0]);
+            digest.update(hash);
+        }
+        let mut checkout = self.checkout;
+        checkout.commit_sha = hex::encode(digest.finalize());
+        (
+            checkout,
+            files.into_iter().map(|(file, _)| file).collect(),
+            self.warnings,
+        )
+    }
+}
+
+fn page_path(url: &Url) -> String {
+    let host = url.host_str().unwrap_or_default();
+    match url.query() {
+        Some(query) => format!("{host}{}?{query}", url.path()),
+        None => format!("{host}{}", url.path()),
+    }
+}
+
+/// A URL fit for a warning: at most 200 characters.
+fn shorten(url: &str) -> String {
+    url.chars().take(200).collect()
+}

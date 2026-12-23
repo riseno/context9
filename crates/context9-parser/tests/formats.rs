@@ -1,6 +1,8 @@
 use std::time::{Duration, Instant};
 
-use context9_parser::{Format, ParseOptions, ParsedDoc, SnippetKind, parse, parse_ipynb, parse_mdx};
+use context9_parser::{
+    Format, ParseOptions, ParsedDoc, SnippetKind, llms_summary, markdown_links, parse, parse_ipynb, parse_mdx,
+};
 
 fn golden(name: &str) -> String {
     std::fs::read_to_string(format!("{}/tests/golden/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -161,4 +163,28 @@ fn ipynb_invalid_or_huge_input_is_safe() {
 
     let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
     assert_eq!(parse_ipynb(&deep, &options()), empty());
+}
+
+#[test]
+fn markdown_links_are_listed_in_order_and_bounded() {
+    let source = "# T\n\n- [A](/a.md): first\n- [B](https://x.test/b.md \"title\")\n\nSee <https://auto.test/>, [ref][r] and ![img](i.png).\n\n```\n[not](a-link)\n```\n\n[r]: /ref.md\n";
+    assert_eq!(
+        markdown_links(source),
+        ["/a.md", "https://x.test/b.md", "https://auto.test/", "/ref.md"]
+    );
+    assert_eq!(markdown_links(&"[x](/x)\n".repeat(6000)).len(), 5000);
+    assert!(markdown_links("").is_empty());
+}
+
+#[test]
+fn llms_summary_reads_the_title_and_the_blockquote() {
+    let source = "# Docs Test\n\n> Docs Test is a library\n> for testing.\n\n## Docs\n\n> Not this one.\n";
+    assert_eq!(
+        llms_summary(source),
+        (Some("Docs Test".to_owned()), Some("Docs Test is a library".to_owned()))
+    );
+    assert_eq!(llms_summary("no structure at all"), (None, None));
+    let (title, description) = llms_summary(&format!("# {}\n> {}\n", "t".repeat(300), "d".repeat(900)));
+    assert_eq!(title.map(|t| t.len()), Some(200));
+    assert_eq!(description.map(|d| d.len()), Some(500));
 }

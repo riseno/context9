@@ -1,5 +1,8 @@
 //! Fetching a library's documentation, one module per `LibraryKind`.
 
+mod llms;
+pub mod pages;
+
 use std::path::PathBuf;
 
 use context9_parser::Format;
@@ -39,6 +42,7 @@ pub struct Fetch {
 pub async fn fetch(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {
     match library.kind {
         LibraryKind::Git => git::fetch_git(library, version).await,
+        LibraryKind::Llmstxt => llms::fetch_llms(library).await,
         kind => Err(workflow::fatal(laravel::Error::msg(format!(
             "{} sources are not supported yet",
             kind.as_str()

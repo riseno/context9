@@ -18,6 +18,7 @@ pub fn configure() -> ApplicationBuilder {
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("INGEST_ALLOW_LOCAL", "true"),
+            ("INGEST_CRAWL_DELAY_MS", "0"),
             ("MAIL_MAILER", "log"),
             ("OTEL_SDK_DISABLED", "true"),
             ("QUEUE_CONNECTION", "sync"),

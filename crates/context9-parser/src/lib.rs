@@ -348,6 +348,34 @@ pub(crate) fn fence_language(name: &str) -> Option<&str> {
     (!name.is_empty() && name.len() <= 30 && name.chars().all(safe)).then_some(name)
 }
 
+/// The destination of every link, in document order, at most 5000. Images are left out.
+pub fn markdown_links(source: &str) -> Vec<String> {
+    Parser::new(source)
+        .filter_map(|event| match event {
+            Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.trim().to_owned()),
+            _ => None,
+        })
+        .take(5000)
+        .collect()
+}
+
+/// An `llms.txt` file's H1 and the first line of its first blockquote, its summary.
+pub fn llms_summary(source: &str) -> (Option<String>, Option<String>) {
+    let title = source.lines().find_map(|line| line.strip_prefix("# "));
+    let summary = source.lines().find_map(|line| line.trim_start().strip_prefix('>'));
+    (
+        title.and_then(|title| clean(title, MAX_TITLE_CHARS)),
+        summary.and_then(|summary| clean(summary, MAX_DESCRIPTION_CHARS)),
+    )
+}
+
+/// Whitespace collapsed and cut to `max_chars`; `None` when nothing is left.
+pub(crate) fn clean(text: &str, max_chars: usize) -> Option<String> {
+    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate_chars(&mut text, max_chars);
+    Some(text).filter(|text| !text.is_empty())
+}
+
 fn truncate_chars(text: &mut String, max_chars: usize) {
     if let Some((index, _)) = text.char_indices().nth(max_chars) {
         text.truncate(index);

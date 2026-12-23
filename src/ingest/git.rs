@@ -198,7 +198,7 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec
     Ok(files)
 }
 
-fn work_dir(config: &Ingest) -> PathBuf {
+pub(crate) fn work_dir(config: &Ingest) -> PathBuf {
     laravel::config().app.base_path.join(&config.work_dir)
 }
 

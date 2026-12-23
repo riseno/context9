@@ -25,6 +25,17 @@ pub struct Ingest {
     pub http_timeout_seconds: u64,
     #[env("INGEST_MAX_REDIRECTS", default = 5)]
     pub max_redirects: usize,
+    /// Pages one llms.txt or website run fetches, the first included.
+    #[env("INGEST_CRAWL_MAX_PAGES", default = 200)]
+    pub crawl_max_pages: usize,
+    /// Links followed from a website's start page.
+    #[env("INGEST_CRAWL_MAX_DEPTH", default = 3)]
+    pub crawl_max_depth: usize,
+    #[env("INGEST_CRAWL_MAX_SECONDS", default = 300)]
+    pub crawl_max_seconds: u64,
+    /// The pause between two requests to a host.
+    #[env("INGEST_CRAWL_DELAY_MS", default = 500)]
+    pub crawl_delay_ms: u64,
 }
 
 impl Ingest {

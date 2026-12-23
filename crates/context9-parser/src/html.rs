@@ -4,9 +4,7 @@ use htmd::HtmlToMarkdown;
 use htmd::element_handler::{Element, Handlers};
 use htmd::node::{Node, Tree};
 
-use crate::{
-    MAX_DESCRIPTION_CHARS, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, cap_snippets, parse_markdown, truncate_chars,
-};
+use crate::{MAX_DESCRIPTION_CHARS, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, cap_snippets, clean, parse_markdown};
 
 /// Pages whose elements nest deeper than this are skipped before the parser sees them.
 const MAX_DEPTH: usize = 256;
@@ -139,13 +137,6 @@ fn meta(document: &Node<'_>) -> HtmlMeta {
             .find_map(|title| clean(&title, MAX_TITLE_CHARS)),
         description: description.and_then(|description| clean(&description, MAX_DESCRIPTION_CHARS)),
     }
-}
-
-/// Whitespace collapsed and cut to `max_chars`; `None` when nothing is left.
-fn clean(text: &str, max_chars: usize) -> Option<String> {
-    let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    truncate_chars(&mut text, max_chars);
-    Some(text).filter(|text| !text.is_empty())
 }
 
 fn is_chrome(node: &Node<'_>) -> bool {
