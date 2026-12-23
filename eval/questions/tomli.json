@@ -1,0 +1,104 @@
+{
+  "library": "/hukkin/tomli",
+  "questions": [
+    {
+      "id": "tomli-loads-1",
+      "query": "How do I parse a TOML document held in a Python string into a dict?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Parse a TOML string"
+        }
+      ]
+    },
+    {
+      "id": "tomli-file-1",
+      "query": "Passing a config.toml I opened in text mode to load fails; how should the file be opened?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Parse a TOML file"
+        }
+      ]
+    },
+    {
+      "id": "tomli-invalid-1",
+      "query": "How do I catch the error raised when the TOML input is malformed?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Handle invalid TOML"
+        }
+      ]
+    },
+    {
+      "id": "tomli-decimal-1",
+      "query": "How can floats in a TOML document be read as decimal.Decimal so no precision is lost?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Decimal"
+        }
+      ]
+    },
+    {
+      "id": "tomli-compat-1",
+      "query": "How do I use the standard library tomllib on Python 3.11 and fall back to tomli on older Pythons?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "compatibility layer"
+        }
+      ]
+    },
+    {
+      "id": "tomli-write-1",
+      "query": "Can tomli write a dict back out as a TOML file?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "dumps, write or encode"
+        }
+      ]
+    },
+    {
+      "id": "tomli-types-1",
+      "query": "Which Python type does a TOML local date-time or an inline table become after parsing?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "TOML types map"
+        }
+      ]
+    },
+    {
+      "id": "tomli-version-1",
+      "query": "Which tomli release added compatibility with TOML 1.1.0?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "2.4.0"
+        }
+      ]
+    },
+    {
+      "id": "tomli-roundtrip-1",
+      "query": "Does tomli keep the comments when I load a file and save it again?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "comment preserving"
+        }
+      ]
+    }
+  ]
+}

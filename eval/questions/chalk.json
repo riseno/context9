@@ -1,0 +1,123 @@
+{
+  "library": "/chalk/chalk",
+  "questions": [
+    {
+      "id": "chalk-basic-1",
+      "query": "How do I print blue text to the console with chalk?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "chalk-chain-1",
+      "query": "How do I combine bold, red and underline styles on one string?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "chalk.<style>"
+        },
+        {
+          "path": "readme.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "chalk-level-1",
+      "query": "How do I turn colors off, or force 256-color output whatever the terminal detection says?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "chalk.level"
+        }
+      ]
+    },
+    {
+      "id": "chalk-hex-1",
+      "query": "Can I color text with a hex value like #FFA500 or with RGB numbers?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Truecolor"
+        },
+        {
+          "path": "readme.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "chalk-esm-1",
+      "query": "require('chalk') fails with an ES module error in my CommonJS project; what can I do?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Install"
+        }
+      ]
+    },
+    {
+      "id": "chalk-stderr-1",
+      "query": "How do I color text written to stderr when stdout is piped to a file?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "chalkStderr"
+        }
+      ]
+    },
+    {
+      "id": "chalk-names-1",
+      "query": "How can I get the list of every supported color and modifier name in code?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "modifierNames"
+        }
+      ]
+    },
+    {
+      "id": "chalk-underline-1",
+      "query": "How do I give an underline its own color, different from the text color?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Underline colors"
+        }
+      ]
+    },
+    {
+      "id": "chalk-smaller-1",
+      "query": "Why would I pick chalk over a much smaller terminal coloring package?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "smaller coloring package"
+        }
+      ]
+    },
+    {
+      "id": "chalk-windows-1",
+      "query": "Colors look broken in cmd.exe on Windows; what do the docs recommend?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Windows"
+        }
+      ]
+    }
+  ]
+}

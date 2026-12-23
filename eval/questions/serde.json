@@ -1,0 +1,110 @@
+{
+  "library": "/serde-rs/serde",
+  "questions": [
+    {
+      "id": "serde-derive-1",
+      "query": "Which dependencies and feature do I put in Cargo.toml to derive Serialize and Deserialize?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Serde in action"
+        }
+      ]
+    },
+    {
+      "id": "serde-json-1",
+      "query": "How do I turn a Rust struct into a JSON string and parse it back?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Serde in action"
+        },
+        {
+          "path": "crates-io.md",
+          "heading": "Serde in action"
+        }
+      ]
+    },
+    {
+      "id": "serde-help-1",
+      "query": "Where can I ask questions when I am stuck using serde?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Getting help"
+        }
+      ]
+    },
+    {
+      "id": "serde-core-1",
+      "query": "When should a crate depend on serde_core instead of serde?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "serde_core/README.md"
+        }
+      ]
+    },
+    {
+      "id": "serde-tests-1",
+      "query": "How do I run serde's full test suite, including the unstable functionality?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "CONTRIBUTING.md",
+          "heading": "test_suite"
+        }
+      ]
+    },
+    {
+      "id": "serde-nightly-1",
+      "query": "Serde's test suite does not build on stable Rust for me; is that expected?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "CONTRIBUTING.md",
+          "heading": "test_suite"
+        }
+      ]
+    },
+    {
+      "id": "serde-doctests-1",
+      "query": "How do I check that the code examples in serde's documentation still compile and pass?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "CONTRIBUTING.md",
+          "heading": "serde_core directory"
+        }
+      ]
+    },
+    {
+      "id": "serde-issues-1",
+      "query": "Which repository should I open an issue in for a bug in serde's derive macros?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "CONTRIBUTING.md",
+          "heading": "bug reports"
+        }
+      ]
+    },
+    {
+      "id": "serde-what-1",
+      "query": "What is serde, and is it tied to one data format?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Serde"
+        },
+        {
+          "path": "crates-io.md"
+        }
+      ]
+    }
+  ]
+}

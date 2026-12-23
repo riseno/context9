@@ -1,0 +1,126 @@
+{
+  "library": "/burntsushi/ripgrep",
+  "questions": [
+    {
+      "id": "ripgrep-glob-1",
+      "query": "How do I search only Rust files, or leave a directory out, with a glob?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "globs"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-types-1",
+      "query": "How do I restrict a search to one language's files with something like -tpy?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "file types"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-ignore-1",
+      "query": "Why doesn't rg find matches in files listed in my .gitignore or in hidden directories?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "Automatic filtering"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-replace-1",
+      "query": "How do I print each match with part of it replaced by other text?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "Replacements"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-config-1",
+      "query": "How do I set default flags for rg so I don't type them every time?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "Configuration file"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-preprocessor-1",
+      "query": "How can rg search inside PDFs or compressed files?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "Preprocessor"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-encoding-1",
+      "query": "rg misses matches in a UTF-16 file; how do I tell it which encoding to use?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "GUIDE.md",
+          "heading": "File encoding"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-globset-1",
+      "query": "In Rust, how do I match a path against several glob patterns at once with globset?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "crates/globset/README.md",
+          "heading": "multiple globs"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-walk-1",
+      "query": "How do I walk a directory tree in Rust while honoring .gitignore rules?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "crates/ignore/README.md",
+          "heading": "Example"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-version-1",
+      "query": "What changed in ripgrep 15.0.0?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "15.0.0"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-faster-1",
+      "query": "What makes ripgrep faster than grep and the other code search tools?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "really faster"
+        }
+      ]
+    }
+  ]
+}

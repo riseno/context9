@@ -22,3 +22,44 @@ Data lives under `EVAL_DATA_DIR` (default `/tmp/context9-eval-data`): `pg/`, `ol
 **Pinned tags.** Every library is indexed at a release tag, never a branch tip: reproducible numbers beat fresh docs. To move a library to a newer tag, change `ref`, re-index it (`library:remove`, then `index`), and start a new corpus version in `RESULTS.md`; a row compares only with rows of the same corpus version. The tags were the newest releases on 2026-12-23.
 
 **Cost.** Embedding runs on the CPU. The Ollama container gets `EVAL_OLLAMA_CPUS` CPUs (default 6) and as many threads: Ollama otherwise starts a thread per CPU of the Docker VM, which the CPU quota starves, six times slower. At 6 CPUs it embeds about 700 tokens a second (0.4 s for a 300-token snippet), so the small libraries take minutes and django's 682 `.txt` files (6.5 MB) most of an hour. For a faster run, stop the container and serve a native Ollama with Metal on the same port (`OLLAMA_HOST=127.0.0.1:55462 ollama serve`, then `OLLAMA_HOST=127.0.0.1:55462 ollama pull nomic-embed-text`) before `index`; the vectors are the same model's. Raise `INGEST_MAX_LIBRARY_SNIPPETS` if a run stops at the cap. Embedding reuse makes a re-index of unchanged text cheap.
+
+## Running it
+
+```shell
+eval "$(scripts/eval-stack.sh env)"
+cargo run --bin context9-server -- eval:check                      # every expected section is in the index?
+cargo run --bin context9-server -- eval:run --out eval/runs/x.json # the table, and the report as JSON
+cargo run --bin context9-server -- eval:run --baseline eval/baseline.json --max-drop 0.01
+```
+
+`eval:run` takes `--library /owner/name`, `--split tune|holdout` and `--budget` (tokens per answer, 5000 as `query-docs`). An expected section the index lacks is dropped from its question, and a question left with none is listed as not scored, never counted as a ranking miss; `eval:check` names the cause. `eval/baseline.json` is the report every change compares with.
+
+The metrics, per question then averaged: hit@k (an expected section among the first k snippets), recall@5 (the share of expected sections among the first five), MRR (1 over the rank of the first hit), and over all answer tokens: token waste (outside the expected sections), duplicate share (in a snippet whose section, its file and title, came earlier in the answer) and history share (in release-history files, over the questions that do not ask about versions). Latency is the whole `query_context` call, the query's embedding included.
+
+## Writing questions
+
+- Written by us from the pinned docs; no text copied from Context7 or from another question set. Phrase a question the way an agent asks while coding ("How do I sign a value with a salt so two signers never accept each other's tokens?"); at most half of the questions may reuse words of the heading they expect.
+- At least 9 questions per library and 110 in all over 12 libraries; at least 10 of kind `version` (answered by a changelog or release notes), 20 that need a code block (`api` or `howto`), 5 `troubleshoot`; at least 12 for django, 8 of them answered only by its `.txt` files.
+- Each expectation is the `{path, heading}` of the section a reader would accept as the answer (the heading matches a snippet title that contains it, case aside); add a second when two sections answer it.
+- `id` is `<library-name>-<topic>-<n>`, unique; `tests/eval_questions.rs` checks the counts.
+
+## Known parser gaps
+
+Sections the parser does not produce, found while writing the questions:
+
+- django's documentation is reStructuredText in `.txt` files, which are not read: 12 django questions cannot be scored on corpus B0 (Task 6 reads them).
+- ripgrep's `FAQ.md` marks its questions with HTML headings (`<h3 name="...">`), which the Markdown parser does not read as headings: all 46 snippets are titled `FAQ`.
+- commander's `CHANGELOG.md` gives each release a heading with only a link (`## [15.1.0] (2026-11-07)`) and puts everything under `### Fixed`, `### Changed`: those snippets are titled `Fixed` or `Changed`, without their version.
+- A file whose text starts before its first heading gives an untitled snippet (`serde_core/README.md`, `crates-io.md`, ky's `readme.md`).
+
+## Baseline findings
+
+From `eval/baseline.json` (corpus B0, unmodified retrieval). 44 of 115 scored questions do not have an expected section first; the three worst libraries by MRR are click (0.541), ripgrep (0.578) and itsdangerous (0.610). The commonest patterns among those 44, counted from the report (a question can show several):
+
+1. **One section takes several places** (16 questions): a section's prose snippet and its code snippets each take a rank, so the answer repeats it (requests' "POST Multiple Multipart-Encoded Files" three times before the expected one). 26.8 % of all answer tokens are in a snippet whose section already appeared (`duplicate_token_share` 0.268).
+2. **Release history above documentation** (11 non-version questions): `CHANGES.md` "Version 8.0.0" first for two click questions, changelog entries in itsdangerous, tomli and commander answers. 17.5 % of the tokens of non-version answers are release history (`history_token_share` 0.175).
+3. **An overview outranks the specific section** (12 questions): the README or index introduction ("picocolors", "MarkupSafe", ripgrep's "Why should I use ripgrep?") is near every question of its library.
+4. **Titles that cannot help** (9 questions): ripgrep's `FAQ`, commander's `Added`/`Fixed`, untitled first sections (see Known parser gaps).
+5. **The named version is not first** (4 of 10 version questions): "What changed in click 8.5.0?" ranks the 8.5.0 entry 16th behind other versions, as neither signal weighs the version number.
+
+Sibling sections of one topic (click's "Boolean groups" before "Boolean flag pairs", ky's `totalTimeout` before `timeout`) also lose to each other; their titles carry the words that tell them apart, which a title boost (Task 13) can use.

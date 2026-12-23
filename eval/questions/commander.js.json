@@ -1,0 +1,134 @@
+{
+  "library": "/tj/commander.js",
+  "questions": [
+    {
+      "id": "commander-option-1",
+      "query": "How do I declare a boolean option and an option that takes a value?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Common option types"
+        }
+      ]
+    },
+    {
+      "id": "commander-required-1",
+      "query": "How do I make an option mandatory so the program errors out when it is missing?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Required option"
+        }
+      ]
+    },
+    {
+      "id": "commander-variadic-1",
+      "query": "How can one option accept several values, like --letters a b c?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Variadic option"
+        }
+      ]
+    },
+    {
+      "id": "commander-subcommand-1",
+      "query": "How do I add subcommands with their own arguments and a function that runs them?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Commands"
+        },
+        {
+          "path": "Readme.md",
+          "heading": "Action handler"
+        }
+      ]
+    },
+    {
+      "id": "commander-custom-1",
+      "query": "How do I parse an option's value into an integer with my own function?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Custom option processing"
+        }
+      ]
+    },
+    {
+      "id": "commander-async-1",
+      "query": "My async action handler starts but the program exits before it finishes; what should I call?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "parseAsync"
+        }
+      ]
+    },
+    {
+      "id": "commander-help-1",
+      "query": "How do I add extra text after the generated help output?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Custom help"
+        }
+      ]
+    },
+    {
+      "id": "commander-esm-1",
+      "query": "Commander 15 is ESM only; how can a CommonJS project keep using it?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "Migration Tips"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "heading": "15.0.0"
+        }
+      ]
+    },
+    {
+      "id": "commander-deprecated-1",
+      "query": "Which commander features are deprecated, such as storeOptionsAsProperties, and what replaces them?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/deprecated.md",
+          "heading": "storeOptionsAsProperties"
+        }
+      ]
+    },
+    {
+      "id": "commander-exit-1",
+      "query": "How do I stop commander from calling process.exit so I can handle the errors myself?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "Override exit"
+        }
+      ]
+    },
+    {
+      "id": "commander-ts-1",
+      "query": "How do I get typed option values when I write my program in TypeScript?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "Readme.md",
+          "heading": "TypeScript"
+        }
+      ]
+    }
+  ]
+}

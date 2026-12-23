@@ -1,0 +1,142 @@
+{
+  "library": "/psf/requests",
+  "questions": [
+    {
+      "id": "requests-json-1",
+      "query": "How do I send a POST request with a JSON body and read the JSON response?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/user/quickstart.rst",
+          "heading": "More complicated POST requests"
+        },
+        {
+          "path": "docs/user/quickstart.rst",
+          "heading": "JSON Response Content"
+        }
+      ]
+    },
+    {
+      "id": "requests-params-1",
+      "query": "How do I add query string parameters to a GET request without building the URL by hand?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/user/quickstart.rst",
+          "heading": "Passing Parameters In URLs"
+        }
+      ]
+    },
+    {
+      "id": "requests-session-1",
+      "query": "How do I keep cookies and reuse connections across many calls to the same site?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Session Objects"
+        }
+      ]
+    },
+    {
+      "id": "requests-timeout-1",
+      "query": "My script hangs forever waiting on a slow server; how do I make requests give up?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Timeouts"
+        },
+        {
+          "path": "docs/user/quickstart.rst",
+          "heading": "Timeouts"
+        }
+      ]
+    },
+    {
+      "id": "requests-retry-1",
+      "query": "How do I automatically retry failed requests with a backoff?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Automatic Retries"
+        }
+      ]
+    },
+    {
+      "id": "requests-upload-1",
+      "query": "How do I upload a file as multipart form data?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/user/quickstart.rst",
+          "heading": "Multipart-Encoded File"
+        }
+      ]
+    },
+    {
+      "id": "requests-ssl-1",
+      "query": "I get a certificate verify failed error against an internal server; how do I point requests at my CA bundle?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "SSL Cert Verification"
+        }
+      ]
+    },
+    {
+      "id": "requests-auth-1",
+      "query": "How do I send a username and password with HTTP basic auth?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/user/authentication.rst",
+          "heading": "Basic Authentication"
+        }
+      ]
+    },
+    {
+      "id": "requests-stream-1",
+      "query": "How do I download a large file in chunks instead of loading it all into memory?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Streaming Requests"
+        },
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Body Content Workflow"
+        }
+      ]
+    },
+    {
+      "id": "requests-version-1",
+      "query": "What changed in requests 2.32.0?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "HISTORY.md",
+          "heading": "2.32.0"
+        }
+      ]
+    },
+    {
+      "id": "requests-proxy-1",
+      "query": "How do I send my requests through an HTTP or SOCKS proxy?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "Proxies"
+        },
+        {
+          "path": "docs/user/advanced.rst",
+          "heading": "SOCKS"
+        }
+      ]
+    }
+  ]
+}

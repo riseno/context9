@@ -1,0 +1,112 @@
+{
+  "library": "/pallets/markupsafe",
+  "questions": [
+    {
+      "id": "markupsafe-escape-1",
+      "query": "How do I escape user input before inserting it into an HTML string?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Examples"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-html-1",
+      "query": "How can my own class decide how it is rendered when it gets escaped into HTML?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/html.rst",
+          "heading": "HTML Representations"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-format-1",
+      "query": "How do I build an HTML fragment with format placeholders so the inserted values get escaped?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/formatting.rst",
+          "heading": "Format Method"
+        },
+        {
+          "path": "docs/formatting.rst",
+          "heading": "String Formatting"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-percent-1",
+      "query": "Does the percent operator on a Markup string escape its arguments?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/formatting.rst",
+          "heading": "printf-style"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-format-spec-1",
+      "query": "How can an object render differently for a format spec like {user:link} inside a Markup template?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/formatting.rst",
+          "heading": "Format Method"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-install-1",
+      "query": "What is the command to install or upgrade MarkupSafe?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/index.rst",
+          "heading": "Installing"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-version-1",
+      "query": "What changed in MarkupSafe 3.0, such as supported Python versions and free-threading?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.rst",
+          "heading": "Version 3.0.0"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-version-2",
+      "query": "When was soft_unicode removed from MarkupSafe and what should I use instead?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.rst",
+          "heading": "Version 2.1.0"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-what-1",
+      "query": "What does MarkupSafe do, and which characters does it replace?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "docs/index.rst",
+          "heading": "MarkupSafe"
+        },
+        {
+          "path": "README.md",
+          "heading": "MarkupSafe"
+        }
+      ]
+    }
+  ]
+}

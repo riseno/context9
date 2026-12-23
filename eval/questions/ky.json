@@ -1,0 +1,142 @@
+{
+  "library": "/sindresorhus/ky",
+  "questions": [
+    {
+      "id": "ky-json-1",
+      "query": "How do I POST JSON with ky and parse the JSON response?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Usage"
+        },
+        {
+          "path": "readme.md",
+          "heading": "json"
+        }
+      ]
+    },
+    {
+      "id": "ky-retry-1",
+      "query": "How do I configure how many times ky retries and on which status codes?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "retry"
+        }
+      ]
+    },
+    {
+      "id": "ky-timeout-1",
+      "query": "How do I give up on a ky request that takes longer than a few seconds?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "timeout"
+        }
+      ]
+    },
+    {
+      "id": "ky-hooks-1",
+      "query": "How do I add an authorization header to every request ky sends?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "authentication headers"
+        },
+        {
+          "path": "readme.md",
+          "heading": "hooks.beforeRequest"
+        }
+      ]
+    },
+    {
+      "id": "ky-refresh-1",
+      "query": "How do I refresh an expired access token and retry the request after a 401?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "token refresh"
+        }
+      ]
+    },
+    {
+      "id": "ky-errors-1",
+      "query": "ky throws on a 404 response; how do I read the response body from the error?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "HTTPError"
+        },
+        {
+          "path": "readme.md",
+          "heading": "throwHttpErrors"
+        }
+      ]
+    },
+    {
+      "id": "ky-extend-1",
+      "query": "How do I make a preconfigured ky instance with default headers that other modules share?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "ky.create"
+        },
+        {
+          "path": "readme.md",
+          "heading": "ky.extend"
+        }
+      ]
+    },
+    {
+      "id": "ky-cancel-1",
+      "query": "How do I abort a ky request that is still in flight?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "Cancellation"
+        }
+      ]
+    },
+    {
+      "id": "ky-progress-1",
+      "query": "How do I track download progress while a large response arrives?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "onDownloadProgress"
+        }
+      ]
+    },
+    {
+      "id": "ky-axios-1",
+      "query": "How does ky compare with axios?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "different from axios"
+        }
+      ]
+    },
+    {
+      "id": "ky-baseurl-1",
+      "query": "Should I use the baseUrl option or prefix for the root URL of an API?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "readme.md",
+          "heading": "baseUrl and prefix"
+        }
+      ]
+    }
+  ]
+}

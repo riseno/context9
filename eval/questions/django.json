@@ -1,0 +1,167 @@
+{
+  "library": "/django/django",
+  "questions": [
+    {
+      "id": "django-relations-1",
+      "query": "How do I filter books by a field on their author, following the foreign key inside one query?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/topics/db/queries.txt",
+          "heading": "span relationships"
+        }
+      ]
+    },
+    {
+      "id": "django-race-1",
+      "query": "How can two concurrent requests increment the same counter column without losing an update?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/ref/models/expressions.txt",
+          "heading": "race conditions"
+        }
+      ]
+    },
+    {
+      "id": "django-atomic-1",
+      "query": "How do I run several database writes so they all roll back together if one of them fails?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/topics/db/transactions.txt",
+          "heading": "Controlling transactions explicitly"
+        }
+      ]
+    },
+    {
+      "id": "django-datamigration-1",
+      "query": "How do I write a migration that fills in values for a column I just added to existing rows?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/topics/migrations.txt",
+          "heading": "Data Migrations"
+        }
+      ]
+    },
+    {
+      "id": "django-customuser-1",
+      "query": "I want users to log in with their email instead of a username; how do I swap the user model?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/topics/auth/customizing.txt",
+          "heading": "Substituting a custom"
+        }
+      ]
+    },
+    {
+      "id": "django-signals-1",
+      "query": "How do I run code every time a model instance is saved, without overriding its save method?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/topics/signals.txt",
+          "heading": "Listening to signals"
+        }
+      ]
+    },
+    {
+      "id": "django-cache-1",
+      "query": "How do I cache the whole output of one slow view for fifteen minutes?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/topics/cache.txt",
+          "heading": "per-view cache"
+        }
+      ]
+    },
+    {
+      "id": "django-selectrelated-1",
+      "query": "Accessing a foreign key inside a loop runs one query per row; how do I fetch the related rows up front?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/ref/models/querysets.txt",
+          "heading": "select_related"
+        }
+      ]
+    },
+    {
+      "id": "django-csrf-1",
+      "query": "My JavaScript fetch POST gets a 403 CSRF failure; how do I send the token along?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/howto/csrf.txt",
+          "heading": "AJAX"
+        }
+      ]
+    },
+    {
+      "id": "django-appregistry-1",
+      "query": "Importing my models in a standalone script raises AppRegistryNotReady, apps aren't loaded yet. What is wrong?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/ref/applications.txt",
+          "heading": "Troubleshooting"
+        }
+      ]
+    },
+    {
+      "id": "django-release-1",
+      "query": "Which new features arrived in the Django 6.0 release, like background tasks?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/releases/6.0.txt",
+          "heading": "What's new"
+        }
+      ]
+    },
+    {
+      "id": "django-release-2",
+      "query": "Is Django switching to calendar versioning, and starting from which release?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/releases/6.1.txt",
+          "heading": "calendar versioning"
+        }
+      ]
+    },
+    {
+      "id": "django-readme-1",
+      "query": "Where should a newcomer to Django start reading the documentation?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.rst"
+        }
+      ]
+    },
+    {
+      "id": "django-docsbuild-1",
+      "query": "How do I build Django's documentation locally as HTML?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/README.rst"
+        }
+      ]
+    },
+    {
+      "id": "django-contributing-1",
+      "query": "How do I contribute a patch or report a bug to the Django project?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "CONTRIBUTING.rst"
+        }
+      ]
+    }
+  ]
+}

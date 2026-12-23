@@ -1,0 +1,115 @@
+{
+  "library": "/pallets/itsdangerous",
+  "questions": [
+    {
+      "id": "itsdangerous-salt-1",
+      "query": "How do I sign a value with a salt so two signers never accept each other's tokens?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/concepts.rst",
+          "heading": "The Salt"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-expire-1",
+      "query": "How do I create a signed token that stops being valid after a few minutes?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/timed.rst",
+          "heading": "Timestamps"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-urlsafe-1",
+      "query": "How do I put signed data in a URL query string without characters that need escaping?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/url_safe.rst",
+          "heading": "URL Safe"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-rotate-1",
+      "query": "How can I change my secret key without invalidating tokens I already handed out?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/concepts.rst",
+          "heading": "Key Rotation"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-bad-1",
+      "query": "loads raises BadSignature on a tampered token; how can I still inspect the payload safely?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/serializer.rst",
+          "heading": "Responding to Failure"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-fallback-1",
+      "query": "I want to move signatures from SHA-1 to SHA-512 but keep accepting the old ones for a while. How?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/serializer.rst",
+          "heading": "Fallback Signers"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-signer-1",
+      "query": "What is the simplest way to attach and verify an HMAC signature on a plain string?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/signer.rst",
+          "heading": "Signing Interface"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-secret-1",
+      "query": "How should I generate and keep the secret key used for signing?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "docs/concepts.rst",
+          "heading": "The Secret Key"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-version-1",
+      "query": "What changed in itsdangerous 2.0, and what happened to the JWS serializers?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.rst",
+          "heading": "Version 2.0.0"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-serialize-1",
+      "query": "How do I sign a Python list or dict rather than bytes and load it back later?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/serializer.rst",
+          "heading": "Serialization Interface"
+        }
+      ]
+    }
+  ]
+}

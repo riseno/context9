@@ -1,0 +1,145 @@
+{
+  "library": "/pallets/click",
+  "questions": [
+    {
+      "id": "click-option-1",
+      "query": "How do I add a --count option with a default value to a click command?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/options.md",
+          "heading": "Setting a Default"
+        },
+        {
+          "path": "docs/options.md",
+          "heading": "Basic Example"
+        }
+      ]
+    },
+    {
+      "id": "click-group-1",
+      "query": "How do I build a CLI with subcommands, the way git has commit and push?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/commands-and-groups.md",
+          "heading": "Basic Group Example"
+        },
+        {
+          "path": "docs/quickstart.md",
+          "heading": "Nesting Commands"
+        }
+      ]
+    },
+    {
+      "id": "click-testing-1",
+      "query": "How do I invoke my click command from a pytest test and check its output and exit code?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/testing.md",
+          "heading": "Basic Example"
+        }
+      ]
+    },
+    {
+      "id": "click-envvar-1",
+      "query": "How can an option take its value from an environment variable when it is not passed?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/options.md",
+          "heading": "Environment Variables"
+        }
+      ]
+    },
+    {
+      "id": "click-prompt-1",
+      "query": "How do I ask the user for a password with hidden input that has to be typed twice?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/option-decorators.md",
+          "heading": "Password Option"
+        }
+      ]
+    },
+    {
+      "id": "click-choice-1",
+      "query": "How do I restrict an option to one value from a fixed list?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/parameter-types.md",
+          "heading": "Choice"
+        }
+      ]
+    },
+    {
+      "id": "click-progress-1",
+      "query": "How do I show a progress bar while my command loops over items?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/utils.md",
+          "heading": "Progress Bars"
+        }
+      ]
+    },
+    {
+      "id": "click-files-1",
+      "query": "How do I accept a file argument that also understands - as stdin?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "docs/handling-files.md",
+          "heading": "File Arguments"
+        }
+      ]
+    },
+    {
+      "id": "click-completion-1",
+      "query": "How do I turn on tab completion for my click program in bash or zsh?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/shell-completion.md",
+          "heading": "Enabling Completion"
+        }
+      ]
+    },
+    {
+      "id": "click-version-1",
+      "query": "What changed in click 8.5.0?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.md",
+          "heading": "Version 8.5.0"
+        }
+      ]
+    },
+    {
+      "id": "click-unicode-1",
+      "query": "My CLI crashes with UnicodeEncodeError when it prints on Windows; what fixes it?",
+      "kind": "troubleshoot",
+      "expect": [
+        {
+          "path": "docs/faqs.md",
+          "heading": "UnicodeEncodeError"
+        }
+      ]
+    },
+    {
+      "id": "click-flag-1",
+      "query": "How do I make a boolean flag that has both a --verbose and a --quiet form?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "docs/options.md",
+          "heading": "Boolean flag pairs"
+        }
+      ]
+    }
+  ]
+}

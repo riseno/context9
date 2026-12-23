@@ -1,0 +1,108 @@
+{
+  "library": "/alexeyraspopov/picocolors",
+  "questions": [
+    {
+      "id": "picocolors-usage-1",
+      "query": "How do I print one red word inside an otherwise plain sentence in the terminal?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-detect-1",
+      "query": "How can my script check whether the terminal supports colors before using them?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-force-1",
+      "query": "How do I get color functions I can switch on or off myself, for example from a --no-color flag?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Usage"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-chalk-1",
+      "query": "I am moving from chalk; how do I rewrite chained styles such as chalk.red.bold?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Replacing chalk"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-size-1",
+      "query": "How much smaller and faster than chalk is picocolors?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Benchmarks"
+        },
+        {
+          "path": "README.md",
+          "heading": "picocolors"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-why-1",
+      "query": "Why does this package exist when there are already so many terminal color libraries?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Motivation"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-version-1",
+      "query": "Which release of picocolors added the bright color variants?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "v1.1.0"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-version-2",
+      "query": "What changed in picocolors 1.1.1 about the TypeScript declarations and color detection?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "v1.1.1"
+        }
+      ]
+    },
+    {
+      "id": "picocolors-credits-1",
+      "query": "Which earlier libraries inspired picocolors and get credit for it?",
+      "kind": "concept",
+      "expect": [
+        {
+          "path": "README.md",
+          "heading": "Prior Art"
+        }
+      ]
+    }
+  ]
+}
