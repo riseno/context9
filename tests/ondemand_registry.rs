@@ -65,7 +65,6 @@ fn parse_reads_each_registry_fixture() {
         ),
     ] {
         let found = parse(registry, &fixture(file), name).unwrap_or_else(|| panic!("{file}"));
-        assert_eq!(found.registry, registry);
         assert_eq!(found.repo_url.as_deref(), Some(repo), "{file}");
         assert_eq!(found.homepage.as_deref(), homepage, "{file}");
     }

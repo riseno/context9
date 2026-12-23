@@ -60,7 +60,6 @@ impl Registry {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
-    pub registry: Registry,
     /// The `https://host/owner/name` clone URL, when the metadata names a repository.
     pub repo_url: Option<String>,
     pub homepage: Option<String>,
@@ -190,7 +189,6 @@ pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
             .filter(|url| register::parse_repo(url).is_ok_and(|repo| name::names_id(package, &repo.slug)))
     };
     Some(Found {
-        registry,
         repo_url: repos
             .iter()
             .flatten()
@@ -261,7 +259,6 @@ pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Fo
         && let Some(repo_url) = github_module(name).as_deref().and_then(clean_repo_url)
     {
         return Ok(Some(Found {
-            registry,
             repo_url: Some(repo_url),
             homepage: None,
         }));
@@ -364,7 +361,6 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
     // ponytail: text scan, not an XML parser; ceiling: an scm url that lives in a parent POM.
     let pom = String::from_utf8_lossy(&pom.body);
     Ok(Some(Found {
-        registry: Registry::Maven,
         repo_url: element(&pom, "scm")
             .and_then(|scm| element(scm, "url"))
             .and_then(clean_repo_url),

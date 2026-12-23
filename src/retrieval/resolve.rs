@@ -43,10 +43,10 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     Ok(results)
 }
 
-/// [`resolve_libraries`], and unless an operator's library is exactly the name
-/// (`name::is_match`), an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the wait in its
-/// description and `totalSnippets` -1; a served library the name resolves to is listed first. The
-/// lookup is returned too, for the callers to word a quota or capacity stop.
+/// [`resolve_libraries`], and unless an operator's library is exactly the name (`name::is_match`),
+/// an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the
+/// wait in its description and `totalSnippets` -1; a served library the name resolves to is listed
+/// first. The lookup is returned too, for the callers to word a quota or capacity stop.
 pub async fn resolve_with_on_demand(
     library_name: &str,
     query: &str,
