@@ -57,14 +57,16 @@ pub fn register(ai: &mut Ai, env: &Env) {
 }
 
 /// Lifts the HTTP client's limit per request (30 seconds by default) off requests to the
-/// embeddings and enrichment servers. The framework bounds an AI call with a total timeout only,
-/// and a CPU server can take longer than 30 seconds for one batch.
+/// embeddings, query embeddings and enrichment servers, so only their own timeouts bound them. The
+/// framework bounds an AI call with a total timeout only, and a CPU server can take longer than 30
+/// seconds for one batch.
 pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
     let Ok(url) = request.url() else {
         return request;
     };
     // Parsed like the request's URL, so `LOCALHOST` or an explicit default port still matches.
-    let ours = [Embeddings::current().url, Enrichment::current().url]
+    let embeddings = Embeddings::current();
+    let ours = [embeddings.url, embeddings.query_url, Enrichment::current().url]
         .iter()
         .filter_map(|base| Url::parse(base).ok())
         .any(|base| {

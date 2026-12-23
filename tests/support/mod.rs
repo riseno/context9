@@ -2,7 +2,11 @@
 
 pub mod git;
 
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use laravel::db::Vector;
@@ -98,5 +102,71 @@ pub fn stuck_server() -> u16 {
             drop(held);
         });
         port
+    })
+}
+
+/// A local embeddings server that answers each request after 1.2 seconds, one 768-dimensional
+/// vector per input, as a CPU server busy with other batches does.
+pub struct SlowEmbeddings {
+    pub port: u16,
+    open: AtomicUsize,
+    most_open: AtomicUsize,
+}
+
+impl SlowEmbeddings {
+    pub const DELAY: Duration = Duration::from_millis(1200);
+
+    /// The most requests it held at once.
+    pub fn most_at_once(&self) -> usize {
+        self.most_open.load(Ordering::SeqCst)
+    }
+
+    fn answer(&self, stream: TcpStream) {
+        let now = self.open.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_open.fetch_max(now, Ordering::SeqCst);
+        let mut reader = BufReader::new(&stream);
+        let mut length = 0;
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = value.trim().parse().unwrap_or(0);
+            }
+            line.clear();
+        }
+        let mut body = vec![0; length];
+        let _ = reader.read_exact(&mut body);
+        let inputs = serde_json::from_slice::<Value>(&body)
+            .ok()
+            .and_then(|body| body["input"].as_array().map(Vec::len))
+            .unwrap_or(0);
+        std::thread::sleep(Self::DELAY);
+        let data: Vec<Value> = (0..inputs)
+            .map(|index| json!({ "index": index, "embedding": vec![0.1; 768] }))
+            .collect();
+        let body = json!({ "data": data }).to_string();
+        self.open.fetch_sub(1, Ordering::SeqCst);
+        let _ = write!(
+            &stream,
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    }
+}
+
+pub fn slow_embeddings() -> &'static SlowEmbeddings {
+    static SERVER: OnceLock<SlowEmbeddings> = OnceLock::new();
+    SERVER.get_or_init(|| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                std::thread::spawn(move || slow_embeddings().answer(stream));
+            }
+        });
+        SlowEmbeddings {
+            port,
+            open: AtomicUsize::new(0),
+            most_open: AtomicUsize::new(0),
+        }
     })
 }

@@ -139,6 +139,14 @@ async fn queries_have_a_server_of_their_own(_app: Application) -> laravel::Resul
     assert_eq!(urls.len(), 2, "{urls:?}");
     assert!(urls[0].starts_with("http://queries.test/v1/"), "{urls:?}");
     assert!(!urls[1].contains("queries.test"), "{urls:?}");
+    let lifted = format!(
+        "{:?}",
+        ai::lift_request_timeout(client::post("http://queries.test/v1/embeddings"))
+    );
+    assert!(
+        lifted.contains("timeout: Some(0ns)"),
+        "only EMBEDDINGS_QUERY_TIMEOUT_SECONDS bounds a query: {lifted}"
+    );
     Ok(())
 }
 

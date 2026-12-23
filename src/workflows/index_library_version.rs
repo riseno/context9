@@ -1,4 +1,5 @@
 use laravel::queue::Queueable;
+use laravel::time::ToSpan;
 use laravel::workflow::{Run, StepFailed, workflow};
 
 use crate::ingest::{embedding, enrich, pipeline};
@@ -42,8 +43,12 @@ impl IndexLibraryVersion {
             staged.enrichment = run
                 .step("enrich", enrich::enrich_pending(id, staged.generation))
                 .await?;
+            // A busy embeddings server is waited out for hours rather than failing the run; each
+            // try resumes after the last batch it saved.
             staged.embedding = run
                 .step("embed", embedding::embed_pending(id, staged.generation))
+                .tries(12)
+                .backoff([30.seconds(), 2.minutes(), 10.minutes(), 30.minutes()])
                 .await?;
         }
         run.step("finalize", pipeline::finalize(id, &staged)).await?;

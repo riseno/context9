@@ -6,6 +6,7 @@ use laravel::db;
 use laravel::model::update;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::ai::{self, Input};
 use crate::config::embeddings::Embeddings;
@@ -13,7 +14,10 @@ use crate::models::Snippet;
 
 // ponytail: a character cap keeps CPU embedding time bounded; nomic-embed-text truncates at 2048 tokens anyway.
 pub const MAX_EMBED_CHARS: usize = 6000;
-const EMBED_BATCH: u64 = 64;
+
+/// One indexing batch in flight per process. A CPU server embeds one batch at a time, so a batch
+/// sent beside another run's waited behind it, and the wait counted against its timeout.
+static IN_FLIGHT: Semaphore = Semaphore::const_new(1);
 
 /// What one embedding run did, for the run's stats.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,9 +57,11 @@ pub async fn reuse(version_id: u64, generation: i32) -> laravel::Result<u64> {
     .await
 }
 
-/// Reuses what it can, then embeds the rest of the generation's snippets in batches; safe to
-/// re-run. Reuse runs before every batch, so a text repeated within the run is embedded once.
+/// Reuses what it can, then embeds the rest of the generation's snippets one
+/// `EMBEDDINGS_BATCH_SIZE` batch per call, each saved as it returns, so a retry resumes after the
+/// last batch. Reuse runs before every batch, so a text repeated within the run is embedded once.
 pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<Embedded> {
+    let batch_size = u64::try_from(Embeddings::current().batch_size.max(1)).unwrap_or(u64::MAX);
     let mut counts = Embedded::default();
     loop {
         counts.reused += reuse(version_id, generation).await?;
@@ -66,7 +72,7 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
                     & Snippet::embedding.is_null(),
             )
             .order_by(Snippet::id)
-            .limit(EMBED_BATCH)
+            .limit(batch_size)
             .get()
             .await?;
         if batch.is_empty() {
@@ -76,7 +82,10 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
             .iter()
             .map(|snippet| text(&snippet.title, &snippet.description, &snippet.content))
             .collect();
-        let vectors = ai::embed(&texts, Input::Document).await?;
+        let vectors = {
+            let _permit = IN_FLIGHT.acquire().await.expect("IN_FLIGHT is never closed");
+            ai::embed(&texts, Input::Document).await?
+        };
         for (mut snippet, vector) in batch.into_iter().zip(vectors) {
             update!(snippet { embedding: vector }).await?;
             counts.embedded += 1;
