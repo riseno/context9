@@ -62,6 +62,9 @@ services:
       DATABASE_URL: postgres://postgres:password@postgres:5432/context9
       EMBEDDINGS_URL: http://embeddings:11434/v1
       EMBEDDINGS_QUERY_URL: http://query-embeddings:11434/v1
+      # The CPU Ollama embeds one text at a time, so a small batch costs no throughput and keeps
+      # each request far under EMBEDDINGS_TIMEOUT_SECONDS.
+      EMBEDDINGS_BATCH_SIZE: "8"
       INGEST_WORK_DIR: /var/lib/context9/ingest
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8000"

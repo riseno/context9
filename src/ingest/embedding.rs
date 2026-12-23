@@ -59,9 +59,11 @@ pub async fn reuse(version_id: u64, generation: i32) -> laravel::Result<u64> {
 
 /// Reuses what it can, then embeds the rest of the generation's snippets one
 /// `EMBEDDINGS_BATCH_SIZE` batch per call, each saved as it returns, so a retry resumes after the
-/// last batch. Reuse runs before every batch, so a text repeated within the run is embedded once.
+/// last batch. A batch that fails is sent again in halves, down to one text, as a busy CPU server
+/// can take longer than the timeout for a batch of long snippets. Reuse runs before every batch,
+/// so a text repeated within the run is embedded once.
 pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<Embedded> {
-    let batch_size = u64::try_from(Embeddings::current().batch_size.max(1)).unwrap_or(u64::MAX);
+    let mut batch_size = u64::try_from(Embeddings::current().batch_size.max(1)).unwrap_or(u64::MAX);
     let mut counts = Embedded::default();
     loop {
         counts.reused += reuse(version_id, generation).await?;
@@ -82,9 +84,18 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
             .iter()
             .map(|snippet| text(&snippet.title, &snippet.description, &snippet.content))
             .collect();
-        let vectors = {
+        let embedded = {
             let _permit = IN_FLIGHT.acquire().await.expect("IN_FLIGHT is never closed");
-            ai::embed(&texts, Input::Document).await?
+            ai::embed(&texts, Input::Document).await
+        };
+        let vectors = match embedded {
+            Ok(vectors) => vectors,
+            Err(error) if batch_size > 1 => {
+                batch_size /= 2;
+                tracing::warn!(%error, batch_size, "an embedding batch failed; sending it in halves");
+                continue;
+            }
+            Err(error) => return Err(error),
         };
         for (mut snippet, vector) in batch.into_iter().zip(vectors) {
             update!(snippet { embedding: vector }).await?;
