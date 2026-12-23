@@ -4,11 +4,14 @@ From a clone to MCP answers about one indexed library, [pino](https://github.com
 
 ```shell
 git clone <this repository> context9 && cd context9
-scripts/demo.sh
+cp .env.example .env && cargo run -- key:generate
+docker compose up -d --wait && scripts/pull-embedding-model.sh
+cargo run -- migrate
+cargo run -- library:add pinojs/pino --sync
 cargo run
 ```
 
-`scripts/demo.sh` creates `.env` from `.env.example` and an app key, starts Postgres and Ollama with Docker Compose (their data goes to `CONTEXT9_DATA_DIR`, `./storage/docker` by default), downloads the `nomic-embed-text` model (274 MB), runs the migrations, indexes `pinojs/pino` and prints the indexed version's counts. The first `cargo run` compiles the server, and embedding runs on the CPU, so the script takes several minutes. `cargo run` then serves the API and MCP at `http://127.0.0.1:8000` (set `SERVER_PORT` in `.env` to use another port). Leave it running and use a second terminal:
+Docker Compose starts Postgres and Ollama (their data goes to `CONTEXT9_DATA_DIR`, `./storage/docker` by default), `scripts/pull-embedding-model.sh` downloads the `nomic-embed-text` model (274 MB), and `library:add` indexes `pinojs/pino` (about 460 snippets; the first `cargo run` compiles the server, and embedding them on a laptop CPU takes about 7 minutes). `cargo run` then serves the API and MCP at `http://127.0.0.1:8000` (set `SERVER_PORT` in `.env` to use another port). Leave it running and use a second terminal:
 
 ```shell
 cargo build --release -p context9-cli
@@ -18,6 +21,8 @@ claude mcp add context9-stdio -- "$PWD/target/release/context9" mcp
 ```
 
 The `docs` command prints the snippets that `query-docs` returns; `target/release/context9 search pino` prints what `resolve-library-id` returns. Add the server to Claude Code over HTTP (`/mcp`), or over stdio through the `context9` binary, which forwards to the API at `CONTEXT9_API_URL` (default `http://127.0.0.1:8000/api`). Then ask Claude Code something like "use context9 to show me how to create a child logger in pino".
+
+For the milestone 3 demo in one command (a library at its default branch and a tag, version ranges, a refresh with nothing to do, and the upstream Context7 MCP client against context9), run `scripts/demo.sh`; see [DEMO.md](DEMO.md).
 
 Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; `library:reindex` and `library:remove` take the library ID, such as `/pinojs/pino`. The upstream Context7 MCP server also works against context9: start it with `CONTEXT7_API_URL=http://127.0.0.1:8000/api` (see [CONTRACT.md](CONTRACT.md#conformance-check)).
 
