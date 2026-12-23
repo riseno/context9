@@ -2,3 +2,4 @@
 
 pub mod name;
 pub mod policy;
+pub mod registry;

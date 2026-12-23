@@ -1,0 +1,9 @@
+{
+  "name": "pino",
+  "version": "10.4.0",
+  "repository": {
+    "url": "git+https://github.com/pinojs/pino.git",
+    "type": "git"
+  },
+  "homepage": "https://getpino.io"
+}

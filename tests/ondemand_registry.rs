@@ -1,0 +1,251 @@
+use app::ondemand::registry::{self, Registry};
+use laravel::http::client;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+fn fixture(name: &str) -> Value {
+    let path = format!("{}/tests/fixtures/registry/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn remote_only() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_ALLOW_LOCAL", "false")
+        .create()
+}
+
+#[test]
+fn parse_reads_each_registry_fixture() {
+    for (registry, file, name, repo, homepage) in [
+        (
+            Registry::Npm,
+            "npm",
+            "pino",
+            "https://github.com/pinojs/pino",
+            Some("https://getpino.io"),
+        ),
+        (
+            Registry::PyPi,
+            "pypi",
+            "itsdangerous",
+            "https://github.com/pallets/itsdangerous",
+            Some("https://itsdangerous.palletsprojects.com/"),
+        ),
+        (
+            Registry::Crates,
+            "crates",
+            "serde",
+            "https://github.com/serde-rs/serde",
+            Some("https://serde.rs"),
+        ),
+        (
+            Registry::Packagist,
+            "packagist",
+            "monolog/monolog",
+            "https://github.com/Seldaek/monolog",
+            Some("https://github.com/Seldaek/monolog"),
+        ),
+        (
+            Registry::RubyGems,
+            "rubygems",
+            "rails",
+            "https://github.com/rails/rails",
+            Some("https://rubyonrails.org"),
+        ),
+        (
+            Registry::Go,
+            "go",
+            "github.com/gin-gonic/gin",
+            "https://github.com/gin-gonic/gin",
+            None,
+        ),
+    ] {
+        let found = registry::parse(registry, &fixture(file), name).unwrap_or_else(|| panic!("{file}"));
+        assert_eq!(found.registry, registry);
+        assert_eq!(found.repo_url.as_deref(), Some(repo), "{file}");
+        assert_eq!(found.homepage.as_deref(), homepage, "{file}");
+    }
+}
+
+#[test]
+fn parse_takes_what_a_registry_offers_and_nothing_else() {
+    let npm = |body: Value| registry::parse(Registry::Npm, &body, "x").and_then(|found| found.repo_url);
+    assert_eq!(
+        npm(json!({ "repository": "github:o/r" })).as_deref(),
+        Some("https://github.com/o/r")
+    );
+    assert_eq!(
+        npm(json!({ "repository": "o/r" })).as_deref(),
+        Some("https://github.com/o/r")
+    );
+    assert_eq!(npm(json!({ "repository": { "url": 7 } })), None);
+    assert_eq!(npm(json!({ "repository": ["https://github.com/o/r"] })), None);
+    assert_eq!(npm(json!("not an object")), None);
+
+    let pypi = registry::parse(
+        Registry::PyPi,
+        &json!({ "info": { "home_page": "https://github.com/o/r", "project_urls": { "source code": "https://gitlab.com/g/p" } } }),
+        "x",
+    )
+    .unwrap();
+    assert_eq!(
+        pypi.repo_url.as_deref(),
+        Some("https://gitlab.com/g/p"),
+        "project URL keys are case-insensitive"
+    );
+    let pypi = registry::parse(
+        Registry::PyPi,
+        &json!({ "info": { "home_page": "https://docs.test/" } }),
+        "x",
+    )
+    .unwrap();
+    assert_eq!(
+        (pypi.repo_url, pypi.homepage.as_deref()),
+        (None, Some("https://docs.test/"))
+    );
+
+    let go = registry::parse(Registry::Go, &json!({ "Version": "v1.0.0" }), "github.com/o/r/v2").unwrap();
+    assert_eq!(go.repo_url.as_deref(), Some("https://github.com/o/r"));
+    let packagist = registry::parse(Registry::Packagist, &json!({ "packages": {} }), "a/b");
+    assert!(packagist.is_none_or(|found| found.repo_url.is_none()));
+}
+
+#[test]
+fn clean_repo_url_table() {
+    for raw in [
+        "https://github.com/o/r",
+        "git+https://github.com/o/r.git",
+        "git://github.com/o/r",
+        "http://github.com/o/r",
+        "github:o/r",
+        "o/r",
+        "git@github.com:o/r.git",
+        "https://github.com/o/r/",
+        "https://github.com/o/r#readme",
+        "https://github.com/o/r/tree/main/docs",
+        "https://github.com/o/r/blob/main/README.md",
+        "https://github.com/o/r/issues",
+        "https://www.github.com/o/r",
+    ] {
+        let expected = match raw.contains("www.") {
+            true => "https://www.github.com/o/r",
+            false => "https://github.com/o/r",
+        };
+        assert_eq!(registry::clean_repo_url(raw).as_deref(), Some(expected), "{raw}");
+    }
+    assert_eq!(
+        registry::clean_repo_url("gitlab:g/p").as_deref(),
+        Some("https://gitlab.com/g/p")
+    );
+    let long = format!("https://github.com/o/{}", "r".repeat(10_000));
+    for raw in [
+        "ssh://git@github.com/o/r",
+        "git+ssh://git@github.com/o/r.git",
+        "https://u:p@github.com/o/r",
+        "https://u@github.com/o/r",
+        "https://github.com/o",
+        "https://github.com/o/r/extra/deep",
+        "file:///etc",
+        "",
+        long.as_str(),
+        "https://github.com/o/r\n",
+        " https://github.com/o/r",
+        "https://github.com/o/r?x=1",
+        "https://github.com/o/r\\x",
+        "javascript:alert(1)",
+    ] {
+        assert_eq!(registry::clean_repo_url(raw), None, "{raw:?}");
+    }
+}
+
+#[test]
+fn url_encodes_and_refuses() {
+    let url = |registry, name| registry::url(registry, name);
+    assert_eq!(
+        url(Registry::Npm, "@scope/pkg").as_deref(),
+        Some("https://registry.npmjs.org/@scope%2Fpkg/latest")
+    );
+    assert_eq!(
+        url(Registry::Npm, "pino").as_deref(),
+        Some("https://registry.npmjs.org/pino/latest")
+    );
+    assert_eq!(
+        url(Registry::PyPi, "zope.interface").as_deref(),
+        Some("https://pypi.org/pypi/zope.interface/json")
+    );
+    assert_eq!(
+        url(Registry::Crates, "serde").as_deref(),
+        Some("https://crates.io/api/v1/crates/serde")
+    );
+    assert_eq!(
+        url(Registry::Packagist, "Monolog/Monolog").as_deref(),
+        Some("https://repo.packagist.org/p2/monolog/monolog.json")
+    );
+    assert_eq!(
+        url(Registry::RubyGems, "rails").as_deref(),
+        Some("https://rubygems.org/api/v1/gems/rails.json")
+    );
+    assert_eq!(
+        url(Registry::Go, "github.com/BurntSushi/toml").as_deref(),
+        Some("https://proxy.golang.org/github.com/!burnt!sushi/toml/@latest")
+    );
+    for (registry, name) in [
+        (Registry::Packagist, "pino"),
+        (Registry::Go, "pino"),
+        (Registry::Npm, "a b"),
+        (Registry::Npm, "a/b"),
+        (Registry::PyPi, "@scope/pkg"),
+        (Registry::Crates, "a.b"),
+        (Registry::RubyGems, "a/b"),
+        (Registry::Packagist, "a/b/c"),
+        (Registry::Npm, "../x"),
+    ] {
+        assert_eq!(url(registry, name), None, "{registry:?} {name}");
+    }
+}
+
+#[laravel::test]
+async fn lookup_maps_404_to_none_and_garbage_to_error(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with("registry.npmjs.org/missing/*", 404)
+        .with("registry.npmjs.org/html/*", "<html>")
+        .with("registry.npmjs.org/huge/*", "x".repeat(300 * 1024))
+        .with("registry.npmjs.org/broken/*", 500)
+        .with("registry.npmjs.org/pino/*", fixture("npm"));
+
+    assert!(registry::lookup(Registry::Npm, "missing").await?.is_none());
+    assert!(registry::lookup(Registry::Npm, "html").await.is_err());
+    assert!(registry::lookup(Registry::Npm, "huge").await.is_err());
+    assert!(registry::lookup(Registry::Npm, "broken").await.is_err());
+    let found = registry::lookup(Registry::Npm, "pino").await?.unwrap();
+    assert_eq!(found.repo_url.as_deref(), Some("https://github.com/pinojs/pino"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_go_module_on_github_needs_no_request(_app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let found = registry::lookup(Registry::Go, "github.com/gin-gonic/gin")
+        .await?
+        .unwrap();
+
+    assert_eq!(found.repo_url.as_deref(), Some("https://github.com/gin-gonic/gin"));
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = remote_only)]
+async fn lookup_does_not_follow_a_redirect_to_a_private_address(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "registry.npmjs.org/*",
+        client::response()
+            .status(302)
+            .header("location", "http://169.254.169.254/"),
+    );
+
+    let error = registry::lookup(Registry::Npm, "pino")
+        .await
+        .expect_err("a private address");
+    assert!(error.to_string().contains("private or local"), "{error}");
+    Ok(())
+}

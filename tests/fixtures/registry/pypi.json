@@ -1,0 +1,14 @@
+{
+  "info": {
+    "name": "itsdangerous",
+    "version": "2.2.0",
+    "home_page": null,
+    "project_urls": {
+      "Changes": "https://itsdangerous.palletsprojects.com/changes/",
+      "Chat": "https://discord.gg/pallets",
+      "Documentation": "https://itsdangerous.palletsprojects.com/",
+      "Donate": "https://palletsprojects.com/donate",
+      "Source": "https://github.com/pallets/itsdangerous/"
+    }
+  }
+}

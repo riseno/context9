@@ -1,0 +1,16 @@
+{
+  "packages": {
+    "monolog/monolog": [
+      {
+        "name": "monolog/monolog",
+        "version": "3.14.0",
+        "source": {
+          "url": "https://github.com/Seldaek/monolog.git",
+          "type": "git",
+          "reference": "e371dd283fca4d46506428fef72ba85f49b60530"
+        },
+        "homepage": "https://github.com/Seldaek/monolog"
+      }
+    ]
+  }
+}
