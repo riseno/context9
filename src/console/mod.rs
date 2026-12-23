@@ -26,7 +26,8 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .command("workflow:recover")
         .every_five_minutes()
-        .on_one_runner();
+        .on_one_runner()
+        .when(crate::workflows::indexing_queue_idle);
 }
 
 async fn refresh_due() -> laravel::Result<()> {

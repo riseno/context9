@@ -2,7 +2,8 @@ use laravel::queue::Queueable;
 use laravel::time::ToSpan;
 use laravel::workflow::{Run, StepFailed, workflow};
 
-use crate::ingest::{embedding, enrich, pipeline};
+use crate::ingest::embedding::{self, Embedded};
+use crate::ingest::{enrich, pipeline};
 
 /// Indexes one library version: fetch and parse, embed, then swap the served generation. Steps
 /// record only counts, since a later step may run on another worker without the checkout.
@@ -43,13 +44,20 @@ impl IndexLibraryVersion {
             staged.enrichment = run
                 .step("enrich", enrich::enrich_pending(id, staged.generation))
                 .await?;
-            // A busy embeddings server is waited out for hours rather than failing the run; each
-            // try resumes after the last batch it saved.
-            staged.embedding = run
-                .step("embed", embedding::embed_pending(id, staged.generation))
-                .tries(12)
-                .backoff([30.seconds(), 2.minutes(), 10.minutes(), 30.minutes()])
-                .await?;
+            staged.embedding = embed(run, "embed".to_owned(), id, staged.generation).await?;
+            let mut slice = 1;
+            while staged.embedding.more {
+                // A big library embeds in slices, each a job of its own: the sleep queues the next
+                // slice behind the runs waiting for the worker.
+                run.sleep(1.seconds()).await?;
+                slice += 1;
+                let next = embed(run, format!("embed {slice}"), id, staged.generation).await?;
+                staged.embedding = Embedded {
+                    reused: staged.embedding.reused + next.reused,
+                    embedded: staged.embedding.embedded + next.embedded,
+                    more: next.more,
+                };
+            }
         }
         run.step("finalize", pipeline::finalize(id, &staged)).await?;
         Ok(())
@@ -61,4 +69,13 @@ impl IndexLibraryVersion {
             .map_or_else(|| error.to_string(), |failed| failed.error().to_owned());
         pipeline::fail(self.library_version_id, &message).await
     }
+}
+
+/// One slice of the embedding. A busy embeddings server is waited out for hours rather than
+/// failing the run; each try resumes after the last batch it saved.
+async fn embed(run: &Run, name: String, id: u64, generation: i32) -> laravel::Result<Embedded> {
+    run.step(name, embedding::embed_pending(id, generation))
+        .tries(12)
+        .backoff([30.seconds(), 2.minutes(), 10.minutes(), 30.minutes()])
+        .await
 }

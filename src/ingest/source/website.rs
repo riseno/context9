@@ -22,7 +22,7 @@ const MAX_CHILD_SITEMAPS: usize = 20;
 // ponytail: the crawl is sequential and single-origin; robots.txt is fetched without the crawl delay.
 pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
     let config = Ingest::current();
-    let (start, _) = net::check_url(&library.repo_url).await.map_err(workflow::fatal)?;
+    let (start, _) = net::check_url(&library.repo_url).await.map_err(net::fatal_if_refused)?;
     let robots = robots(&start, config.max_file_bytes).await?;
     if !robots.allowed(&start[Position::BeforePath..]) {
         return Err(workflow::fatal(laravel::Error::msg(format!(
@@ -207,8 +207,7 @@ async fn robots(start: &Url, max_bytes: u64) -> laravel::Result<Robots> {
     match net::get(url.as_str(), max_bytes).await {
         Ok(Ok(page)) => Ok(Robots::parse(&String::from_utf8_lossy(&page.body), AGENT)),
         Ok(Err(status)) if (400..500).contains(&status) => Ok(Robots::allow_all()),
-        _ => Err(workflow::fatal(laravel::Error::msg(
-            "robots.txt is unavailable; not crawling",
-        ))),
+        // The step tries again: a robots.txt that does not answer now may answer later.
+        _ => Err(laravel::Error::msg("robots.txt is unavailable; not crawling")),
     }
 }

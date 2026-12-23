@@ -6,11 +6,30 @@ use std::time::Duration;
 
 use laravel::http::client::{self, reqwest, reqwest::Url};
 use laravel::stream::TryStreamExt;
-use laravel::task;
+use laravel::{task, workflow};
 
 use crate::config::ingest::Ingest;
 
 pub(crate) const USER_AGENT: &str = "context9bot/0.1";
+
+/// What asking again cannot change: a URL [`check_url`] refuses, a 4xx status but 408 and 429, a
+/// redirect loop, an answer over its byte cap. Anything else, such as a DNS lookup, a connection,
+/// a timeout or a 5xx status that failed, may answer next time.
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(String);
+
+fn refused(message: impl Into<String>) -> laravel::Error {
+    Refused(message.into()).into()
+}
+
+/// `error` as a step's final failure when it is [`Refused`], else as one the step tries again.
+pub fn fatal_if_refused(error: laravel::Error) -> laravel::Error {
+    match error.is::<Refused>() {
+        true => workflow::fatal(error),
+        false => error,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Page {
@@ -26,12 +45,12 @@ pub struct Page {
 /// local hosts are allowed, which skips the lookup).
 pub async fn check_url(url: &str) -> laravel::Result<(Url, Vec<SocketAddr>)> {
     let config = Ingest::current();
-    let parsed = Url::parse(url).map_err(|error| laravel::Error::msg(format!("invalid URL: {error}")))?;
+    let parsed = Url::parse(url).map_err(|error| refused(format!("invalid URL: {error}")))?;
     if !matches!(parsed.scheme(), "https" | "http") {
-        return Err(laravel::Error::msg("only https:// URLs are allowed"));
+        return Err(refused("only https:// URLs are allowed"));
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
-        return Err(laravel::Error::msg("URLs must not contain credentials"));
+        return Err(refused("URLs must not contain credentials"));
     }
     if config.allow_local {
         return Ok((parsed, Vec::new()));
@@ -43,13 +62,11 @@ pub async fn check_url(url: &str) -> laravel::Result<(Url, Vec<SocketAddr>)> {
         Err(_) => tokio::net::lookup_host((host, port)).await?.collect(),
     };
     if addresses.is_empty() || addresses.iter().any(|address| is_private(address.ip())) {
-        return Err(laravel::Error::msg(format!(
-            "host `{host}` is a private or local address"
-        )));
+        return Err(refused(format!("host `{host}` is a private or local address")));
     }
     // Checked after the address so a redirect to `http://169.254.169.254/` reads as what it is.
     if parsed.scheme() != "https" {
-        return Err(laravel::Error::msg("only https:// URLs are allowed"));
+        return Err(refused("only https:// URLs are allowed"));
     }
     Ok((parsed, addresses))
 }
@@ -133,7 +150,7 @@ pub async fn get(url: &str, max_bytes: u64) -> laravel::Result<Result<Page, u16>
             Hop::Failed(status) => return Ok(Err(status)),
         }
     }
-    Err(laravel::Error::msg("too many redirects"))
+    Err(refused("too many redirects"))
 }
 
 enum Hop {
@@ -163,7 +180,7 @@ async fn hop(url: Url, addresses: Vec<SocketAddr>, max_bytes: u64) -> laravel::R
         let location = response
             .header("location")
             .and_then(|location| url.join(location).ok())
-            .ok_or_else(|| laravel::Error::msg("redirect without a valid location"))?;
+            .ok_or_else(|| refused("redirect without a valid location"))?;
         return Ok(Hop::Redirect(location));
     }
     if status >= 400 {
@@ -195,9 +212,13 @@ async fn hop(url: Url, addresses: Vec<SocketAddr>, max_bytes: u64) -> laravel::R
 }
 
 fn too_large(max_bytes: u64) -> laravel::Error {
-    laravel::Error::msg(format!("response is larger than {max_bytes} bytes"))
+    refused(format!("response is larger than {max_bytes} bytes"))
 }
 
 fn status_error(status: u16) -> laravel::Error {
-    laravel::Error::msg(format!("request failed with status {status}"))
+    let message = format!("request failed with status {status}");
+    match status {
+        408 | 429 | 500.. => laravel::Error::msg(message),
+        _ => refused(message),
+    }
 }

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use context9_parser::Format;
 use laravel::http::client::reqwest::Url;
-use laravel::{task, workflow};
+use laravel::task;
 use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
@@ -78,9 +78,10 @@ impl PageStore {
         })
     }
 
-    /// The first page of a run, which no budget refuses. Its failure fails the run.
+    /// The first page of a run, which no budget refuses. A refusal fails the run; a network
+    /// failure leaves it to the step's next try.
     pub async fn fetch_first(&mut self, url: &str) -> laravel::Result<Page> {
-        self.request(url).await.map_err(workflow::fatal)
+        self.request(url).await.map_err(net::fatal_if_refused)
     }
 
     /// Waits out the delay, then fetches `url` within the page cap. `None` and a

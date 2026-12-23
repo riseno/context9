@@ -23,6 +23,10 @@ pub struct Embeddings {
     /// servers take seconds per batch.
     #[env("EMBEDDINGS_TIMEOUT_SECONDS", default = 120)]
     pub timeout_seconds: u64,
+    /// How long one embed step embeds before its run gives the worker to the runs waiting behind
+    /// it, far under the queue's hour per job, which ends a step still running.
+    #[env("EMBEDDINGS_SLICE_SECONDS", default = 600)]
+    pub slice_seconds: u64,
     /// Per query embedding, for `query-docs` and `/api/v2/context`: under the request's 30
     /// seconds, so a slow server answers as this error rather than the request timing out.
     #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 20)]

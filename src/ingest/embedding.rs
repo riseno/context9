@@ -2,6 +2,8 @@
 //! and text hash like another snippet's (any generation, version or library) copies that vector
 //! instead of embedding again; vectors live only in `snippets`, so nothing needs evicting.
 
+use std::time::{Duration, Instant};
+
 use laravel::db;
 use laravel::model::update;
 use serde::{Deserialize, Serialize};
@@ -24,6 +26,9 @@ static IN_FLIGHT: Semaphore = Semaphore::const_new(1);
 pub struct Embedded {
     pub reused: u64,
     pub embedded: u64,
+    /// Stopped at `EMBEDDINGS_SLICE_SECONDS` with snippets left; left out of the run's stats.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// The text sent to the embedder: title, description and content, newline-joined, cut to
@@ -60,10 +65,14 @@ pub async fn reuse(version_id: u64, generation: i32) -> laravel::Result<u64> {
 /// Reuses what it can, then embeds the rest of the generation's snippets one
 /// `EMBEDDINGS_BATCH_SIZE` batch per call, each saved as it returns, so a retry resumes after the
 /// last batch. A batch that fails is sent again in halves, down to one text, as a busy CPU server
-/// can take longer than the timeout for a batch of long snippets. Reuse runs before every batch,
-/// so a text repeated within the run is embedded once.
+/// can take longer than the timeout for a batch of long snippets. Past `EMBEDDINGS_SLICE_SECONDS`
+/// it stops after a batch with `more` set. Reuse runs before every batch, so a text repeated
+/// within the run is embedded once.
 pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<Embedded> {
-    let mut batch_size = u64::try_from(Embeddings::current().batch_size.max(1)).unwrap_or(u64::MAX);
+    let config = Embeddings::current();
+    let slice = Duration::from_secs(config.slice_seconds);
+    let started = Instant::now();
+    let mut batch_size = u64::try_from(config.batch_size.max(1)).unwrap_or(u64::MAX);
     let mut counts = Embedded::default();
     loop {
         counts.reused += reuse(version_id, generation).await?;
@@ -78,6 +87,10 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
             .get()
             .await?;
         if batch.is_empty() {
+            return Ok(counts);
+        }
+        if counts.embedded > 0 && started.elapsed() >= slice {
+            counts.more = true;
             return Ok(counts);
         }
         let texts: Vec<String> = batch

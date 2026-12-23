@@ -402,3 +402,35 @@ async fn a_batch_the_server_cannot_finish_is_sent_in_halves(_app: Application) -
     assert_eq!(sizes, [4, 2, 2]);
     Ok(())
 }
+
+fn one_batch_slices() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_BATCH_SIZE", "2")
+        .with_env("EMBEDDINGS_SLICE_SECONDS", "0")
+        .create()
+}
+
+/// Item 207: one embed step of 3774 snippets held a worker for hours, past the queue's hour per
+/// job, while other runs waited. A big library embeds in slices, each a job of its own.
+#[laravel::test(app = one_batch_slices)]
+async fn a_big_library_embeds_in_slices(app: Application) -> laravel::Result<()> {
+    let _http = embeddings();
+    let repo = three_files();
+    let (_, latest) = library_for(&repo).await?;
+
+    let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;
+    run.assert_sleeping();
+    for _ in 0..10 {
+        app.travel(1.minutes());
+        run.advance().await;
+    }
+    run.assert_completed();
+    run.assert_step_ran("embed 2");
+    assert!(
+        snippets(latest.id, 1)
+            .await?
+            .iter()
+            .all(|snippet| snippet.embedding.is_some())
+    );
+    Ok(())
+}

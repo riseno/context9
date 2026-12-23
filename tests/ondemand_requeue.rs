@@ -1,7 +1,7 @@
 use app::models::{Library, LibraryOrigin, LibraryVersion, VersionState};
 use app::ondemand::requeue;
 use app::ondemand::status::{self, Status};
-use app::workflows::IndexLibraryVersion;
+use app::workflows::{self, IndexLibraryVersion};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -100,4 +100,15 @@ async fn the_schedule_has_the_task(app: Application) {
         .assert_output_contains("ondemand-requeue")
         .assert_output_contains("*/5 * * * *")
         .assert_output_contains("workflow:recover");
+}
+
+/// Item 207: `workflow:recover` ran every five minutes and gave each run waiting its turn on a busy
+/// queue one more advance, 574 in three hours. It runs only once nothing waits on the queue.
+#[laravel::test(app = database_queue)]
+async fn recovery_waits_for_the_queue_to_drain(_app: Application) -> laravel::Result<()> {
+    assert!(workflows::indexing_queue_idle().await?);
+    let (_, id) = version(LibraryOrigin::OnDemand, VersionState::Queued).await?;
+    IndexLibraryVersion::new(id).start().await?;
+    assert!(!workflows::indexing_queue_idle().await?);
+    Ok(())
 }

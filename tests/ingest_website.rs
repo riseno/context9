@@ -252,15 +252,44 @@ async fn robots_404_allows_all_and_the_default_sitemap_is_read(app: Application)
     Ok(())
 }
 
+/// Item 207: a crawl failed for good on one DNS error. A site that does not answer now may answer
+/// on the step's next try; only once the tries are spent does the crawl give up.
 #[laravel::test]
-async fn robots_5xx_refuses_the_crawl(app: Application) -> laravel::Result<()> {
+async fn an_unavailable_robots_txt_is_tried_again(app: Application) -> laravel::Result<()> {
     let http = site(client::response().status(503), &[("/docs/", start_page())]);
     let version = website_version("https://site.test/docs/").await?;
+    let run = app.workflow(IndexLibraryVersion::new(version.id)).await;
+    for _ in 0..2 {
+        run.assert_retrying("fetch and parse");
+        app.travel(2.minutes());
+        run.advance().await;
+    }
+    run.assert_failed();
     assert_eq!(
-        failure(&app, &version).await?,
-        "robots.txt is unavailable; not crawling"
+        LibraryVersion::find_or_fail(version.id).await?.error.as_deref(),
+        Some("robots.txt is unavailable; not crawling")
     );
     http.assert_not_sent(|request| request.url().ends_with("/docs/"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unavailable_start_page_is_tried_again(app: Application) -> laravel::Result<()> {
+    let _http = site(text(ROBOTS), &[("/docs/", client::response().status(502))]);
+    let version = website_version("https://site.test/docs/").await?;
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_retrying("fetch and parse");
+    Ok(())
+}
+
+#[laravel::test(app = remote_only)]
+async fn a_host_that_does_not_resolve_is_tried_again(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let version = website_version("https://context9-test.invalid/docs/").await?;
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_retrying("fetch and parse");
     Ok(())
 }
 
