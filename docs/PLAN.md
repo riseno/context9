@@ -233,7 +233,7 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T24 Scheduled refresh.** Goal: docs stay current. Scope: scheduler task that compares `ls-remote` SHA, cadence by popularity tier, `POST /v1/refresh`, GitHub webhook endpoint (signature-verified), docs for a GitHub Action. Deps: T08, T22. Done when: tests for cadence and no-op on unchanged SHA; webhook signature tests.
 
-**T25 Optional LLM enrichment.** Goal: better titles/descriptions where the deterministic ones are weak. Scope: `laravel-ai` chat client (OpenAI-compatible), batch job, hardened prompt that ignores instructions in docs, output validation, cache by content hash, feature flag. Deps: T07, T08. Done when: runs against a local model on a fixture; keep/drop decided with T26 numbers.
+**T25 Optional LLM enrichment.** Goal: better titles/descriptions where the deterministic ones are weak. Scope: `laravel-ai` chat client (OpenAI-compatible), batch job, hardened prompt that ignores instructions in docs, output validation, cache by content hash, feature flag. Deps: T07, T08. Done when: runs against a local model on a fixture; keep/drop decided with T26 numbers. Status after M3: built behind `ENRICH_ENABLED` (off by default) through `laravel-rust`'s `ai` feature; keep or drop waits on T26's numbers.
 
 ### M4: ranking quality
 

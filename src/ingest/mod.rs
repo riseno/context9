@@ -1,4 +1,5 @@
 pub mod embedding;
+pub mod enrich;
 pub mod files;
 pub mod git;
 pub mod host;

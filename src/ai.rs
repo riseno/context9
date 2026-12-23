@@ -9,8 +9,10 @@ use laravel::db::Vector;
 use laravel::time::ToSpan;
 
 use crate::config::embeddings::Embeddings;
+use crate::config::enrich::Enrichment;
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
+pub const ENRICHMENT_PROVIDER: &str = "enrichment";
 
 /// What a text is, for models that embed documents and queries differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,7 +22,8 @@ pub enum Input {
 }
 
 /// Adds the embeddings server as the provider `embeddings` and makes it the default for
-/// embeddings. No `embedding_dimensions`, so requests leave `dimensions` out.
+/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), and the enrichment
+/// model as `enrichment` when it is enabled.
 pub fn register(ai: &mut Ai, env: &Env) {
     let config = Embeddings::from_env(env);
     ai.add_provider(
@@ -30,6 +33,16 @@ pub fn register(ai: &mut Ai, env: &Env) {
             .embedding_model(config.model),
     );
     ai.default_embeddings = EMBEDDINGS_PROVIDER.to_owned();
+
+    let enrichment = Enrichment::from_env(env);
+    if enrichment.enabled {
+        ai.add_provider(
+            ENRICHMENT_PROVIDER,
+            OpenAiCompatible::new(enrichment.url)
+                .api_key(enrichment.api_key)
+                .default_model(enrichment.model),
+        );
+    }
 }
 
 /// One vector per text, in order, requested `EMBEDDINGS_BATCH_SIZE` texts at a time. Prefixes

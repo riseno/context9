@@ -31,6 +31,9 @@ pub struct Snippet {
     pub content_hash: String,
     /// See `ingest::embedding::hash`; `None` on rows from before it existed, never reused.
     pub embed_hash: Option<String>,
+    /// The title and description came from `ingest::enrich`.
+    #[default]
+    pub enriched: bool,
     pub embedding: Option<Vector>,
 
     #[belongs_to]

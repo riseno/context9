@@ -1,7 +1,7 @@
 use laravel::queue::Queueable;
 use laravel::workflow::{Run, StepFailed, workflow};
 
-use crate::ingest::{embedding, pipeline};
+use crate::ingest::{embedding, enrich, pipeline};
 
 /// Indexes one library version: fetch and parse, embed, then swap the served generation. Steps
 /// record only counts, since a later step may run on another worker without the checkout.
@@ -39,6 +39,9 @@ impl IndexLibraryVersion {
             .step("fetch and parse", pipeline::fetch_and_stage(id, &run_id, self.force))
             .await?;
         if !staged.unchanged {
+            staged.enrichment = run
+                .step("enrich", enrich::enrich_pending(id, staged.generation))
+                .await?;
             staged.embedding = run
                 .step("embed", embedding::embed_pending(id, staged.generation))
                 .await?;

@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use crate::config::embeddings::Embeddings;
 use crate::config::ingest::Ingest;
 use crate::ingest::embedding::{self, Embedded};
+use crate::ingest::enrich::Enriched;
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
@@ -37,7 +38,9 @@ pub struct Staged {
     /// Versions `previousVersions` added, indexed once this run finalizes.
     #[serde(default)]
     pub new_versions: Vec<u64>,
-    /// Filled in after the embed step, for the run's stats.
+    /// Filled in after the enrich and embed steps, for the run's stats.
+    #[serde(default)]
+    pub enrichment: Enriched,
     #[serde(default)]
     pub embedding: Embedded,
     /// The source still holds the served commit or content: nothing was staged, and finalize

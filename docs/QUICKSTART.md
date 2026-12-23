@@ -23,6 +23,8 @@ Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; 
 
 Embeddings go through `laravel-rust`'s `ai` feature, to an OpenAI-compatible provider named `embeddings` configured by the `EMBEDDINGS_*` settings in `.env.example`; context9 adds the `nomic-embed-text` task prefixes itself and does not retry a failed request (an indexing step is retried by its workflow, and a client retries a failed query).
 
+Optional enrichment (`ENRICH_ENABLED=true`, off by default until M4's eval shows it helps) asks an OpenAI-compatible chat model (`ENRICH_URL`, `ENRICH_MODEL`, default `llama3.2` on Ollama) for a title and one-sentence description of each snippet whose description is blank or whose title is under 4 characters, at most `ENRICH_MAX_SNIPPETS` (500) per run. The snippet goes to the model as data between tags; an answer is kept only when it is one line, within the length caps, and links nowhere the snippet doesn't. A snippet with the same content as one already enriched copies its label, and three failed answers in a row end the step with a warning while the run goes on with the deterministic text.
+
 ## Sources
 
 ```shell
