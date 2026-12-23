@@ -95,25 +95,32 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     }
 
     // Worked out on a copy, as `update!` writes only the fields that differ from `library`. The
-    // license is found anew each run: the license file's, else the host's.
+    // license is found anew each run, the license file's else the host's; when the host's metadata
+    // call fails, the last one found stands.
     let mut fresh = Library {
         license: None,
         ..library.clone()
     };
     let metadata_warning = match fresh.kind {
-        LibraryKind::Git if version.is_default => apply_metadata(&mut fresh, host::metadata(&library.repo_url).await),
+        LibraryKind::Git if version.is_default => {
+            fresh.license.clone_from(&library.license);
+            apply_metadata(&mut fresh, host::metadata(&library.repo_url).await)
+        }
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
-    if let Some(reason) = licence_refusal(
+    if let Some(refusal) = licence_refusal(
         &library,
-        version.is_default,
+        &version,
         fetch.license.as_deref(),
         fresh.license.as_deref(),
+        metadata_warning.is_none(),
     ) {
-        let config = library.config.clone();
-        withdraw(&mut library, config).await?;
-        return Err(workflow::fatal(laravel::Error::msg(reason)));
+        if refusal.withdraw {
+            let config = library.config.clone();
+            withdraw(&mut library, config).await?;
+        }
+        return Err(workflow::fatal(laravel::Error::msg(refusal.reason)));
     }
     let served = version.commit_sha.as_deref().filter(|sha| !sha.is_empty());
     let unchanged = !force && version.generation > 0 && served == Some(fetch.checkout.commit_sha.as_str());
@@ -183,8 +190,9 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
     }
 }
 
-/// Fills the library from its host's metadata: the stars, and the default branch, description and
-/// license where the library has none. A failure is a warning, never a failed run.
+/// Fills the library from its host's metadata: the stars and the license, and the default branch
+/// and description where the library has none. A failure is a warning, never a failed run, and
+/// changes nothing.
 pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>) -> Option<String> {
     let Ok(metadata) = metadata else {
         return Some("could not fetch repository metadata".to_owned());
@@ -200,24 +208,40 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
     {
         library.description = description;
     }
-    if library.license.is_none() {
-        library.license = metadata.license;
-    }
+    library.license = metadata.license;
     None
 }
 
-/// Why an on-demand git library's default run stops: its licence, the checkout's file else the
-/// host's, is none of the OSI-approved ones [`license::known`] names. Libraries an operator added
-/// index under any licence or none.
+/// Why an on-demand git library's default run stops, and whether the library is withdrawn.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Refusal {
+    pub reason: String,
+    pub withdraw: bool,
+}
+
+/// The licence gate for an on-demand git library's default run: its licence, the checkout's file
+/// else the host's, must be one of the OSI-approved ones [`license::known`] names. A licence named
+/// and not known withdraws the library. None named withdraws it only on a first run the host
+/// answered; otherwise (a failed metadata call, or a served library) the run stops, what is
+/// served stays, and the next run looks again. Libraries an operator added index under any licence
+/// or none.
 pub fn licence_refusal(
     library: &Library,
-    is_default: bool,
+    version: &LibraryVersion,
     detected: Option<&str>,
     host: Option<&str>,
-) -> Option<String> {
-    let gated = library.origin == LibraryOrigin::OnDemand && library.kind == LibraryKind::Git && is_default;
-    let found = detected.or(host);
-    (gated && found.and_then(license::known).is_none()).then(|| license::not_indexed(found))
+    host_answered: bool,
+) -> Option<Refusal> {
+    if library.origin != LibraryOrigin::OnDemand || library.kind != LibraryKind::Git || !version.is_default {
+        return None;
+    }
+    let (reason, withdraw) = match detected.or(host) {
+        Some(found) if license::known(found).is_some() => return None,
+        Some(found) => (license::not_indexed(Some(found)), true),
+        None if version.generation == 0 && host_answered => (license::not_indexed(None), true),
+        None => ("the licence could not be confirmed".to_owned(), false),
+    };
+    Some(Refusal { reason, withdraw })
 }
 
 /// Deletes every version's documents and marks the library `Disallowed`, keeping `config`.

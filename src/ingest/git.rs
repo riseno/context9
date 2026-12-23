@@ -318,7 +318,7 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<Strin
         if owner_config && !fits {
             left_out.push(blob.path.clone());
         }
-        if fits && (Format::from_path(path).is_some() || license::FILES.contains(&path) || owner_config) {
+        if fits && (Format::from_path(path).is_some() || license::is_file(path) || owner_config) {
             bytes += blob.size.unwrap_or_default();
             paths.push(blob.path);
         }

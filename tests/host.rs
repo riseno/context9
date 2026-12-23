@@ -188,6 +188,7 @@ async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> larave
         slug: "/acme/broken",
         description: "Kept.",
         stars: 5,
+        license: "MIT",
     })
     .await?;
     for name in ["broken", "huge"] {
@@ -197,6 +198,7 @@ async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> larave
         assert_eq!(warning.as_deref(), Some("could not fetch repository metadata"));
     }
     assert_eq!((library.description.as_str(), library.stars), ("Kept.", Some(5)));
+    assert_eq!(library.license.as_deref(), Some("MIT"), "the last licence found stands");
 
     let meta = RepoMeta {
         description: Some("From the API.".into()),
@@ -210,14 +212,10 @@ async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> larave
     assert_eq!(library.stars, Some(9));
     assert_eq!(library.default_branch.as_deref(), Some("trunk"));
     library.description = String::new();
-    library.license = Some("Apache-2.0".into());
     pipeline::apply_metadata(&mut library, Ok(meta));
     assert_eq!(library.description, "From the API.");
-    assert_eq!(
-        library.license.as_deref(),
-        Some("Apache-2.0"),
-        "a detected license stays"
-    );
+    pipeline::apply_metadata(&mut library, Ok(RepoMeta::default()));
+    assert_eq!(library.license, None, "the host's licence is read anew");
     Ok(())
 }
 

@@ -4,7 +4,9 @@ use std::path::Path;
 
 use crate::ingest::files;
 
-pub const FILES: [&str; 5] = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"];
+/// The words a licence file's name starts or ends with, case aside.
+const FILE_WORDS: [&str; 3] = ["license", "licence", "copying"];
+const FILE_EXTENSIONS: [&str; 3] = [".md", ".txt", ".rst"];
 
 /// The license texts' identifying phrases are near the top; this bounds a hostile file's read.
 const MAX_BYTES: u64 = 64 * 1024;
@@ -41,13 +43,47 @@ const LICENSES: [(&str, &str, Option<&str>); 12] = [
     ("BSL-1.0", "boost software license", None),
 ];
 
-/// The license of the files at the root of `dir`, one of [`LICENSES`], else `None`. The license
-/// named first wins, so third-party notices after a project's own license don't count.
-pub fn detect(dir: &Path) -> Option<String> {
-    let text = FILES
+/// Whether `path` is a licence file at the repository root, as projects name them: `LICENSE`,
+/// `licence.md`, `COPYING`, `LICENSE-MIT`, `MIT-LICENSE.txt`.
+pub fn is_file(path: &str) -> bool {
+    let words = words(path);
+    let named = |word: Option<&String>| word.is_some_and(|word| FILE_WORDS.contains(&word.as_str()));
+    !path.contains('/') && (named(words.first()) || named(words.last()))
+}
+
+/// The name's words, lowercase, without its extension: `MIT-LICENSE.txt` is `mit` and `license`.
+fn words(name: &str) -> Vec<String> {
+    let name = name.to_ascii_lowercase();
+    let stem = FILE_EXTENSIONS
         .iter()
-        .find_map(|name| files::read_head(&dir.join(name), MAX_BYTES).ok())?;
-    let text = String::from_utf8_lossy(&text)
+        .find_map(|extension| name.strip_suffix(extension))
+        .unwrap_or(&name);
+    stem.split(['-', '_', '.']).map(str::to_owned).collect()
+}
+
+/// The license of the licence files at the root of `dir`, one of [`LICENSES`], else `None`. A
+/// plain `LICENSE` (or `COPYING`) speaks for the project, and the others (`LICENSE-MIT`) only
+/// without one, so third-party notices never do.
+pub fn detect(dir: &Path) -> Option<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| is_file(name))
+        .collect();
+    names.sort();
+    let plain = |name: &String| words(name).len() == 1;
+    if names.iter().any(plain) {
+        names.retain(plain);
+    }
+    names
+        .iter()
+        .find_map(|name| identify(&files::read_head(&dir.join(name), MAX_BYTES).ok()?))
+}
+
+/// The license named first in a licence file's text, so third-party notices after a project's own
+/// license don't count.
+fn identify(text: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(text)
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")

@@ -1,7 +1,8 @@
 mod support;
 
-use app::ingest::pipeline;
-use app::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::ingest::license;
+use app::ingest::pipeline::{self, Refusal};
+use app::models::{Document, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
 use app::ondemand::status::{self, Status};
 use app::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 use app::workflows::IndexLibraryVersion;
@@ -115,29 +116,180 @@ async fn operator_origin_without_a_licence_still_indexes(app: Application) -> la
 #[laravel::test]
 async fn host_licence_is_used_when_the_file_is_missing(_app: Application) -> laravel::Result<()> {
     let git = create!(Library::factory() { origin: LibraryOrigin::OnDemand }).await?;
+    let first = create!(LibraryVersion::factory() { library: &git, generation: 0 }).await?;
+    let refusal = |reason: &str, withdraw| {
+        Some(Refusal {
+            reason: reason.to_owned(),
+            withdraw,
+        })
+    };
     assert_eq!(
-        pipeline::licence_refusal(&git, true, None, Some("MIT")),
+        pipeline::licence_refusal(&git, &first, None, Some("MIT"), true),
         None,
         "the host's licence counts"
     );
-    assert_eq!(pipeline::licence_refusal(&git, true, Some("Apache-2.0"), None), None);
     assert_eq!(
-        pipeline::licence_refusal(&git, true, None, Some("BUSL-1.1")).as_deref(),
-        Some("licence BUSL-1.1 is not an OSI-approved licence we index")
+        pipeline::licence_refusal(&git, &first, Some("Apache-2.0"), None, true),
+        None
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, true, None, None).as_deref(),
-        Some("licence none is not an OSI-approved licence we index")
+        pipeline::licence_refusal(&git, &first, None, Some("BUSL-1.1"), true),
+        refusal("licence BUSL-1.1 is not an OSI-approved licence we index", true)
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, false, None, None),
+        pipeline::licence_refusal(&git, &first, None, None, true),
+        refusal("licence none is not an OSI-approved licence we index", true),
+        "nothing names a licence and the host answered"
+    );
+    assert_eq!(
+        pipeline::licence_refusal(&git, &first, None, None, false),
+        refusal("the licence could not be confirmed", false),
+        "a failed metadata call refuses nothing for good"
+    );
+
+    let served = create!(LibraryVersion::factory() { library: &git, label: "served", generation: 1 }).await?;
+    assert_eq!(
+        pipeline::licence_refusal(&git, &served, None, None, true),
+        refusal("the licence could not be confirmed", false),
+        "a licence not found again never withdraws what is served"
+    );
+    assert_eq!(
+        pipeline::licence_refusal(&git, &served, None, Some("BUSL-1.1"), true),
+        refusal("licence BUSL-1.1 is not an OSI-approved licence we index", true),
+        "a licence the host names as not indexable does"
+    );
+
+    let other = create!(LibraryVersion::factory() { library: &git, label: "v1", is_default: false }).await?;
+    assert_eq!(
+        pipeline::licence_refusal(&git, &other, None, None, true),
         None,
         "the default run decides"
     );
-
     let llms_txt = create!(Library::factory() { origin: LibraryOrigin::OnDemand, kind: LibraryKind::Llmstxt }).await?;
-    assert_eq!(pipeline::licence_refusal(&llms_txt, true, None, None), None);
+    assert_eq!(pipeline::licence_refusal(&llms_txt, &first, None, None, true), None);
     let operator = Library::factory().create().await?;
-    assert_eq!(pipeline::licence_refusal(&operator, true, None, None), None);
+    assert_eq!(pipeline::licence_refusal(&operator, &first, None, None, true), None);
+    Ok(())
+}
+
+/// A scratch directory holding `files`, removed on drop.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn with(files: &[(&str, &str)]) -> Scratch {
+        let dir = std::env::temp_dir()
+            .join("context9-license")
+            .join(laravel::str::ulid().to_string());
+        for (path, text) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn licence_files_under_their_usual_names_are_read() {
+    let apache = "Apache License\nVersion 2.0, January 2004";
+    let notice = "Copyright (c) 2026 Acme Corp. All rights reserved.";
+    for (files, expected) in [
+        (
+            vec![("LICENSE-MIT", MIT), ("LICENSE-APACHE", apache)],
+            Some("Apache-2.0"),
+        ),
+        (vec![("license", MIT)], Some("MIT")),
+        (vec![("MIT-LICENSE", MIT)], Some("MIT")),
+        (vec![("License.md", MIT)], Some("MIT")),
+        (vec![("COPYING.txt", MIT)], Some("MIT")),
+        (vec![("LICENCE-MIT", MIT)], Some("MIT")),
+        (vec![("LICENSE", notice), ("LICENSE-THIRD-PARTY", MIT)], None),
+        (vec![("docs/LICENSE", MIT)], None),
+        (vec![("LICENSEE.md", MIT)], None),
+    ] {
+        let dir = Scratch::with(&files);
+        assert_eq!(license::detect(&dir.0).as_deref(), expected, "{files:?}");
+    }
+    for (path, read) in [
+        ("LICENSE-MIT", true),
+        ("license", true),
+        ("MIT-LICENSE.txt", true),
+        ("COPYING", true),
+        ("docs/LICENSE", false),
+        ("LICENSES/MIT.txt", false),
+        ("licensed.md", false),
+    ] {
+        assert_eq!(license::is_file(path), read, "{path}");
+    }
+}
+
+#[laravel::test]
+async fn a_lowercase_licence_file_is_checked_out_and_read(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[DOCS, ("license", MIT)]);
+    let (library, version) = library(&repo, LibraryOrigin::OnDemand).await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+    let library = Library::find_or_fail(library.id).await?;
+    assert_eq!(
+        (library.state, library.license.as_deref()),
+        (LibraryState::Active, Some("MIT"))
+    );
+    Ok(())
+}
+
+/// The reviewer's H3 probe: a served on-demand library whose licence file is `LICENSE-MIT`.
+#[laravel::test]
+async fn a_served_library_with_a_licence_mit_file_is_refreshed(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[DOCS, ("LICENSE-MIT", MIT)]);
+    let (_, version) = library(&repo, LibraryOrigin::OnDemand).await?;
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+    repo.advance(&[("docs/more.md", "# More\n\nMore about widgets and forms.\n")]);
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+    assert_eq!(status::status_of("/acme/widget").await?, Some(Status::Ready));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_served_library_keeps_serving_when_its_licence_is_not_found(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[DOCS, ("LICENSE", MIT)]);
+    let (library, version) = library(&repo, LibraryOrigin::OnDemand).await?;
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+    let documents = || {
+        Document::query()
+            .filter(Document::library_version_id.eq(version.id))
+            .count()
+    };
+    let served = documents().await?;
+    repo.advance(&[("LICENSE", "See the website for terms.")]);
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_failed_with("the licence could not be confirmed");
+    assert_eq!(documents().await?, served, "nothing served is deleted");
+    let library = Library::find_or_fail(library.id).await?;
+    assert_eq!(
+        (library.state, library.license.as_deref()),
+        (LibraryState::Active, Some("MIT"))
+    );
+    assert_eq!(status::status_of("/acme/widget").await?, Some(Status::Ready));
     Ok(())
 }
