@@ -1,10 +1,12 @@
 name: context9
 
 # Local services for context9. Data lives under CONTEXT9_DATA_DIR (default ./storage/docker),
-# so nothing is kept in Docker's own volume store.
+# so nothing is kept in Docker's own volume store. Every long-running service comes back after a
+# crash or a restart of Docker until `docker compose stop` or `down`.
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: password
       POSTGRES_DB: context9
@@ -22,6 +24,7 @@ services:
   # scripts/pull-embedding-model.sh.
   embeddings:
     image: ollama/ollama
+    restart: unless-stopped
     ports:
       - "11434:11434"
     volumes:
@@ -49,10 +52,12 @@ services:
   server:
     profiles: ["app"]
     image: context9
+    restart: unless-stopped
     env_file: .env
     environment: *app-environment
+    # Loopback only, as the server listens when run on the host.
     ports:
-      - "${SERVER_PORT:-8000}:8000"
+      - "127.0.0.1:${SERVER_PORT:-8000}:8000"
     volumes: &app-volumes
       - ${CONTEXT9_DATA_DIR:-./storage/docker}/ingest:/var/lib/context9/ingest
     depends_on: &app-depends-on
@@ -67,6 +72,7 @@ services:
   worker:
     profiles: ["app"]
     image: context9
+    restart: unless-stopped
     command: ["queue:work", "--queue=indexing,default", "--concurrency=2"]
     env_file: .env
     environment: *app-environment
@@ -76,6 +82,7 @@ services:
   scheduler:
     profiles: ["app"]
     image: context9
+    restart: unless-stopped
     command: ["schedule:work"]
     env_file: .env
     environment: *app-environment
