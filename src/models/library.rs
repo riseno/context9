@@ -11,6 +11,8 @@ pub enum LibraryState {
     Queued,
     Active,
     Disallowed,
+    /// Moved by its owner to `redirect_to`.
+    Redirect,
 }
 
 /// Where a library's documentation comes from.
@@ -66,6 +68,8 @@ pub struct Library {
     pub trust_score: Option<f64>,
     #[default]
     pub state: LibraryState,
+    /// The slug a `Redirect` library moved to.
+    pub redirect_to: Option<String>,
     pub config: Option<serde_json::Value>,
     pub rules: Option<serde_json::Value>,
     pub last_indexed_at: Option<Timestamp>,

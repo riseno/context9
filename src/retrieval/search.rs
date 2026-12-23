@@ -50,8 +50,7 @@ pub async fn query_context(
     if query.is_empty() {
         return Err(laravel::Error::msg("query must not be empty"));
     }
-    let active = Library::slug.eq(request.library_id.slug()) & Library::state.eq(LibraryState::Active);
-    let Some(library) = Library::first_where(active).await? else {
+    let Some((library, moved)) = served_library(&request.library_id.slug()).await? else {
         return Ok(ContextOutcome::NotFound);
     };
     // Generation 0 has never finalized; a failed re-index keeps serving its last generation.
@@ -68,10 +67,14 @@ pub async fn query_context(
     let Some(served) = exact.or_else(|| versions.iter().find(|version| version.is_default)) else {
         return Ok(ContextOutcome::NotFound);
     };
-    let note = match (requested, exact) {
+    let fallback = match (requested, exact) {
         (Some(requested), None) => Some(format!("version {requested} is not indexed; showing {}", served.label)),
         _ => None,
     };
+    let note = [moved, fallback]
+        .into_iter()
+        .flatten()
+        .reduce(|moved, fallback| format!("{moved}; {fallback}"));
 
     let query_vec = Vector::from(
         embedder
@@ -142,6 +145,26 @@ pub async fn query_context(
         served: served.label.clone(),
         indexed_at: served.indexed_at,
     }))
+}
+
+/// The active library for `slug`, or the active library a `Redirect` one moved to, with a note.
+/// Only one hop is followed, so a chain or a self-redirect is not found.
+async fn served_library(slug: &str) -> laravel::Result<Option<(Library, Option<String>)>> {
+    let Some(library) = Library::first_where(Library::slug.eq(slug)).await? else {
+        return Ok(None);
+    };
+    match (library.state, library.redirect_to.as_deref()) {
+        (LibraryState::Active, _) => Ok(Some((library, None))),
+        (LibraryState::Redirect, Some(target)) if target != slug => {
+            let target =
+                Library::first_where(Library::slug.eq(target) & Library::state.eq(LibraryState::Active)).await?;
+            Ok(target.map(|target| {
+                let note = format!("{slug} has moved to {}", target.slug);
+                (target, Some(note))
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Labels match ignoring case and a leading `v`: `v1.2` serves a request for `1.2`.

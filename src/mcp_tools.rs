@@ -76,10 +76,10 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
     let outcome = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET)
         .await
         .map_err(failed)?;
-    Ok(ToolResult::ok(match outcome {
-        ContextOutcome::Found(answer) => format_context(&answer.snippets, answer.note.as_deref()),
-        ContextOutcome::NotFound => NOT_FOUND_TEXT.to_owned(),
-    }))
+    match outcome {
+        ContextOutcome::Found(answer) => Ok(ToolResult::ok(format_context(&answer.snippets, answer.note.as_deref()))),
+        ContextOutcome::NotFound => Err(NOT_FOUND_TEXT.to_owned()),
+    }
 }
 
 /// Logs the failure and returns the text the model sees, without internal details.

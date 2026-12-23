@@ -1,5 +1,6 @@
 mod support;
 
+use app::ingest::pipeline;
 use app::models::{IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::{create, update};
@@ -470,5 +471,148 @@ async fn config_symlink_is_not_followed(app: Application) -> laravel::Result<()>
     assert_eq!(version.state, VersionState::Finalized);
     let warnings = warnings(&run);
     assert!(warnings.iter().any(|w| w.contains("context9.json")), "{warnings:?}");
+    Ok(())
+}
+
+/// Indexes `version` from `repo`, pointing its library at the repo first.
+async fn index_from(app: &Application, version: &LibraryVersion, repo: &Repo) -> laravel::Result<()> {
+    let mut library = Library::find_or_fail(version.library_id).await?;
+    update!(library { repo_url: repo.url() }).await?;
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await;
+    Ok(())
+}
+
+fn repo_with_config(config: &str) -> Repo {
+    Repo::new(&[
+        ("context9.json", config),
+        (
+            "docs/a.md",
+            "# A\n\nDocumentation about routing requests to handlers.\n",
+        ),
+    ])
+}
+
+#[laravel::test]
+async fn disallow_removes_content_and_survives_reindex(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_for(&repo.url()).await?;
+    index_from(&app, &version, &repo).await?;
+    assert!(count(version.id, 1).await? > 0);
+
+    let disallowed = repo_with_config(r#"{"disallow": true}"#);
+    for _ in 0..2 {
+        index_from(&app, &version, &disallowed).await?;
+        let version = LibraryVersion::find_or_fail(version.id).await?;
+        assert_eq!(version.error.as_deref(), Some("library disallowed by its owner"));
+        assert_eq!(
+            Library::find_or_fail(version.library_id).await?.state,
+            LibraryState::Disallowed
+        );
+        app.assert_database_empty("documents").await;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn disallow_removed_brings_the_library_back(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let version = version_for("unused").await?;
+    index_from(&app, &version, &repo_with_config(r#"{"disallow": true}"#)).await?;
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Disallowed
+    );
+
+    index_from(&app, &version, &repo_with_config("{}")).await?;
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Active
+    );
+    assert!(count(version.id, 1).await? > 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn redirect_sets_state_and_target(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let version = version_for("unused").await?;
+
+    index_from(&app, &version, &repo_with_config(r#"{"redirect": "Acme/Other"}"#)).await?;
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.error.as_deref(), Some("library moved to /acme/other"));
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.state, LibraryState::Redirect);
+    assert_eq!(library.redirect_to.as_deref(), Some("/acme/other"));
+    app.assert_database_empty("documents").await;
+
+    index_from(&app, &version, &repo_with_config("{}")).await?;
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.state, LibraryState::Active);
+    assert_eq!(library.redirect_to, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn invalid_or_self_redirect_is_a_warning_and_indexes(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    for redirect in ["/acme/demo", "nonsense", "/a/b/c"] {
+        let repo = repo_with_config(&format!(r#"{{"redirect": "{redirect}"}}"#));
+        let (version, run) = index_and_get_run(&app, &repo).await?;
+
+        assert_eq!(version.state, VersionState::Finalized, "{redirect}");
+        let library = Library::find_or_fail(version.library_id).await?;
+        assert_eq!(library.state, LibraryState::Active);
+        assert!(warnings(&run).iter().any(|w| w.contains("redirect")), "{redirect}");
+        library.delete().await?;
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn finalize_keeps_disallowed_state(_app: Application) -> laravel::Result<()> {
+    let version = version_for("unused").await?;
+    let mut library = Library::find_or_fail(version.library_id).await?;
+    update!(library {
+        state: LibraryState::Disallowed
+    })
+    .await?;
+
+    let staged = pipeline::Staged {
+        generation: 1,
+        ..pipeline::Staged::default()
+    };
+    pipeline::finalize(version.id, &staged).await?;
+
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Disallowed
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn rules_are_screened_and_stored(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let mut rules: Vec<String> = (0..23).map(|i| format!("Rule {i}")).collect();
+    rules.insert(0, format!("  Use the v2 API{}\u{7}  ", "!".repeat(900)));
+    rules.insert(1, "Never\u{0} call the v1 endpoints".to_owned());
+    rules.insert(2, "   ".to_owned());
+    let config = serde_json::to_string(&json!({ "rules": rules }))?;
+
+    let (version, _) = index_and_get_run(&app, &repo_with_config(&config)).await?;
+
+    let library = Library::find_or_fail(version.library_id).await?;
+    let stored: Vec<String> = serde_json::from_value(library.rules.expect("rules"))?;
+    assert_eq!(stored.len(), 20);
+    assert!(stored[0].starts_with("Use the v2 API!"));
+    assert!((490..=500).contains(&stored[0].chars().count()), "{}", stored[0].len());
+    assert_eq!(stored[1], "Never call the v1 endpoints");
+    assert_eq!(stored[2], "Rule 0");
+    assert!(stored.iter().all(|rule| !rule.chars().any(char::is_control)));
     Ok(())
 }

@@ -108,7 +108,7 @@ Source: {source_url}
 {content}
 ```
 
-Snippets are joined with `\n\n--------------------------------\n\n`. When the served version differs from the requested one, the text starts with `Note: version {requested} is not indexed; showing {served}.\n\n` (upstream writes its own sentence, `Version note: …`, in the same place). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
+Snippets are joined with `\n\n--------------------------------\n\n`. When the served version differs from the requested one, the text starts with `Note: version {requested} is not indexed; showing {served}.\n\n` (upstream writes its own sentence, `Version note: …`, in the same place). A library whose owner moved it (`redirect` in `context9.json`) answers with the target's snippets and the note `{slug} has moved to {target}` (one hop; a chain, a self-redirect or an inactive target is not found; both notes are joined with `; `). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
 
 ## Search result text (MCP `resolve-library-id`)
 

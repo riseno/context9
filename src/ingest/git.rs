@@ -8,7 +8,6 @@ use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
 use laravel::task;
 use laravel::time::ToSpan;
-use laravel::workflow;
 
 use crate::config::ingest::Ingest;
 use crate::ingest::repo_config::{self, DocFilter};
@@ -48,9 +47,6 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         warnings.push("`branch` is not applied until versions land".to_owned());
     }
     let files = doc_files(&checkout, &filter)?;
-    if files.is_empty() {
-        return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
-    }
     let readme = || match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
         Some(readme) if library.description.is_empty() => readme_summary(&readme.abs),
         _ => None,

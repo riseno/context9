@@ -154,7 +154,7 @@ async fn blank_arguments_are_tool_errors(app: Application) -> laravel::Result<()
 }
 
 #[laravel::test]
-async fn unknown_library_returns_not_found_text(app: Application) -> laravel::Result<()> {
+async fn unknown_library_is_a_tool_error(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
 
     let result = call(
@@ -164,7 +164,7 @@ async fn unknown_library_returns_not_found_text(app: Application) -> laravel::Re
     )
     .await;
 
-    assert_eq!(result["isError"], false);
+    assert_eq!(result["isError"], true);
     assert_eq!(result["content"][0]["text"], NOT_FOUND_TEXT);
     Ok(())
 }

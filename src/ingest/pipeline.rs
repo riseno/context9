@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
+use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
-use crate::ingest::{files, git};
+use crate::ingest::{files, git, register};
 use crate::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -61,25 +62,81 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         .delete()
         .await?;
 
-    let fetch = source::fetch(&library, &version).await?;
+    let mut fetch = source::fetch(&library, &version).await?;
+    if let Some(config) = &fetch.config
+        && let Some(warning) = apply_owner_state(&mut library, config).await?
+    {
+        fetch.warnings.push(warning);
+    }
+    if fetch.files.is_empty() {
+        return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
+    }
     let default_branch = match version.git_ref {
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
         _ => library.default_branch.clone(),
     };
-    let config = match &fetch.config {
-        Some(config) => Some(serde_json::to_value(config)?),
-        None => library.config.clone(),
+    let (config, rules) = match &fetch.config {
+        Some(config) => (
+            Some(serde_json::to_value(config)?),
+            Some(serde_json::to_value(repo_config::screen_rules(config.rules.clone()))?),
+        ),
+        None => (library.config.clone(), library.rules.clone()),
     };
     update!(library {
         title: fetch.title.clone().unwrap_or_else(|| library.title.clone()),
         description: fetch.description.clone().unwrap_or_else(|| library.description.clone()),
         license: fetch.license.clone(),
         default_branch,
-        config
+        config,
+        rules
     })
     .await?;
 
     stage(&library, version_id, &fetch, generation).await
+}
+
+/// Applies the owner's `disallow` and `redirect`, ending the run when either holds, and brings the
+/// library back when neither does any more. Returns a warning for a `redirect` that can't apply.
+async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> laravel::Result<Option<String>> {
+    if config.disallow {
+        let versions = LibraryVersion::query()
+            .filter(LibraryVersion::library_id.eq(library.id))
+            .select_column(LibraryVersion::id);
+        // Snippets cascade with their documents.
+        Document::query()
+            .filter(Document::library_version_id.is_in(versions))
+            .delete()
+            .await?;
+        update!(library {
+            state: LibraryState::Disallowed,
+            redirect_to: None::<String>
+        })
+        .await?;
+        return Err(workflow::fatal(laravel::Error::msg("library disallowed by its owner")));
+    }
+    let mut warning = None;
+    match config.redirect.as_deref().map(register::normalize_slug) {
+        Some(Ok(target)) if target != library.slug => {
+            update!(library {
+                state: LibraryState::Redirect,
+                redirect_to: target.as_str()
+            })
+            .await?;
+            return Err(workflow::fatal(laravel::Error::msg(format!(
+                "library moved to {target}"
+            ))));
+        }
+        Some(_) => warning = Some("`redirect` is not another library's ID; ignored".to_owned()),
+        None => {}
+    }
+    if matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
+        update!(library {
+            state: LibraryState::Queued,
+            redirect_to: None::<String>
+        })
+        .await?;
+    }
+    Ok(warning)
 }
 
 /// Inserts one document row per file and its snippets, with no embeddings yet. Fails, staging
@@ -199,12 +256,15 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             indexed_at: laravel::now(),
         })
         .await?;
+        // The owner's `disallow` or `redirect` stands until a run finds it gone.
         let mut library = Library::find_or_fail(version.library_id).await?;
-        update!(library {
-            state: LibraryState::Active,
-            last_indexed_at: laravel::now()
-        })
-        .await?;
+        if !matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
+            update!(library {
+                state: LibraryState::Active,
+                last_indexed_at: laravel::now()
+            })
+            .await?;
+        }
 
         // Snippets cascade with their documents.
         Document::query()

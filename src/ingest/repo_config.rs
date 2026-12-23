@@ -167,6 +167,20 @@ impl Fields<'_> {
     }
 }
 
+/// At most 20 rules, each trimmed, without control characters, at most 500 characters; empty
+/// rules are dropped. Rules reach agents, so they are screened here before they are stored.
+pub fn screen_rules(rules: Vec<String>) -> Vec<String> {
+    rules
+        .into_iter()
+        .map(|rule| {
+            let clean: String = rule.chars().filter(|c| !c.is_control()).collect();
+            clean.trim().chars().take(MAX_CHARS).collect::<String>()
+        })
+        .filter(|rule| !rule.is_empty())
+        .take(20)
+        .collect()
+}
+
 /// A field name fit for a warning: at most 40 of its letters, digits and `_-$.`.
 fn printable(name: &str) -> String {
     name.chars()

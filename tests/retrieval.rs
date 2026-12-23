@@ -3,7 +3,7 @@ use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAUL
 use context9_core::ContextSnippet;
 use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake, Request};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel_ai::Embedder;
 use serde_json::{Value, json};
@@ -362,5 +362,67 @@ async fn bench_100k(app: Application) -> laravel::Result<()> {
     )
     .await?;
     db::query!("RESET auto_explain.log_min_duration").statement().await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn redirect_serves_the_target_with_a_note(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/new", "New", "latest", true).await?;
+    snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
+    create!(Library::factory() {
+        slug: "/acme/old",
+        state: LibraryState::Redirect,
+        redirect_to: "/acme/new",
+    })
+    .await?;
+
+    let moved = answer(&app, &request("/acme/old", "routing")).await?;
+
+    assert_eq!(titles(&moved), ["Routing"]);
+    assert_eq!(moved.note.as_deref(), Some("/acme/old has moved to /acme/new"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn redirect_chain_self_and_missing_target_are_not_found(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let embedder = app.resolve::<Embedder>().await;
+    let (_, document) = served("/acme/end", "End", "latest", true).await?;
+    snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
+    for (slug, target) in [
+        ("/acme/first", "/acme/middle"),
+        ("/acme/middle", "/acme/end"),
+        ("/acme/self", "/acme/self"),
+        ("/acme/gone", "/acme/missing"),
+    ] {
+        create!(Library::factory() { slug, state: LibraryState::Redirect, redirect_to: target }).await?;
+    }
+
+    for id in ["/acme/first", "/acme/self", "/acme/gone"] {
+        let outcome = retrieval::query_context(&request(id, "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+        assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
+    }
+    assert_eq!(
+        titles(&answer(&app, &request("/acme/middle", "routing")).await?),
+        ["Routing"]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn disallowed_is_not_found(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let embedder = app.resolve::<Embedder>().await;
+    let (version, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
+    let mut library = Library::find_or_fail(version.library_id).await?;
+    update!(library {
+        state: LibraryState::Disallowed
+    })
+    .await?;
+
+    let outcome = retrieval::query_context(&request("/acme/demo", "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+    assert!(matches!(outcome, ContextOutcome::NotFound));
     Ok(())
 }
