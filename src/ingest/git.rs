@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use context9_parser::{Format, ParseOptions, SnippetKind, example_language, parse_markdown};
 use laravel::http::client::reqwest::Url;
-use laravel::process::{OutputKind, Process};
+use laravel::process::{OutputKind, Process, ProcessFailed};
 use laravel::stream::StreamExt;
 use laravel::task;
 use laravel::time::ToSpan;
@@ -162,7 +162,7 @@ pub async fn list_tags(url: &str) -> laravel::Result<Vec<String>> {
             output.truncate(output.iter().rposition(|byte| *byte == b'\n').unwrap_or(0));
         }
         false => {
-            git.wait().await?.ensure_successful()?;
+            git.wait().await?.ensure_successful().map_err(failure)?;
         }
     }
     Ok(String::from_utf8_lossy(&output)
@@ -516,7 +516,7 @@ async fn clone_within_cap(config: &Ingest, clone: Process, dir: &Path) -> larave
         clone.stop(1.seconds()).await?;
         return Err(error);
     }
-    clone.wait().await?.ensure_successful()?;
+    clone.wait().await?.ensure_successful().map_err(failure)?;
     if size_of(dir).await? > config.max_clone_bytes {
         return Err(exceeds());
     }
@@ -529,13 +529,24 @@ async fn size_of(dir: &Path) -> laravel::Result<u64> {
 }
 
 async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
-    let result = git(config, args)?.run().await?.ensure_successful()?;
+    let result = git(config, args)?.run().await?.ensure_successful().map_err(failure)?;
     Ok(result.output().into_owned())
+}
+
+/// A failed git command as an error a database can store: `-z` output separates paths with NUL
+/// bytes, which Postgres refuses, and a workflow step whose error cannot be recorded is tried
+/// again and again.
+pub fn failure(failed: ProcessFailed) -> laravel::Error {
+    laravel::Error::msg(failed.to_string().replace('\0', "\n"))
 }
 
 /// Runs a git command that contacts `remote`, as [`git_remote`] builds it.
 pub async fn run_git_remote(config: &Ingest, remote: &Remote, args: Vec<&str>) -> laravel::Result<String> {
-    let result = git_remote(config, remote, args)?.run().await?.ensure_successful()?;
+    let result = git_remote(config, remote, args)?
+        .run()
+        .await?
+        .ensure_successful()
+        .map_err(failure)?;
     Ok(result.output().into_owned())
 }
 

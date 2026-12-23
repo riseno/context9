@@ -253,6 +253,22 @@ async fn clone_times_out_and_errors_cleanly(_app: Application) {
     assert!(error.to_string().contains("timeout"), "{error}");
 }
 
+/// Found in the demo stack: a failed `ls-tree -z` put its NUL-separated output in the step's
+/// error, which Postgres refused, so the run was never recorded and was tried again and again.
+#[laravel::test]
+async fn a_failed_command_leaves_no_nul_in_its_error(_app: Application) -> laravel::Result<()> {
+    let failed = laravel::process::run(["sh", "-c", "printf 'a\\0b'; exit 3"])
+        .await?
+        .ensure_successful()
+        .expect_err("exit code 3");
+
+    let message = git::failure(failed).to_string();
+
+    assert!(!message.contains('\0'), "{message:?}");
+    assert!(message.contains("exit code 3"), "{message}");
+    Ok(())
+}
+
 #[laravel::test]
 async fn resolve_ref_matches_clone_sha(_app: Application) -> laravel::Result<()> {
     let repo = repo();
