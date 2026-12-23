@@ -2,8 +2,9 @@
 # The M3 demo (docs/DEMO.md): starts Postgres and Ollama with Docker Compose, indexes
 # pallets/itsdangerous at its default branch and at tag 2.1.2, asks it through MCP with an exact
 # version, a range and no version, shows a refresh that finds nothing to do, runs the upstream
-# Context7 MCP client against the API, and leaves the server, the queue worker and the scheduler
-# running (scripts/stack.sh), the server on DEMO_PORT (8091).
+# Context7 MCP client against the API, asks that client for markupsafe, which nobody added, until
+# the worker has indexed it, and leaves the server, the queue worker and the scheduler running
+# (scripts/stack.sh), the server on DEMO_PORT (8091).
 # Prints Markdown, so `scripts/demo.sh | tee transcript.md` reads as a transcript.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,6 +15,9 @@ library=/pallets/itsdangerous
 tag=2.1.2
 question="How do I sign a value that expires after a while?"
 upstream_client=@upstash/context7-mcp@4.9.19
+unknown=/pallets/markupsafe
+unknown_name=markupsafe
+unknown_question="How do I escape a string for HTML?"
 
 step() { printf '\n## %s\n\n' "$*"; }
 # Runs a command and prints it with its output in a console block.
@@ -115,7 +119,7 @@ if curl -fsS "$base/up" >/dev/null 2>&1; then
     echo "A server is already answering on $base."
     run scripts/stack.sh status
 else
-    SERVER_PORT=$port run scripts/stack.sh up
+    SERVER_PORT=$port ONDEMAND_ENABLED=true run scripts/stack.sh up
     for _ in $(seq 60); do curl -fsS "$base/up" >/dev/null 2>&1 && break; sleep 1; done
     curl -fsS "$base/up" >/dev/null || { cat storage/logs/server.log; exit 1; }
     echo "Serving $base (logs in storage/logs/{server,worker,scheduler}.log)."
@@ -170,6 +174,61 @@ printf '$ tools/call resolve-library-id\n%s\n' "$(reply 3 | jq -r '.result.conte
 send "$(jq -cn --arg id "$library" --arg q "$question" '{jsonrpc: "2.0", id: 4, method: "tools/call",
     params: {name: "query-docs", arguments: {libraryId: $id, query: $q, version: "^2.1"}}}')"
 printf '$ tools/call query-docs (version ^2.1)\n%s\n…\n```\n' "$(reply 4 | jq -r '.result.content[0].text' | head -n 8)"
+
+step "A library nobody added ($unknown)"
+echo "The stack runs with \`ONDEMAND_ENABLED=true\`: asked for a library it has never seen, context9 queues it and says so, and the worker indexes it while the agent asks again. The same upstream client asks."
+if [ "$(sql -At -c "SELECT count(*) FROM libraries WHERE slug = '$unknown'")" -gt 0 ]; then
+    run "$bin" library:remove "$unknown"
+fi
+call_id=4
+# `tools/call` through the upstream client; sets `result` to the result object. Not called in
+# `$(…)`, whose subshell would lose the next request ID.
+call() {
+    call_id=$((call_id + 1))
+    send "$(jq -cn --argjson id "$call_id" --arg name "$1" --argjson arguments "$2" \
+        '{jsonrpc: "2.0", id: $id, method: "tools/call", params: {name: $name, arguments: $arguments}}')"
+    result=$(reply "$call_id" | jq -c .result)
+}
+# The client leaves `isError` out of a result that is not an error.
+not_an_error() { jq -e '(.isError // false) == false' <<<"$1" >/dev/null; }
+resolve_arguments=$(jq -cn --arg name "$unknown_name" --arg q "$unknown_question" '{libraryName: $name, query: $q}')
+printf '```console\n$ tools/call resolve-library-id %s\n' "$resolve_arguments"
+call resolve-library-id "$resolve_arguments"
+listed=$result
+jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$listed" | awk '/^----------$/ { exit } { print }'
+if ! not_an_error "$listed" || ! jq -r '.content[0].text' <<<"$listed" | grep -q -- "- Description: $unknown is being indexed"; then
+    printf '```\n\nExpected %s listed as being indexed. A server started before this step may run without `ONDEMAND_ENABLED=true`: `scripts/stack.sh down`, then run the demo again.\n' "$unknown" >&2
+    exit 1
+fi
+docs_arguments=$(jq -cn --arg id "$unknown" --arg q "$unknown_question" '{libraryId: $id, query: $q}')
+printf '$ tools/call query-docs %s\n' "$docs_arguments"
+call query-docs "$docs_arguments"
+first=$result
+jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$first"
+if ! not_an_error "$first" || ! grep -q 'being indexed' <<<"$first"; then
+    printf '```\n\nExpected a "being indexed" answer from query-docs.\n' >&2
+    exit 1
+fi
+printf '```\n\nThe same `query-docs` call every 15 seconds, printing only a changed answer:\n\n```console\n'
+started=$SECONDS
+last=""
+while :; do
+    call query-docs "$docs_arguments"
+    answer=$(jq -r '.content[0].text' <<<"$result")
+    grep -q '^Source: ' <<<"$answer" && break
+    [ "$answer" = "$last" ] || printf '%3ds  %s\n' $((SECONDS - started)) "$answer"
+    last=$answer
+    if [ $((SECONDS - started)) -ge 300 ]; then
+        printf '```\n\nNo snippets after 5 minutes; see storage/logs/worker.log.\n' >&2
+        exit 1
+    fi
+    sleep 15
+done
+printf '%3ds  snippets; the first one:\n%s\n…\n```\n' $((SECONDS - started)) "$(head -n 3 <<<"$answer")"
+printf '```console\n$ psql: the library the lookup added\n'
+sql -c "SELECT l.slug, l.origin, l.state, l.license, v.generation, v.total_snippets AS snippets
+        FROM libraries l JOIN library_versions v ON v.library_id = l.id AND v.is_default WHERE l.slug = '$unknown'"
+printf '```\n'
 
 step "Use it from Claude Code"
 cat <<EOF

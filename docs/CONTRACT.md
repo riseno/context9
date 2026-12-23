@@ -45,7 +45,7 @@ A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<versio
 }
 ```
 
-`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). context9 leaves them out when it has no value rather than sending `null`, because the client labels a `null` trust score `Low` instead of `Unknown`; it has no benchmark scores, so `benchmarkScore` is never sent. `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. `versions` lists the library's other indexed versions (tags and branches added by the operator or the owner's `previousVersions`), newest first; a version is listed once its first index run has finalized. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
+`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). context9 leaves them out when it has no value rather than sending `null`, because the client labels a `null` trust score `Low` instead of `Unknown`; it has no benchmark scores, so `benchmarkScore` is never sent. `state` is one of `initial|finalized|error|delete`; context9 returns `finalized` libraries, and `initial` or `error` for a library being added on demand (see [Unknown libraries](#unknown-libraries-on-demand)). `versions` lists the library's other indexed versions (tags and branches added by the operator or the owner's `previousVersions`), newest first; a version is listed once its first index run has finalized. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
 
 ## Context JSON
 
@@ -140,6 +140,31 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
 
 Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a tool error (`isError: true`) for an unknown library.
+
+## Unknown libraries (on-demand)
+
+With `ONDEMAND_ENABLED=true`, a lookup of a library context9 has never seen queues it instead of answering not found ([QUICKSTART](QUICKSTART.md#on-demand-libraries) lists the settings and gates). Nothing is cloned during the call: the answer says the library is being indexed, and later lookups report its state without starting anything or spending quota.
+
+- `resolve-library-id` and `GET /v2/libs/search` look a `libraryName` up when no listed result matches it exactly (its title or last ID segment, lowercased, alphanumerics only, a trailing `js` ignored) and it looks like a package name (`^[A-Za-z0-9@][A-Za-z0-9._@/-]{0,99}$`). npm, PyPI, crates.io, Packagist, RubyGems, the Go module proxy and Maven Central are asked at once, within `ONDEMAND_RESOLVE_SECONDS`; the repository most of them name wins, a tie going to the first in that order; else the `/llms.txt` of a registry homepage; else a GitHub repository with exactly that name and at least `ONDEMAND_MIN_STARS_SEARCH` stars.
+- `query-docs` and `GET /v2/context` read an `/owner/name` ID that no library has as `https://github.com/owner/name`. IDs under `/websites`, `/llmstxt` and `/openapi`, host-qualified IDs, and an unknown version of a known library start nothing (the last keeps the version fallback above).
+
+| The library | `libs/search` (and `resolve-library-id`) | `query-docs` | `GET /v2/context` |
+| --- | --- | --- | --- |
+| queued or indexing | listed first, `state: "initial"`, `totalSnippets: -1`, the pending text as `description` | `isError: false`, the pending text | `202`, `Retry-After` the wait, the pending text; with `type=json`, `{"state": "indexing", "libraryId", "retryAfter", "message"}` |
+| its first run failed | listed first, `state: "error"`, the failed text as `description` | `isError: false`, the failed text | `202`, `Retry-After` the time to the retry, the failed text; JSON `state: "error"` |
+| refused | not listed | `isError: true`, the rejected text | `404 library_not_found`, the rejected text as `message` |
+| over quota | `429 rate_limited` with `Retry-After`; the tool, when nothing else is listed: `isError: false`, the limited text | `isError: false`, the limited text | `429 rate_limited` with `Retry-After` |
+| `ONDEMAND_MAX_PENDING` reached | results as usual; the tool, when nothing else is listed: the limited text | not found | not found |
+| not found anywhere | results as usual | not found | not found |
+
+The texts:
+
+- pending: `{id} is being indexed. This is not an error. Ask again in about {n} seconds with the same library ID; until then there is no documentation to return.` `{n}` is `ONDEMAND_ETA_SECONDS` less the time since the library was queued, at least 15.
+- failed: `Indexing {id} failed: {reason}. It will be tried again in about {m} minutes. This is not an error in your request.` (`1 minute` in the singular). The first lookup `ONDEMAND_RETRY_MINUTES` after the failure starts a new run. A run that has not moved for three times `ONDEMAND_STALE_MINUTES` answers as failed with the reason `the indexer is not running`.
+- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is archived` or `the repository is larger than this server's clone limit`.
+- limited: `New libraries are being added at a limited rate. Try this lookup again in about {m} minutes.`
+
+The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and ignores `state`, so the pending entry reads as an ordinary result whose description says to ask again; context9's own tool text leaves the line out the same way. The client treats any `2xx` from `/v2/context` as the answer, so the `202` body reaches the agent as the tool's text with `isError: false`.
 
 ## Adding a repository (ours)
 
@@ -237,3 +262,11 @@ The server log showed `GET /api/v2/libs/search` and `GET /api/v2/context` (359 m
 | `version: "15.4.3"` | the tag's snippet, no note |
 | no `version` | `latest`'s snippet, no note |
 | `version: "v14"` | `Note: version v14 is not indexed; showing latest.`, then `latest`'s snippet |
+
+2026-12-23, on-demand (T42): the same `@upstash/context7-mcp@4.9.19` over stdio, driven by `scripts/demo.sh` on a clean database with `ONDEMAND_ENABLED=true` and the worker running, asking for `markupsafe`, which the database had never seen. The client leaves `isError` out of a successful result, and every result here was one.
+
+| Call | Result |
+| --- | --- |
+| `resolve-library-id` `{libraryName: "markupsafe", query: "How do I escape a string for HTML?"}` | one block: `- Context7-compatible library ID: /pallets/markupsafe` (the repository PyPI names), the pending text as `- Description:`, no `Code Snippets` line, `- Source Reputation: Unknown` |
+| `query-docs` `{libraryId: "/pallets/markupsafe", query: …}` right after | the `202` body as is: `/pallets/markupsafe is being indexed. This is not an error. Ask again in about 90 seconds …` |
+| the same `query-docs` every 15 seconds | `about 75 seconds` at 15 s; at 30 s our snippets, first `### HTML Representations` with `Source:` pinned to commit `4e11127`; the library's row: `origin` `on_demand`, `active`, `BSD-3-Clause`, 41 snippets |

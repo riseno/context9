@@ -157,7 +157,7 @@ Levers: response cache keyed on (library, version, query hash) behind a free CDN
 - Under load, shed quality before access: skip rerank, then serve only cached or lexical results, and only then 429 with `Retry-After`.
 - Abuse: temporary bans, not payment walls. Self-hosting is the pressure valve: one binary plus `docker compose`.
 
-**Community-submitted libraries.** `POST /v2/add/repo/*` and a web form feed a validation step (public repo, OSI license, has docs, size caps), then the queue. Owners steer parsing with `context9.json`/`context7.json`. Moderation queue plus report/takedown (`disallow`). Seed corpus from package-registry top lists (T39). Funding for infra via GitHub Sponsors/OpenCollective; nothing is gated on it.
+**Community-submitted libraries.** Submission without an operator is on-demand ingestion (T42): an agent asking for a library nobody added queues it, through the same checks (public repo on an allowed host, OSI licence, has docs, size caps), per-network and global hourly limits and a cap on pending runs. `POST /v2/add/repo/*` stays operator-only until a web form (T32, T33) feeds the same validation step, then the queue. Owners steer parsing with `context9.json`/`context7.json`. Moderation queue plus report/takedown (`disallow`). Seed corpus from package-registry top lists (T39). Funding for infra via GitHub Sponsors/OpenCollective; nothing is gated on it.
 
 **Safety of ingesting arbitrary input** (applies to T06, T17, T19, T33): `git` with hooks disabled, no submodules, `GIT_TERMINAL_PROMPT=0`, size and time caps, never execute repo content; SSRF guard (block private/link-local ranges, re-check after redirects) for crawler and git URLs; treat `rules` and snippet text as untrusted (they reach agents, so prompt-injection screening and a report path are required); LLM enrichment prompts must not obey document content.
 
@@ -272,6 +272,10 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 **T40 Launch readiness.** Goal: safe to open. Scope: licence and takedown policy, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT`, issue templates, trademark/name check, dependency audit (`cargo audit`, `cargo deny`), release binaries for macOS/Linux/Windows, publish extracted `laravel-mcp`, `context9-parser`, `laravel-crawler` crates, then make the repo public. Deps: T37, T38, T39. Done when: checklist signed off by the owner; public repo and first release exist.
 
 **T41 (dropped).** SQLite lite mode, decision 7.
+
+### On-demand ingestion (T42)
+
+**T42 On-demand ingestion.** Goal: a library nobody added is indexed the first time an agent asks for it. Built as planned in `docs/superpowers/plans/2026-12-23-context9-ondemand-ingestion.md`: a `resolve-library-id` miss is looked up in seven package registries, an unknown `/owner/name` ID is read as a GitHub repository, and the run is queued, never run inline; the call answers "being indexed" with when to ask again. The settings, gates and operator controls are in QUICKSTART ("On-demand libraries"); the answers are in CONTRACT ("Unknown libraries (on-demand)"); `scripts/demo.sh` shows it with an unmodified upstream client.
 
 Parallelism after T01: T02, T03, T05, T06, T07, T11 are independent; T04 follows T02; T08 and T09 follow their inputs; T10 and T12 can run side by side.
 
