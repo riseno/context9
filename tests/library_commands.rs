@@ -1,7 +1,7 @@
 mod support;
 
 use app::ingest::register::{self, RegisterError};
-use app::models::{LibraryKind, LibraryVersion, VersionState};
+use app::models::{Library, LibraryKind, LibraryVersion, VersionState};
 use laravel::testing::prelude::*;
 use laravel::workflow::{RunId, Started};
 use support::fake_embeddings;
@@ -120,12 +120,13 @@ async fn reindex_and_remove_accept_any_form_of_the_slug(app: Application) -> lar
 
 #[laravel::test]
 async fn add_takes_a_kind_and_rejects_git_options_for_other_kinds(app: Application) {
+    let _http = laravel::http::client::fake();
     app.command("library:add --kind website https://docs.example.com/guide/")
         .await
         .assert_successful()
         .assert_error_output_contains("Added /websites/docs.example.com-guide.");
-    let version = LibraryVersion::query().first_or_fail().await.unwrap();
-    assert_eq!(version.error.as_deref(), Some("website sources are not supported yet"));
+    let library = Library::query().first_or_fail().await.unwrap();
+    assert_eq!(library.kind, LibraryKind::Website);
     app.command("library:add --kind llmstxt https://docs.example.com/llms.txt --ref main")
         .await
         .assert_failed();

@@ -595,6 +595,7 @@ dependencies = [
  "globset",
  "hex",
  "laravel-ai",
+ "laravel-crawler",
  "laravel-mcp",
  "laravel-rust",
  "mimalloc",
@@ -1711,6 +1712,13 @@ dependencies = [
  "laravel-rust",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "laravel-crawler"
+version = "0.1.0"
+dependencies = [
+ "url",
 ]
 
 [[package]]

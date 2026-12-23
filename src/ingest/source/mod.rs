@@ -3,11 +3,11 @@
 mod llms;
 mod openapi;
 pub mod pages;
+mod website;
 
 use std::path::PathBuf;
 
 use context9_parser::Format;
-use laravel::workflow;
 
 use crate::ingest::git::{self, Checkout};
 use crate::ingest::repo_config::RepoConfig;
@@ -45,9 +45,6 @@ pub async fn fetch(library: &Library, version: &LibraryVersion) -> laravel::Resu
         LibraryKind::Git => git::fetch_git(library, version).await,
         LibraryKind::Llmstxt => llms::fetch_llms(library).await,
         LibraryKind::Openapi => openapi::fetch_openapi(library).await,
-        kind => Err(workflow::fatal(laravel::Error::msg(format!(
-            "{} sources are not supported yet",
-            kind.as_str()
-        )))),
+        LibraryKind::Website => website::fetch_website(library).await,
     }
 }

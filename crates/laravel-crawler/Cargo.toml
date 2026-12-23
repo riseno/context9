@@ -1,0 +1,11 @@
+[package]
+name = "laravel-crawler"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "Crawl rules without I/O: robots.txt, sitemaps, crawl scope and a breadth-first frontier."
+license = "MIT"
+publish = false
+
+[dependencies]
+url = "2"

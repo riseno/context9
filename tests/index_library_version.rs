@@ -1,7 +1,7 @@
 mod support;
 
 use app::ingest::pipeline;
-use app::models::{IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::models::{IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -332,35 +332,6 @@ async fn source_urls_are_percent_encoded(app: Application) -> laravel::Result<()
             .any(|url| url.ends_with(&format!("/blob/{head}/docs/c%23.md#c-sharp"))),
         "{urls:?}"
     );
-    Ok(())
-}
-
-#[laravel::test]
-async fn unsupported_kind_fails_with_a_clear_error(app: Application) -> laravel::Result<()> {
-    let library = create!(Library {
-        slug: "/websites/docs.test",
-        kind: LibraryKind::Website,
-        title: "Docs",
-        description: "",
-        repo_url: "https://docs.test/"
-    })
-    .await?;
-    let version = create!(LibraryVersion {
-        library: &library,
-        label: "latest",
-        is_default: true
-    })
-    .await?;
-
-    app.workflow(IndexLibraryVersion {
-        library_version_id: version.id,
-    })
-    .await
-    .assert_failed();
-
-    let version = LibraryVersion::find_or_fail(version.id).await?;
-    assert_eq!(version.state, VersionState::Error);
-    assert_eq!(version.error.as_deref(), Some("website sources are not supported yet"));
     Ok(())
 }
 

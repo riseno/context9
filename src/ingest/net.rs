@@ -100,8 +100,8 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
     ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast()
 }
 
-/// The page, or the status of a 4xx/5xx answer.
-async fn get(url: &str, max_bytes: u64) -> laravel::Result<Result<Page, u16>> {
+/// The page, or the status of a 4xx/5xx answer, with [`fetch`]'s checks.
+pub async fn get(url: &str, max_bytes: u64) -> laravel::Result<Result<Page, u16>> {
     let config = Ingest::current();
     let timeout = Duration::from_secs(config.http_timeout_seconds);
     let mut next = url.to_owned();
