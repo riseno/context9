@@ -10,8 +10,9 @@ use serde_json::Value;
 use crate::ingest::{net, register};
 use crate::ondemand::name;
 
-/// A registry answer is the latest release's metadata, never a full package history.
-const MAX_BYTES: u64 = 256 * 1024;
+/// PyPI, crates.io and Packagist answer with every release: numpy's PyPI answer is 3.8 MB, a
+/// popular crate's or Composer package's several hundred KB.
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// Longer "URLs" in package metadata are not repository links.
 const MAX_URL_CHARS: usize = 500;
 /// Maven Central's search often times out where the other registries answer in a second.

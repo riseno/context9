@@ -220,7 +220,7 @@ async fn lookup_maps_404_to_none_and_garbage_to_error(_app: Application) -> lara
     let _http = client::fake()
         .with("registry.npmjs.org/missing/*", 404)
         .with("registry.npmjs.org/html/*", "<html>")
-        .with("registry.npmjs.org/huge/*", "x".repeat(300 * 1024))
+        .with("registry.npmjs.org/huge/*", "x".repeat(9 * 1024 * 1024))
         .with("registry.npmjs.org/broken/*", 500)
         .with("registry.npmjs.org/pino/*", fixture("npm"));
 
@@ -230,6 +230,22 @@ async fn lookup_maps_404_to_none_and_garbage_to_error(_app: Application) -> lara
     assert!(registry::lookup(Registry::Npm, "broken").await.is_err());
     let found = registry::lookup(Registry::Npm, "pino").await?.unwrap();
     assert_eq!(found.repo_url.as_deref(), Some("https://github.com/pinojs/pino"));
+    Ok(())
+}
+
+/// PyPI, crates.io and Packagist list every release: numpy's PyPI answer is 3.8 MB.
+#[laravel::test]
+async fn a_popular_package_with_many_releases_is_read(_app: Application) -> laravel::Result<()> {
+    let releases: serde_json::Map<String, Value> = (0..4000)
+        .map(|n| (format!("1.{n}.0"), json!([{ "filename": "x".repeat(100) }])))
+        .collect();
+    let _http = client::fake().with(
+        "pypi.org/pypi/numpy/json",
+        json!({ "info": { "project_urls": { "Source": "https://github.com/numpy/numpy" } }, "releases": releases }),
+    );
+
+    let found = registry::lookup(Registry::PyPi, "numpy").await?.unwrap();
+    assert_eq!(found.repo_url.as_deref(), Some("https://github.com/numpy/numpy"));
     Ok(())
 }
 
