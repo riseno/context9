@@ -164,6 +164,12 @@ fn clean_repo_url_table() {
         "https://github.com/o/r?x=1",
         "https://github.com/o/r\\x",
         "javascript:alert(1)",
+        "https://github.com:8443/o/r",
+        "http://github.com:80/o/r",
+        "git@github.com:8443:o/r",
+        "https://github.com./o/r",
+        "https://140.82.112.3/o/r",
+        "https://[::1]/o/r",
     ] {
         assert_eq!(registry::clean_repo_url(raw), None, "{raw:?}");
     }

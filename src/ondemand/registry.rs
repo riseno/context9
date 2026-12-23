@@ -182,7 +182,8 @@ fn github_module(module: &str) -> Option<String> {
 /// The `https://host/owner/name` clone URL of a repository link as package metadata writes it:
 /// `git+https://…`, `git://…`, `http://…`, `github:o/r`, `o/r`, `git@github.com:o/r.git`, with any
 /// `.git`, `#fragment`, `/tree/…`, `/blob/…` or `/issues…` dropped. Refuses `ssh://`, user info,
-/// whitespace, a query, a path that is not `owner/name`, and anything but a URL or shorthand.
+/// whitespace, a query, a port, a host that is an address or ends in a dot, a path that is not
+/// `owner/name`, and anything but a URL or shorthand.
 pub fn clean_repo_url(raw: &str) -> Option<String> {
     if raw.is_empty() || raw.len() > MAX_URL_CHARS || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
@@ -203,9 +204,10 @@ pub fn clean_repo_url(raw: &str) -> Option<String> {
         })
         .or_else(|| (!raw.contains(':')).then(|| format!("https://github.com/{raw}")))?;
     let url = Url::parse(&https).ok()?;
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.port().is_some() {
         return None;
     }
+    let host = url.domain().filter(|host| !host.ends_with('.'))?;
     let mut segments: Vec<&str> = url.path_segments()?.filter(|segment| !segment.is_empty()).collect();
     if segments
         .get(2)
@@ -216,12 +218,8 @@ pub fn clean_repo_url(raw: &str) -> Option<String> {
     let [owner, name] = segments[..] else {
         return None;
     };
-    let authority = match url.port() {
-        Some(port) => format!("{}:{port}", url.host_str()?),
-        None => url.host_str()?.to_owned(),
-    };
     let name = name.strip_suffix(".git").unwrap_or(name);
-    register::parse_repo(&format!("https://{authority}/{owner}/{name}"))
+    register::parse_repo(&format!("https://{host}/{owner}/{name}"))
         .ok()
         .map(|repo| repo.url)
 }

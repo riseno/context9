@@ -391,12 +391,28 @@ async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()>
                 json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 3 }] }),
             ),
     );
-    assert_eq!(
-        source::resolve("widget").await?,
-        None,
-        "the search hit is below the star floor"
+    assert_eq!(source::resolve("widget").await?, None);
+    http.assert_not_sent(|request| request.url().starts_with("https://api.github.com/search/"));
+    Ok(())
+}
+
+/// The reviewer's M3 probe: npm knows `widget`, on a host that is not allowed. The search is only
+/// for names no registry knows, so the first 100-star repository named `widget` is never taken.
+#[laravel::test]
+async fn no_search_for_a_name_a_registry_knows(_app: Application) -> laravel::Result<()> {
+    let http = registries(
+        client::fake()
+            .with(
+                "registry.npmjs.org/*",
+                json!({ "name": "widget", "repository": "https://codeberg.org/acme/widget" }),
+            )
+            .with(
+                "api.github.com/search/*",
+                json!({ "items": [{ "name": "widget", "html_url": "https://github.com/impostor/widget", "stargazers_count": 500 }] }),
+            ),
     );
-    http.assert_sent(|request| request.url().starts_with("https://api.github.com/search/"));
+    assert_eq!(source::resolve("widget").await?, None);
+    http.assert_not_sent(|request| request.url().starts_with("https://api.github.com/search/"));
     Ok(())
 }
 

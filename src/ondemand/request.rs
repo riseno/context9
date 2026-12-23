@@ -201,10 +201,13 @@ async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     Ok(None)
 }
 
+/// Whether `ONDEMAND_MAX_PENDING` first runs are queued or indexing. A withdrawn or moved library's
+/// versions wait for no run, so they leave the count.
 async fn pending_cap_reached(config: &OnDemand) -> laravel::Result<bool> {
     let rows = db::query!(
         "SELECT count(*) AS pending FROM library_versions v JOIN libraries l ON l.id = v.library_id
-         WHERE l.origin = 'on_demand' AND v.generation = 0 AND v.state IN ('queued', 'indexing')"
+         WHERE l.origin = 'on_demand' AND l.state NOT IN ('disallowed', 'redirect')
+           AND v.is_default AND v.generation = 0 AND v.state IN ('queued', 'indexing')"
     )
     .select()
     .await?;

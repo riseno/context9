@@ -134,6 +134,8 @@ async fn hosts_match_exactly(_app: Application) {
     assert!(!policy::host_allowed("https://github.com.evil.test/o/r", &config));
     assert!(!policy::host_allowed("https://evilgithub.com/o/r", &config));
     assert!(!policy::host_allowed("not a url", &config));
+    assert!(!policy::host_allowed("https://github.com:8443/o/r", &config), "a port");
+    assert!(!policy::host_allowed("https://www.www.github.com/o/r", &config));
 }
 
 #[laravel::test(app = github_only)]

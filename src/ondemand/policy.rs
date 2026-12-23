@@ -5,10 +5,15 @@ use laravel::http::client::reqwest::Url;
 
 use crate::config::ondemand::OnDemand;
 
-/// Whether the clone URL's host is one of `ONDEMAND_HOSTS`, exactly, `www.` aside.
+/// Whether the clone URL's host is one of `ONDEMAND_HOSTS`, exactly, one `www.` aside, on the
+/// default port.
 pub fn host_allowed(clone_url: &str, config: &OnDemand) -> bool {
-    let bare = |host: &str| host.to_ascii_lowercase().trim_start_matches("www.").to_owned();
-    let Some(host) = Url::parse(clone_url).ok().and_then(|url| url.host_str().map(bare)) else {
+    let bare = |host: &str| {
+        let host = host.to_ascii_lowercase();
+        host.strip_prefix("www.").map(str::to_owned).unwrap_or(host)
+    };
+    let url = Url::parse(clone_url).ok().filter(|url| url.port().is_none());
+    let Some(host) = url.as_ref().and_then(Url::domain).map(bare) else {
         return false;
     };
     config.hosts.iter().any(|allowed| bare(allowed) == host)

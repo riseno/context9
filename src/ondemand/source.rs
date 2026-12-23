@@ -23,9 +23,9 @@ pub enum Source {
 
 /// Where the library `name` is, within `ONDEMAND_RESOLVE_SECONDS` in all: every registry is asked
 /// at once, and the repository most of them name, on an allowed host, wins (a tie goes to the
-/// first in [`Registry::ALL`]). With none, an llms.txt on the first registry homepage, else a
-/// GitHub search hit. A registry that fails or is still asking at the deadline counts as one that
-/// does not know the name. Reads only: nothing is stored here.
+/// first in [`Registry::ALL`]). With none, an llms.txt on the first registry homepage; and only
+/// for a name no registry knows, a GitHub search hit. A registry that fails or is still asking at
+/// the deadline counts as one that does not know the name. Reads only: nothing is stored here.
 pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
     let config = OnDemand::current();
     let deadline = Instant::now() + Duration::from_secs(config.resolve_seconds);
@@ -43,6 +43,9 @@ pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
         && let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await
     {
         return Ok(Some(Source::Llmstxt { url }));
+    }
+    if !found.is_empty() {
+        return Ok(None);
     }
     let search = task::timeout(left(), github_search(name, config.min_stars_search)).await;
     Ok(search

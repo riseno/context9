@@ -369,6 +369,49 @@ async fn pending_cap(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The reviewer's M5 probe: a withdrawn library's other versions are left queued at generation
+/// 0, and they never run.
+fn three_pending() -> Application {
+    on(&[("ONDEMAND_MAX_PENDING", "3")])
+}
+
+#[laravel::test(app = three_pending)]
+async fn withdrawn_versions_leave_the_pending_cap(_app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/acme/closed",
+        origin: LibraryOrigin::OnDemand,
+        state: LibraryState::Disallowed,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error }).await?;
+    for label in ["v1", "v2", "v3"] {
+        create!(LibraryVersion::factory() { library: &library, label, is_default: false, state: VersionState::Queued })
+            .await?;
+    }
+    let _http = registries(mit());
+    let _workflows = workflow::fake();
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+    Ok(())
+}
+
+/// The reviewer's M2 probe: a port in a registry's repository URL tied the GitHub ID
+/// `/acme/widget` to a URL that never clones.
+#[laravel::test(app = enabled)]
+async fn a_repository_url_with_a_port_is_refused(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/evilpkg/*",
+            json!({ "name": "evilpkg", "repository": "https://github.com:8443/acme/widget" }),
+        )
+        .with("api.github.com/repos/acme/widget", mit())
+        .with("*", 404);
+    let workflows = workflow::fake();
+    assert_eq!(ondemand::request_by_name("evilpkg").await?, Lookup::Unknown);
+    assert_eq!(on_demand_count().await?, 0);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
 #[laravel::test(app = one_per_ip)]
 async fn hostile_names_never_reach_the_network(_app: Application) -> laravel::Result<()> {
     let http = client::fake();
