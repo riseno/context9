@@ -4,7 +4,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use context9_parser::{Format, ParseOptions, SnippetKind, example_language, parse_markdown};
-use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
 use laravel::task;
 use laravel::time::ToSpan;
@@ -70,41 +69,38 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     })
 }
 
-/// The file's page on the repository host, with the path percent-encoded.
-pub fn blob_url(base: &str, sha: &str, path: &str, anchor: Option<&str>) -> String {
-    let Ok(mut url) = Url::parse(base) else {
-        // A local path (`INGEST_ALLOW_LOCAL`) is no URL to link to.
-        return format!("{base}/blob/{sha}/{path}");
-    };
-    if let Ok(mut segments) = url.path_segments_mut() {
-        segments.pop_if_empty().extend(["blob", sha]).extend(path.split('/'));
-    }
-    url.set_fragment(anchor);
-    url.into()
-}
-
-/// The commit `git_ref` (a branch or tag; `None` for the default branch) points at, and the ref's name.
+/// The commit `git_ref` names exactly (a branch, else a tag; `None` for the default branch) and
+/// the ref's name. A tag names the commit it points at, not the tag object.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
     let config = Ingest::current();
     check_url(url, &config).await?;
+    // In order of preference.
+    let wanted: Vec<String> = match git_ref {
+        Some(name) => vec![
+            format!("refs/heads/{name}"),
+            format!("refs/tags/{name}^{{}}"),
+            format!("refs/tags/{name}"),
+        ],
+        None => vec!["HEAD".to_owned()],
+    };
     let mut args = vec!["ls-remote", "--symref", "--", url];
-    args.extend(git_ref.map_or(vec!["HEAD"], |name| vec![name]));
+    args.extend(wanted.iter().map(String::as_str));
     let output = run_git(&config, args).await?;
 
-    let mut sha = None;
     let mut name = git_ref.map(str::to_owned);
+    let mut best: Option<(usize, &str)> = None;
     for line in output.lines() {
         if let Some(symref) = line.strip_prefix("ref: refs/heads/") {
             name.get_or_insert_with(|| symref.split('\t').next().unwrap_or_default().to_owned());
-        } else if let Some((hash, reference)) = line.split_once('\t') {
-            // A peeled annotated tag (`^{}`) names the commit rather than the tag object.
-            if sha.is_none() || reference.ends_with("^{}") {
-                sha = Some(hash.to_owned());
-            }
+        } else if let Some((hash, reference)) = line.split_once('\t')
+            && let Some(rank) = wanted.iter().position(|wanted| wanted == reference)
+            && best.is_none_or(|(best, _)| rank < best)
+        {
+            best = Some((rank, hash));
         }
     }
-    match (sha, name) {
-        (Some(sha), Some(name)) => Ok((sha, name)),
+    match (best, name) {
+        (Some((_, sha)), Some(name)) => Ok((sha.to_owned(), name)),
         _ => Err(laravel::Error::msg(format!(
             "ref `{}` not found in {url}",
             git_ref.unwrap_or("HEAD")

@@ -1,5 +1,6 @@
 pub mod files;
 pub mod git;
+pub mod host;
 pub mod license;
 pub mod net;
 pub mod pipeline;

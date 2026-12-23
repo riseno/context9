@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
+use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
-use crate::ingest::{files, git, register};
-use crate::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
+use crate::ingest::{files, register};
+use crate::models::{Document, IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -65,7 +66,17 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         .delete()
         .await?;
 
+    // Found anew each run: the license file's, else the host's.
+    library.license = None;
+    let metadata_warning = match library.kind {
+        LibraryKind::Git => {
+            let metadata = host::metadata(&library.repo_url).await;
+            apply_metadata(&mut library, metadata)
+        }
+        _ => None,
+    };
     let mut fetch = source::fetch(&library, &version).await?;
+    fetch.warnings.extend(metadata_warning);
     if let Some(config) = &fetch.config
         && let Some(warning) = apply_owner_state(&mut library, config).await?
     {
@@ -88,7 +99,8 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     update!(library {
         title: fetch.title.clone().unwrap_or_else(|| library.title.clone()),
         description: fetch.description.clone().unwrap_or_else(|| library.description.clone()),
-        license: fetch.license.clone(),
+        license: fetch.license.clone().or_else(|| library.license.clone()),
+        stars: library.stars,
         default_branch,
         config,
         rules
@@ -96,6 +108,29 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     .await?;
 
     stage(&library, version_id, &fetch, generation).await
+}
+
+/// Fills the library from its host's metadata: the stars, and the default branch, description and
+/// license where the library has none. A failure is a warning, never a failed run.
+pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>) -> Option<String> {
+    let Ok(metadata) = metadata else {
+        return Some("could not fetch repository metadata".to_owned());
+    };
+    if metadata.stars.is_some() {
+        library.stars = metadata.stars;
+    }
+    if library.default_branch.is_none() {
+        library.default_branch = metadata.default_branch;
+    }
+    if library.description.is_empty()
+        && let Some(description) = metadata.description
+    {
+        library.description = description;
+    }
+    if library.license.is_none() {
+        library.license = metadata.license;
+    }
+    None
 }
 
 /// Applies the owner's `disallow` and `redirect`, ending the run when either holds, and brings the
@@ -146,6 +181,7 @@ async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> larave
 /// nothing, when the files hold no snippets.
 pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation: i32) -> laravel::Result<Staged> {
     let base = library.repo_url.trim_end_matches('/').trim_end_matches(".git");
+    let host = Host::from_url(base);
     let max_file_bytes = Ingest::current().max_file_bytes;
     db::transaction(async |_| {
         let sha = &fetch.checkout.commit_sha;
@@ -180,7 +216,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
                     .map(|(index, snippet)| {
                         let source_url = match &file.url {
                             Some(url) => url.clone(),
-                            None => git::blob_url(base, sha, &file.path, snippet.anchor.as_deref()),
+                            None => host.blob_url(base, sha, &file.path, snippet.anchor.as_deref()),
                         };
                         let position = i32::try_from(chunk_index * INSERT_CHUNK + index).unwrap_or(i32::MAX);
                         values! {

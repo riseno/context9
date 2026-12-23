@@ -44,9 +44,6 @@ pub async fn register(
         ));
     }
     let slug = slug_for(kind, target)?;
-    if Library::first_where(Library::slug.eq(&slug)).await?.is_some() {
-        return Err(RegisterError::Exists(slug));
-    }
     let (title, repo_url) = match kind {
         LibraryKind::Git => {
             let (_, name, url) = parse_repo(target)?;
@@ -57,6 +54,12 @@ pub async fn register(
             target.to_owned(),
         ),
     };
+    if let Some(existing) = Library::first_where(Library::slug.eq(&slug)).await? {
+        return Err(match existing.repo_url == repo_url {
+            true => RegisterError::Exists(slug),
+            false => RegisterError::Invalid(format!("slug {slug} is taken by {}", existing.repo_url)),
+        });
+    }
     let library = create!(Library {
         slug: &slug,
         kind,

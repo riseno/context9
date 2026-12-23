@@ -1,0 +1,124 @@
+//! Where a git repository is hosted: links to its files and its public metadata.
+
+use laravel::http::client::reqwest::Url;
+use serde_json::Value;
+
+use crate::ingest::{license, net};
+
+const MAX_BYTES: u64 = 1_000_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    GitHub,
+    GitLab,
+    Bitbucket,
+    Other,
+}
+
+impl Host {
+    /// Exactly github.com, gitlab.com or bitbucket.org, with or without `www.`.
+    pub fn from_url(url: &str) -> Host {
+        let host = Url::parse(url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+        match host.as_deref().map(|host| host.strip_prefix("www.").unwrap_or(host)) {
+            Some("github.com") => Host::GitHub,
+            Some("gitlab.com") => Host::GitLab,
+            Some("bitbucket.org") => Host::Bitbucket,
+            _ => Host::Other,
+        }
+    }
+
+    /// The file's page on the host, with the path percent-encoded. Bitbucket pages take no anchor.
+    pub fn blob_url(self, base: &str, sha: &str, path: &str, anchor: Option<&str>) -> String {
+        let Ok(mut url) = Url::parse(base) else {
+            // A local path (`INGEST_ALLOW_LOCAL`) is no URL to link to.
+            return format!("{base}/blob/{sha}/{path}");
+        };
+        let route: &[&str] = match self {
+            Host::GitLab => &["-", "blob"],
+            Host::Bitbucket => &["src"],
+            Host::GitHub | Host::Other => &["blob"],
+        };
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.pop_if_empty().extend(route).push(sha).extend(path.split('/'));
+        }
+        url.set_fragment(anchor.filter(|_| self != Host::Bitbucket));
+        url.into()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RepoMeta {
+    pub description: Option<String>,
+    pub stars: Option<i64>,
+    pub default_branch: Option<String>,
+    /// An SPDX identifier.
+    pub license: Option<String>,
+}
+
+/// The repository's description, stars, default branch and license from its host's public API.
+/// Other hosts give `RepoMeta::default()` without any request. Callers treat an error as a warning.
+pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
+    let host = Host::from_url(repo_url);
+    let Some((owner, name)) = owner_and_name(repo_url) else {
+        return Ok(RepoMeta::default());
+    };
+    let api = match host {
+        Host::GitHub => format!("https://api.github.com/repos/{owner}/{name}"),
+        Host::GitLab => format!("https://gitlab.com/api/v4/projects/{owner}%2F{name}?license=true"),
+        Host::Bitbucket => format!("https://api.bitbucket.org/2.0/repositories/{owner}/{name}"),
+        Host::Other => return Ok(RepoMeta::default()),
+    };
+    let Some(page) = net::fetch_optional(&api, MAX_BYTES).await? else {
+        return Ok(RepoMeta::default());
+    };
+    let body: Value = serde_json::from_slice(&page.body)?;
+    let text = |value: &Value| -> Option<String> {
+        let text = value.as_str()?.trim();
+        (!text.is_empty()).then(|| text.chars().take(500).collect())
+    };
+    Ok(match host {
+        Host::GitHub => RepoMeta {
+            description: text(&body["description"]),
+            stars: body["stargazers_count"].as_i64(),
+            default_branch: text(&body["default_branch"]),
+            license: body["license"]["spdx_id"]
+                .as_str()
+                .filter(|id| *id != "NOASSERTION")
+                .map(|id| license::known(id).unwrap_or(id).to_owned()),
+        },
+        Host::GitLab => RepoMeta {
+            description: text(&body["description"]),
+            stars: body["star_count"].as_i64(),
+            default_branch: text(&body["default_branch"]),
+            license: body["license"]["key"]
+                .as_str()
+                .and_then(license::known)
+                .map(str::to_owned),
+        },
+        // Bitbucket has no stars and no license field.
+        Host::Bitbucket | Host::Other => RepoMeta {
+            description: text(&body["description"]),
+            default_branch: text(&body["mainbranch"]["name"]),
+            ..RepoMeta::default()
+        },
+    })
+}
+
+/// The repository's owner and name, when they are plain enough to put in an API path.
+fn owner_and_name(repo_url: &str) -> Option<(String, String)> {
+    let url = Url::parse(repo_url).ok()?;
+    let segments: Vec<&str> = url.path_segments()?.filter(|segment| !segment.is_empty()).collect();
+    let [owner, name] = segments[..] else {
+        return None;
+    };
+    let name = name.strip_suffix(".git").unwrap_or(name);
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    (plain(owner) && plain(name)).then(|| (owner.to_owned(), name.to_owned()))
+}

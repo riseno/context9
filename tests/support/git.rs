@@ -52,6 +52,58 @@ impl Repo {
         format!("file://{}", self.path.display())
     }
 
+    /// Commits `files` on a new branch `name` off `main` and pushes it; returns its commit.
+    pub fn branch(&self, name: &str, files: &[(&str, &str)]) -> String {
+        let work = self.work();
+        git(&work, &["checkout", "-q", "-b", name]);
+        for (path, content) in files {
+            std::fs::write(work.join(path), content).unwrap();
+        }
+        git(&work, &["add", "-A"]);
+        git(
+            &work,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "commit",
+                "-q",
+                "-m",
+                name,
+            ],
+        );
+        let sha = rev_parse(&work, "HEAD");
+        git(&work, &["checkout", "-q", "main"]);
+        git(&work, &["push", "-q", &self.path.to_string_lossy(), name]);
+        sha
+    }
+
+    /// An annotated tag `name` on `main`, pushed; returns the tag object's id.
+    pub fn annotated_tag(&self, name: &str) -> String {
+        let work = self.work();
+        git(
+            &work,
+            &[
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "tag",
+                "-a",
+                name,
+                "-m",
+                name,
+            ],
+        );
+        git(&work, &["push", "-q", &self.path.to_string_lossy(), name]);
+        rev_parse(&work, name)
+    }
+
+    fn work(&self) -> PathBuf {
+        self.path.parent().unwrap().join("work")
+    }
+
     pub fn head(&self) -> String {
         let output = Command::new("git")
             .args(["rev-parse", "HEAD"])
@@ -66,6 +118,15 @@ impl Drop for Repo {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(self.path.parent().unwrap());
     }
+}
+
+fn rev_parse(dir: &Path, name: &str) -> String {
+    let output = Command::new("git")
+        .args(["rev-parse", name])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
 fn git(dir: &Path, args: &[&str]) {
