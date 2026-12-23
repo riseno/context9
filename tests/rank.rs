@@ -273,3 +273,119 @@ async fn collapse_frees_budget_for_other_sections(_app: Application) -> laravel:
     assert!(collapsed.len() >= 5, "{collapsed:?}");
     Ok(())
 }
+
+#[test]
+fn history_paths() {
+    for path in [
+        "CHANGES.rst",
+        "CHANGELOG.md",
+        "docs/changelog.md",
+        "HISTORY.md",
+        "docs/releases/5.0.txt",
+        "NEWS",
+        "docs/whatsnew/3.12.rst",
+        "RELEASE-NOTES.md",
+    ] {
+        assert!(rank::is_history(path), "{path}");
+    }
+    for path in [
+        "docs/changes-to-the-api-guide.md",
+        "src/history_view.rs",
+        "docs/serializer.rst",
+        "docs/releasing.md",
+    ] {
+        assert!(!rank::is_history(path), "{path}");
+    }
+}
+
+#[test]
+fn version_queries() {
+    for query in [
+        "what changed in 2.0",
+        "breaking changes in v3",
+        "how do I migrate to 4",
+        "release notes",
+        "deprecated since 1.9",
+        "What's new in Flask",
+        "Upgrading",
+        "does it run on python 3.12",
+    ] {
+        assert!(rank::is_version_query(query), "{query}");
+    }
+    for query in [
+        "how do I sign a value",
+        "what is a salt",
+        "immigration forms",
+        "the v3 api",
+        "",
+    ] {
+        assert!(!rank::is_version_query(query), "{query}");
+    }
+}
+
+fn in_file(path: &str, title: &str) -> Ranked {
+    let mut entry = entry(1, title, 0.5);
+    entry.snippet.source_file = path.to_owned();
+    entry
+}
+
+fn ordered(ranked: Vec<Ranked>, query: &str, tuning: &Retrieval) -> Vec<String> {
+    rank::order(ranked, query, None, tuning)
+        .into_iter()
+        .map(|entry| entry.snippet.title)
+        .collect()
+}
+
+#[laravel::test]
+async fn history_sinks_for_ordinary_questions(_app: Application) -> laravel::Result<()> {
+    let ranked = || {
+        vec![
+            in_file("CHANGES.rst", "Version 2.0"),
+            in_file("docs/signing.rst", "Signing"),
+        ]
+    };
+    let halved = with(&[("history_weight", "0.5")]);
+
+    assert_eq!(
+        ordered(ranked(), "how do I sign a value", &halved),
+        ["Signing", "Version 2.0"]
+    );
+    assert_eq!(
+        ordered(ranked(), "what changed in 2.0", &halved),
+        ["Version 2.0", "Signing"]
+    );
+    assert_eq!(
+        ordered(ranked(), "how do I sign a value", &with(&[("history_weight", "1")])),
+        ["Version 2.0", "Signing"]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn heading_changelog_in_a_guide_is_not_history(_app: Application) -> laravel::Result<()> {
+    let ranked = vec![
+        in_file("docs/guide.md", "Changelog"),
+        in_file("docs/guide.md", "Signing"),
+    ];
+
+    assert_eq!(
+        ordered(ranked, "how do I sign a value", &with(&[("history_weight", "0.5")])),
+        ["Changelog", "Signing"]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn history_is_never_filtered(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    seed(vec![("Version 2.0", "Signing now rotates keys.", None, axis(0))]).await?;
+    db::query!("UPDATE documents SET path = 'CHANGES.md'")
+        .statement()
+        .await?;
+
+    assert_eq!(
+        tuned(&request("signing", None), &with(&[("history_weight", "0")])).await?,
+        ["Version 2.0"]
+    );
+    Ok(())
+}

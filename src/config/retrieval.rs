@@ -17,6 +17,12 @@ pub struct Retrieval {
     /// Added to the score of a snippet in the requested language.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 0.02)]
     pub language_boost: f64,
+    /// Multiplies the score of a release-history snippet ([`is_history`]) unless the query asks
+    /// about versions.
+    ///
+    /// [`is_history`]: crate::retrieval::rank::is_history
+    #[env("RETRIEVAL_HISTORY_WEIGHT", default = 1.0)]
+    pub history_weight: f64,
     /// The snippets one section (a document's snippets of one title) gives an answer; 0: all.
     #[env("RETRIEVAL_PER_SECTION", default = 0)]
     pub per_section: usize,
@@ -42,6 +48,7 @@ impl Retrieval {
             "vector_weight" => self.vector_weight = number()?,
             "fts_weight" => self.fts_weight = number()?,
             "language_boost" => self.language_boost = number()?,
+            "history_weight" => self.history_weight = number()?,
             "per_section" => self.per_section = value.parse().map_err(|_| bad())?,
             "candidates" => {
                 self.candidates = value.parse().ok().filter(|count| *count > 0).ok_or_else(bad)?;

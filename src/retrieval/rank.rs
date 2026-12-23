@@ -31,6 +31,47 @@ pub fn is_history(path: &str) -> bool {
         .any(|part| HISTORY_WORDS.iter().any(|word| part.eq_ignore_ascii_case(word)))
 }
 
+/// Phrases that, read from a word's start, make a query a version question.
+const VERSION_PHRASES: [&str; 9] = [
+    "changelog",
+    "release note",
+    "what's new",
+    "whats new",
+    "changed in",
+    "breaking change",
+    "deprecat",
+    "migrat",
+    "upgrad",
+];
+
+/// Whether `query` asks about versions, case aside: from the start of a word it reads one of
+/// [`VERSION_PHRASES`], `since` and a version (`since 1.9`, `since v2`), or a version number
+/// (`2.0`, `v3.1`).
+pub fn is_version_query(query: &str) -> bool {
+    fn digits(text: &str) -> usize {
+        text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len()
+    }
+    fn without_v(text: &str) -> &str {
+        text.strip_prefix('v').unwrap_or(text)
+    }
+    let query = query.to_lowercase();
+    query.char_indices().any(|(at, _)| {
+        let word_start = !query[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let rest = &query[at..];
+        let number = without_v(rest);
+        let major = digits(number);
+        word_start
+            && (VERSION_PHRASES.iter().any(|phrase| rest.starts_with(phrase))
+                || rest
+                    .strip_prefix("since ")
+                    .is_some_and(|version| digits(without_v(version)) > 0)
+                || (major > 0 && number[major..].strip_prefix('.').is_some_and(|minor| digits(minor) > 0)))
+    })
+}
+
 /// A snippet a ranking found, with its document and the score it is ordered by.
 #[derive(Debug, Clone)]
 pub struct Ranked {
@@ -46,9 +87,14 @@ pub fn fuse(vector_rank: Option<i64>, fts_rank: Option<i64>, tuning: &Retrieval)
     part(tuning.vector_weight, vector_rank) + part(tuning.fts_weight, fts_rank)
 }
 
-/// `rows` best first by score, a snippet in the requested `language` boosted; ties keep their
-/// order.
-pub fn order(mut rows: Vec<Ranked>, language: Option<&str>, tuning: &Retrieval) -> Vec<Ranked> {
+/// `rows` best first by score, ties in their order. Release history is weighed down unless
+/// `query` asks about versions, and a snippet in the requested `language` is boosted.
+pub fn order(mut rows: Vec<Ranked>, query: &str, language: Option<&str>, tuning: &Retrieval) -> Vec<Ranked> {
+    if !is_version_query(query) {
+        for row in rows.iter_mut().filter(|row| is_history(&row.snippet.source_file)) {
+            row.score *= tuning.history_weight;
+        }
+    }
     if let Some(language) = language.map(str::to_lowercase) {
         for row in &mut rows {
             if row

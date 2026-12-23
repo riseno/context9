@@ -205,7 +205,7 @@ pub async fn query_context_tuned(
     if found.is_empty() {
         return Ok(ContextOutcome::NotFound);
     }
-    let ordered = rank::order(found, request.language.as_deref(), tuning);
+    let ordered = rank::order(found, &query, request.language.as_deref(), tuning);
     let ranked = rank::collapse_sections(ordered, tuning.per_section)
         .into_iter()
         .take(PACKED_FROM)
