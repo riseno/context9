@@ -1,8 +1,14 @@
 use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
 use app::ondemand::status::{self, Status};
-use laravel::model::create;
+use app::ondemand::{self, Lookup};
+use app::workflows::IndexLibraryVersion;
+use context9_core::LibraryId;
+use laravel::http::client::{self, HttpFake};
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
+use laravel::{context, task, workflow};
+use serde_json::{Value, json};
 
 /// An on-demand `/acme/widget` whose default version is in `state` at `generation`.
 async fn widget(state: VersionState, generation: i32, error: Option<&str>) -> laravel::Result<Library> {
@@ -154,4 +160,469 @@ fn texts_are_single_line_and_never_empty() {
     assert_eq!(status::reason(None), "the indexer gave no reason");
     assert_eq!(status::reason(Some("  ")), "the indexer gave no reason");
     assert_eq!(status::reason(Some("library moved to /a/b.")), "library moved to /a/b");
+}
+
+fn on(envs: &[(&str, &str)]) -> Application {
+    envs.iter()
+        .fold(
+            app::testing::configure().with_env("ONDEMAND_ENABLED", "true"),
+            |app, (key, value)| app.with_env(*key, *value),
+        )
+        .create()
+}
+
+fn enabled() -> Application {
+    on(&[])
+}
+
+fn mit() -> Value {
+    json!({ "stargazers_count": 5, "size": 100, "archived": false, "license": { "spdx_id": "MIT" } })
+}
+
+/// npm knows `widget` as github.com/acme/widget, the GitHub API says MIT; nothing else is known.
+fn registries(github: Value) -> HttpFake {
+    client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/acme/widget", github)
+        .with("api.github.com/search/*", json!({ "items": [] }))
+        .with("*", 404)
+}
+
+fn pending(slug: &str) -> Lookup {
+    Lookup::Pending {
+        slug: slug.to_owned(),
+        eta_seconds: 90,
+    }
+}
+
+async fn on_demand_count() -> laravel::Result<u64> {
+    Library::query()
+        .filter(Library::origin.eq(LibraryOrigin::OnDemand))
+        .count()
+        .await
+}
+
+#[laravel::test(app = enabled)]
+async fn an_unknown_name_registers_and_starts_one_run(_app: Application) -> laravel::Result<()> {
+    let _http = registries(mit());
+    let workflows = workflow::fake();
+
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+
+    let library = Library::first_where(Library::slug.eq("/acme/widget")).await?.unwrap();
+    assert_eq!(
+        (library.origin, library.repo_url.as_str()),
+        (LibraryOrigin::OnDemand, "https://github.com/acme/widget")
+    );
+    let version = library.versions().first_or_fail().await?;
+    workflows.assert_started_times::<IndexLibraryVersion>(1);
+    workflows.assert_started_where::<IndexLibraryVersion>(|run| run.library_version_id == version.id);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn two_concurrent_misses_share_one_run(_app: Application) -> laravel::Result<()> {
+    let _http = registries(mit());
+    let workflows = workflow::fake();
+
+    let (first, second) = task::join!(ondemand::request_by_name("widget"), ondemand::request_by_name("widget"));
+
+    assert_eq!((first?, second?), (pending("/acme/widget"), pending("/acme/widget")));
+    assert_eq!(on_demand_count().await?, 1);
+    workflows.assert_started_times::<IndexLibraryVersion>(1);
+    Ok(())
+}
+
+fn one_per_ip() -> Application {
+    on(&[("ONDEMAND_PER_IP_PER_HOUR", "1")])
+}
+
+#[laravel::test(app = one_per_ip)]
+async fn a_second_call_costs_no_quota_or_lookup(_app: Application) -> laravel::Result<()> {
+    let http = registries(mit());
+    let _workflows = workflow::fake();
+    ondemand::request_by_name("widget").await?;
+    let sent = http.sent().len();
+
+    for _ in 0..3 {
+        let Lookup::Pending { slug, .. } = ondemand::request_by_name("widget").await? else {
+            panic!("expected Pending");
+        };
+        assert_eq!(slug, "/acme/widget");
+    }
+    assert_eq!(http.sent().len(), sent, "no registry or GitHub request");
+    assert!(
+        matches!(ondemand::request_by_name("other").await?, Lookup::Throttled { .. }),
+        "the one lookup was spent"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_name_that_resolves_to_another_id_is_remembered(_app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "registry.npmjs.org/@acme%2Fwidget-js/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/acme/widget", mit())
+        .with("*", 404);
+    let _workflows = workflow::fake();
+    assert_eq!(
+        ondemand::request_by_name("@acme/widget-js").await?,
+        pending("/acme/widget")
+    );
+    let sent = http.sent().len();
+
+    assert!(matches!(
+        ondemand::request_by_name("@acme/widget-js").await?,
+        Lookup::Pending { .. }
+    ));
+    assert_eq!(http.sent().len(), sent);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn unknown_is_remembered(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*", 404);
+
+    assert_eq!(ondemand::request_by_name("nothing-here").await?, Lookup::Unknown);
+    let sent = http.sent().len();
+    assert!(sent > 0);
+    assert_eq!(ondemand::request_by_name("Nothing-Here").await?, Lookup::Unknown);
+    assert_eq!(http.sent().len(), sent, "the miss is cached");
+
+    app.travel(61.minutes());
+    assert_eq!(ondemand::request_by_name("nothing-here").await?, Lookup::Unknown);
+    assert!(http.sent().len() > sent, "looked up again after the TTL");
+    Ok(())
+}
+
+fn two_per_ip() -> Application {
+    on(&[("ONDEMAND_PER_IP_PER_HOUR", "2")])
+}
+
+#[laravel::test(app = two_per_ip)]
+async fn per_ip_limit(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 404);
+    context::add_hidden("client_net", "203.0.113.7");
+    assert_eq!(ondemand::request_by_name("first").await?, Lookup::Unknown);
+    assert_eq!(ondemand::request_by_name("second").await?, Lookup::Unknown);
+    let Lookup::Throttled { retry_after_seconds } = ondemand::request_by_name("third").await? else {
+        panic!("expected Throttled");
+    };
+    assert!(retry_after_seconds > 0);
+
+    context::add_hidden("client_net", "198.51.100.0/64");
+    assert_eq!(
+        ondemand::request_by_name("third").await?,
+        Lookup::Unknown,
+        "another network has its own quota"
+    );
+    Ok(())
+}
+
+fn two_in_all() -> Application {
+    on(&[("ONDEMAND_GLOBAL_PER_HOUR", "2")])
+}
+
+#[laravel::test(app = two_in_all)]
+async fn global_limit(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 404);
+    for (network, name) in [("203.0.113.1", "first"), ("203.0.113.2", "second")] {
+        context::add_hidden("client_net", network);
+        assert_eq!(ondemand::request_by_name(name).await?, Lookup::Unknown);
+    }
+    context::add_hidden("client_net", "203.0.113.3");
+    assert!(matches!(
+        ondemand::request_by_name("third").await?,
+        Lookup::Throttled { .. }
+    ));
+    Ok(())
+}
+
+fn one_pending() -> Application {
+    on(&[("ONDEMAND_MAX_PENDING", "1")])
+}
+
+#[laravel::test(app = one_pending)]
+async fn pending_cap(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/gadget/*",
+            json!({ "repository": "github:acme/gadget" }),
+        )
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/*", mit())
+        .with("*", 404);
+    let _workflows = workflow::fake();
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+
+    assert_eq!(ondemand::request_by_name("gadget").await?, Lookup::Busy);
+    assert_eq!(on_demand_count().await?, 1, "nothing more registered");
+    Ok(())
+}
+
+#[laravel::test(app = one_per_ip)]
+async fn hostile_names_never_reach_the_network(_app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let long = "a".repeat(5000);
+    for name in [
+        "react hooks",
+        long.as_str(),
+        "a\0b",
+        "../x",
+        "--upload-pack=x",
+        "p\u{0456}no",
+        "",
+        "   ",
+        "a:b",
+    ] {
+        assert_eq!(ondemand::request_by_name(name).await?, Lookup::Disabled, "{name:?}");
+    }
+    for id in [
+        "/websites/x",
+        "/github.com/o~n",
+        "/llmstxt/x",
+        "/a/--x",
+        "/github.com/x",
+    ] {
+        assert_eq!(
+            ondemand::request_by_id(&id.parse::<LibraryId>()?).await?,
+            Lookup::Disabled,
+            "{id}"
+        );
+    }
+    http.assert_nothing_sent();
+    let _http = client::fake().with("*", 404);
+    assert_eq!(
+        ondemand::request_by_name("real-name").await?,
+        Lookup::Unknown,
+        "no quota was used"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn rejected_is_cached_and_never_registered(_app: Application) -> laravel::Result<()> {
+    let http = registries(json!({ "stargazers_count": 5, "license": null }));
+    let workflows = workflow::fake();
+
+    let Lookup::Rejected { slug, reason } = ondemand::request_by_name("widget").await? else {
+        panic!("expected Rejected");
+    };
+    assert_eq!(slug, "/acme/widget");
+    assert!(reason.contains("licence"), "{reason}");
+    assert_eq!(on_demand_count().await?, 0);
+    let sent = http.sent().len();
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Rejected { .. }
+    ));
+    assert_eq!(http.sent().len(), sent);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn archived_proprietary_and_huge_repositories_are_rejected(_app: Application) -> laravel::Result<()> {
+    let _workflows = workflow::fake();
+    let _http = client::fake()
+        .with(
+            "api.github.com/repos/acme/old",
+            json!({ "stargazers_count": 5, "archived": true, "license": { "spdx_id": "MIT" } }),
+        )
+        .with(
+            "api.github.com/repos/acme/busl",
+            json!({ "stargazers_count": 5, "license": { "spdx_id": "BUSL-1.1" } }),
+        )
+        .with(
+            "api.github.com/repos/acme/huge",
+            json!({ "stargazers_count": 5, "size": 900_000, "license": { "spdx_id": "MIT" } }),
+        );
+    for (id, says) in [
+        ("/acme/old", "archived"),
+        ("/acme/busl", "BUSL-1.1"),
+        ("/acme/huge", "large"),
+    ] {
+        let Lookup::Rejected { reason, .. } = ondemand::request_by_id(&id.parse()?).await? else {
+            panic!("expected Rejected for {id}");
+        };
+        assert!(reason.contains(says), "{reason}");
+    }
+    assert_eq!(on_demand_count().await?, 0);
+    Ok(())
+}
+
+fn denying_acme() -> Application {
+    on(&[("ONDEMAND_DENY", "/acme/*")])
+}
+
+#[laravel::test(app = denying_acme)]
+async fn a_denied_library_is_rejected_without_a_licence_request(_app: Application) -> laravel::Result<()> {
+    let http = registries(mit());
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Rejected { .. }
+    ));
+    http.assert_not_sent(|request| request.url().contains("api.github.com/repos"));
+    assert_eq!(on_demand_count().await?, 0);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_name_that_resolves_to_a_known_library_is_ready(_app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/pinojs/pino",
+        title: "Pino logger",
+        state: LibraryState::Active,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Finalized, generation: 1 }).await?;
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/pino/*",
+            json!({ "repository": "git+https://github.com/pinojs/pino.git" }),
+        )
+        .with("*", 404);
+    let workflows = workflow::fake();
+
+    assert_eq!(
+        ondemand::request_by_name("pino").await?,
+        Lookup::Ready("/pinojs/pino".to_owned())
+    );
+    assert_eq!(Library::query().count().await?, 1);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+fn retry_in_an_hour_enabled() -> Application {
+    on(&[("ONDEMAND_RETRY_MINUTES", "60")])
+}
+
+#[laravel::test(app = retry_in_an_hour_enabled)]
+async fn retry_after_a_failed_run(app: Application) -> laravel::Result<()> {
+    widget(VersionState::Error, 0, Some("clone failed")).await?;
+    let http = client::fake();
+    let workflows = workflow::fake();
+
+    let Lookup::Failed {
+        slug,
+        reason,
+        retry_in_seconds,
+    } = ondemand::request_by_name("widget").await?
+    else {
+        panic!("expected Failed");
+    };
+    assert_eq!((slug.as_str(), reason.as_str()), ("/acme/widget", "clone failed"));
+    assert!(retry_in_seconds > 3000);
+    workflows.assert_nothing_started();
+
+    app.travel(61.minutes());
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    workflows.assert_started_times::<IndexLibraryVersion>(1);
+    assert_eq!(on_demand_count().await?, 1, "the library row is reused");
+    assert!(matches!(
+        status::status_of("/acme/widget").await?,
+        Some(Status::Pending { .. })
+    ));
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    workflows.assert_started_times::<IndexLibraryVersion>(1);
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn request_by_id_maps_to_github(_app: Application) -> laravel::Result<()> {
+    let http = registries(mit());
+    let workflows = workflow::fake();
+
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/widget/v2".parse()?).await?,
+        pending("/acme/widget")
+    );
+    workflows.assert_started_times::<IndexLibraryVersion>(1);
+    http.assert_not_sent(|request| request.url().contains("registry.npmjs.org"));
+
+    let mut operator = create!(Library::factory() { slug: "/acme/closed" }).await?;
+    update!(operator {
+        state: LibraryState::Disallowed
+    })
+    .await?;
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/closed".parse()?).await?,
+        Lookup::Disabled
+    );
+
+    let mut rejected =
+        create!(Library::factory() { slug: "/acme/proprietary", origin: LibraryOrigin::OnDemand }).await?;
+    create!(LibraryVersion::factory() { library: &rejected, state: VersionState::Error, error: "licence none is not an OSI-approved licence we index" }).await?;
+    update!(rejected {
+        state: LibraryState::Disallowed
+    })
+    .await?;
+    assert!(matches!(
+        ondemand::request_by_id(&"/acme/proprietary".parse()?).await?,
+        Lookup::Rejected { .. }
+    ));
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn an_id_github_does_not_have_is_unknown(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("api.github.com/repos/acme/ghost", 404);
+    assert_eq!(ondemand::request_by_id(&"/acme/ghost".parse()?).await?, Lookup::Unknown);
+    let sent = http.sent().len();
+    assert_eq!(ondemand::request_by_id(&"/acme/ghost".parse()?).await?, Lookup::Unknown);
+    assert_eq!(http.sent().len(), sent, "the miss is cached");
+    assert_eq!(on_demand_count().await?, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn disabled_by_default(_app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    assert_eq!(ondemand::request_by_name("widget").await?, Lookup::Disabled);
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/widget".parse()?).await?,
+        Lookup::Disabled
+    );
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_off_switch_mid_flight(_app: Application) -> laravel::Result<()> {
+    widget(VersionState::Queued, 0, None).await?;
+    let http = client::fake();
+    let workflows = workflow::fake();
+
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/widget".parse()?).await?,
+        pending("/acme/widget")
+    );
+    assert_eq!(ondemand::request_by_name("gadget").await?, Lookup::Disabled);
+    http.assert_nothing_sent();
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+#[laravel::test]
+async fn client_network_defaults_to_unknown(_app: Application) {
+    assert_eq!(ondemand::client_network(), "unknown");
+    context::add_hidden("client_net", "203.0.113.7");
+    assert_eq!(ondemand::client_network(), "203.0.113.7");
 }

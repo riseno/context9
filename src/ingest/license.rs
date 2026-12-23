@@ -74,3 +74,11 @@ pub fn known(key: &str) -> Option<&'static str> {
         id.eq_ignore_ascii_case(key) || id.strip_suffix("-only").is_some_and(|id| id.eq_ignore_ascii_case(key))
     })
 }
+
+/// Why a library under this licence (`None`: none found) is not indexed on demand.
+pub fn not_indexed(license: Option<&str>) -> String {
+    format!(
+        "licence {} is not an OSI-approved licence we index",
+        license.unwrap_or("none")
+    )
+}

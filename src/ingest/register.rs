@@ -7,7 +7,7 @@ use laravel::workflow::Started;
 
 use crate::ingest::host::Host;
 use crate::ingest::versions;
-use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource};
+use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionSource};
 
 /// The longest text a `string` column holds, as a slug or a clone URL.
 pub(crate) const MAX_COLUMN_CHARS: usize = 255;
@@ -57,6 +57,21 @@ pub async fn register(
     git_ref: Option<&str>,
     clone_url: Option<&str>,
 ) -> Result<Registered, RegisterError> {
+    register_from(LibraryOrigin::Operator, kind, target, git_ref, clone_url).await
+}
+
+/// [`register`] for a library an agent asked for that nobody had added.
+pub async fn register_on_demand(kind: LibraryKind, target: &str) -> Result<Registered, RegisterError> {
+    register_from(LibraryOrigin::OnDemand, kind, target, None, None).await
+}
+
+async fn register_from(
+    origin: LibraryOrigin,
+    kind: LibraryKind,
+    target: &str,
+    git_ref: Option<&str>,
+    clone_url: Option<&str>,
+) -> Result<Registered, RegisterError> {
     if kind != LibraryKind::Git && (git_ref.is_some() || clone_url.is_some()) {
         return Err(RegisterError::Invalid(
             "a ref and a clone URL apply to git libraries only".to_owned(),
@@ -90,6 +105,7 @@ pub async fn register(
         title,
         description: "",
         repo_url,
+        origin,
     })
     .await?;
     let version = create!(LibraryVersion {

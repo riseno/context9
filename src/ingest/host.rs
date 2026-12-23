@@ -67,15 +67,20 @@ pub struct RepoMeta {
 /// The repository's description, stars, default branch and license from its host's public API.
 /// Other hosts give `RepoMeta::default()` without any request. Callers treat an error as a warning.
 pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
+    Ok(find(repo_url).await?.unwrap_or_default())
+}
+
+/// [`metadata`], or `None` when the host's API says there is no such repository.
+pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
     let host = Host::from_url(repo_url);
     let Some((owner, name)) = owner_and_name(repo_url) else {
-        return Ok(RepoMeta::default());
+        return Ok(Some(RepoMeta::default()));
     };
     let api = match host {
         Host::GitHub => format!("https://api.github.com/repos/{owner}/{name}"),
         Host::GitLab => format!("https://gitlab.com/api/v4/projects/{owner}%2F{name}?license=true"),
         Host::Bitbucket => format!("https://api.bitbucket.org/2.0/repositories/{owner}/{name}"),
-        Host::Other => return Ok(RepoMeta::default()),
+        Host::Other => return Ok(Some(RepoMeta::default())),
     };
     let body = match host {
         Host::GitHub => github_api(&api).await?,
@@ -85,13 +90,13 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
         },
     };
     let Some(body) = body else {
-        return Ok(RepoMeta::default());
+        return Ok(None);
     };
     let text = |value: &Value| -> Option<String> {
         let text = value.as_str()?.trim();
         (!text.is_empty()).then(|| text.chars().take(500).collect())
     };
-    Ok(match host {
+    Ok(Some(match host {
         Host::GitHub => RepoMeta {
             description: text(&body["description"]),
             stars: body["stargazers_count"].as_i64(),
@@ -119,7 +124,7 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
             default_branch: text(&body["mainbranch"]["name"]),
             ..RepoMeta::default()
         },
-    })
+    }))
 }
 
 /// A GitHub API answer, `None` for a 404. With `GITHUB_TOKEN` set the request carries it as a

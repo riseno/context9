@@ -1,0 +1,362 @@
+//! A lookup of a library nobody added. The gates run cheapest first: the name's shape, a library
+//! already on its way, what earlier lookups remembered, the caller's and everyone's quota, the
+//! pending cap, then the registries, the operator's policy and the GitHub API, and only then a
+//! write: the library row and one queued index run.
+
+use std::time::Duration;
+
+use context9_core::LibraryId;
+use laravel::model::update;
+use laravel::rate_limit::{self, Limit};
+use laravel::time::ToSpan;
+use laravel::{cache, context, db};
+use serde::{Deserialize, Serialize};
+
+use crate::config::ingest::Ingest;
+use crate::config::ondemand::OnDemand;
+use crate::ingest::host::{self, Host};
+use crate::ingest::license;
+use crate::ingest::register::{self, RegisterError};
+use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
+use crate::ondemand::source::{self, Source};
+use crate::ondemand::status::{self, Status};
+use crate::ondemand::{name, policy};
+use crate::workflows::IndexLibraryVersion;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    /// Off, a name that is no package name, or an ID that must not start anything.
+    Disabled,
+    /// A served library to answer from instead.
+    Ready(String),
+    Pending {
+        slug: String,
+        eta_seconds: u64,
+    },
+    Failed {
+        slug: String,
+        reason: String,
+        retry_in_seconds: u64,
+    },
+    Rejected {
+        slug: String,
+        reason: String,
+    },
+    /// Nothing found; remembered for `ONDEMAND_MISS_TTL_MINUTES`.
+    Unknown,
+    Throttled {
+        retry_after_seconds: u64,
+    },
+    /// `ONDEMAND_MAX_PENDING` runs are already queued or indexing.
+    Busy,
+}
+
+/// What a lookup of a name or ID found, so the next one asks nobody.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "found", rename_all = "snake_case")]
+enum Remembered {
+    Unknown,
+    Rejected {
+        slug: String,
+        reason: String,
+    },
+    /// The name stands for this library.
+    Known {
+        slug: String,
+    },
+}
+
+/// A library the agent named, as `libraryName`, that no served library matches exactly.
+pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
+    let Some(name) = name::plausible(name) else {
+        return Ok(Lookup::Disabled);
+    };
+    if let Some(slug) = unserved_named(name).await?
+        && let Some(lookup) = known(&slug).await?
+    {
+        return Ok(lookup);
+    }
+    let config = OnDemand::current();
+    if !config.enabled {
+        return Ok(Lookup::Disabled);
+    }
+    let key = format!("ondemand:name:{}", name.to_lowercase());
+    if let Some(lookup) = remembered(&key).await? {
+        return Ok(lookup);
+    }
+    if let Some(throttled) = spend_quota(&config).await? {
+        return Ok(throttled);
+    }
+    if pending_cap_reached(&config).await? {
+        return Ok(Lookup::Busy);
+    }
+    let lookup = match source::resolve(name).await? {
+        Some(Source::Git { clone_url }) => add(LibraryKind::Git, &clone_url, &config).await?,
+        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, &config).await?,
+        None => Lookup::Unknown,
+    };
+    remember(&key, &lookup, &config).await?;
+    Ok(lookup)
+}
+
+/// A library ID the agent asked for that is not served: `/owner/name` is looked for on GitHub.
+/// IDs of the other kinds and hosts, and of operator libraries, start nothing.
+pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
+    let slug = id.slug();
+    if let Some(library) = Library::first_where(Library::slug.eq(&slug)).await? {
+        return Ok(match library.origin {
+            LibraryOrigin::OnDemand => known(&slug).await?.unwrap_or(Lookup::Unknown),
+            LibraryOrigin::Operator => Lookup::Disabled,
+        });
+    }
+    let config = OnDemand::current();
+    let Some((owner, name)) = name::github_repo(id).filter(|_| config.enabled) else {
+        return Ok(Lookup::Disabled);
+    };
+    let key = format!("ondemand:id:{slug}");
+    if let Some(lookup) = remembered(&key).await? {
+        return Ok(lookup);
+    }
+    if let Some(throttled) = spend_quota(&config).await? {
+        return Ok(throttled);
+    }
+    if pending_cap_reached(&config).await? {
+        return Ok(Lookup::Busy);
+    }
+    let lookup = add(LibraryKind::Git, &format!("https://github.com/{owner}/{name}"), &config).await?;
+    remember(&key, &lookup, &config).await?;
+    Ok(lookup)
+}
+
+/// The caller's network, as the `client_network` middleware put it in the context.
+pub fn client_network() -> String {
+    context::get_hidden::<String>("client_net").unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// The library an earlier lookup of this name registered and that is not served yet.
+// ponytail: reads every unserved on-demand library and matches in Rust; ceiling: thousands of
+// them (rejected ones stay), add a normalized-name column if this read grows slow.
+async fn unserved_named(name: &str) -> laravel::Result<Option<String>> {
+    let rows = db::query!(
+        "SELECT l.slug, l.title FROM libraries l
+         JOIN library_versions v ON v.library_id = l.id AND v.is_default
+         WHERE l.origin = 'on_demand' AND v.generation = 0
+         ORDER BY l.id"
+    )
+    .select()
+    .await?;
+    for row in &rows {
+        let (slug, title): (String, String) = (row.try_get("slug")?, row.try_get("title")?);
+        if name::is_match(name, &title, &slug) {
+            return Ok(Some(slug));
+        }
+    }
+    Ok(None)
+}
+
+async fn remembered(key: &str) -> laravel::Result<Option<Lookup>> {
+    Ok(match cache::get::<Remembered>(key).await? {
+        None => None,
+        Some(Remembered::Unknown) => Some(Lookup::Unknown),
+        Some(Remembered::Rejected { slug, reason }) => Some(Lookup::Rejected { slug, reason }),
+        // A library removed since is looked up again.
+        Some(Remembered::Known { slug }) => known(&slug).await?,
+    })
+}
+
+async fn remember(key: &str, lookup: &Lookup, config: &OnDemand) -> laravel::Result<()> {
+    let (found, minutes) = match lookup {
+        Lookup::Unknown => (Remembered::Unknown, config.miss_ttl_minutes),
+        Lookup::Rejected { slug, reason } => (
+            Remembered::Rejected {
+                slug: slug.clone(),
+                reason: reason.clone(),
+            },
+            config.reject_ttl_hours.saturating_mul(60),
+        ),
+        Lookup::Ready(slug) | Lookup::Pending { slug, .. } | Lookup::Failed { slug, .. } => {
+            (Remembered::Known { slug: slug.clone() }, config.miss_ttl_minutes)
+        }
+        Lookup::Disabled | Lookup::Throttled { .. } | Lookup::Busy => return Ok(()),
+    };
+    cache::put(key, found, Duration::from_secs(minutes.saturating_mul(60))).await
+}
+
+/// One attempt against the caller's network's hourly quota, then against everyone's.
+async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
+    let per_hour = |max: u64| Limit::per_hour(u32::try_from(max).unwrap_or(u32::MAX).max(1));
+    let limits = [
+        (
+            format!("ondemand:ip:{}", client_network()),
+            per_hour(config.per_ip_per_hour),
+        ),
+        ("ondemand:global".to_owned(), per_hour(config.global_per_hour)),
+    ];
+    for (key, limit) in limits {
+        if let Err(throttled) = rate_limit::attempt(&key, limit).await? {
+            return Ok(Some(Lookup::Throttled {
+                retry_after_seconds: throttled.retry_after().as_secs().max(1),
+            }));
+        }
+    }
+    Ok(None)
+}
+
+async fn pending_cap_reached(config: &OnDemand) -> laravel::Result<bool> {
+    let rows = db::query!(
+        "SELECT count(*) AS pending FROM library_versions v JOIN libraries l ON l.id = v.library_id
+         WHERE l.origin = 'on_demand' AND v.generation = 0 AND v.state IN ('queued', 'indexing')"
+    )
+    .select()
+    .await?;
+    let pending: i64 = rows.first().map(|row| row.try_get("pending")).transpose()?.unwrap_or(0);
+    Ok(u64::try_from(pending).unwrap_or(0) >= config.max_pending)
+}
+
+/// The lookup for a library that has a row: its status, or a new run once a failed one is due
+/// again. `None` when there is no such library.
+async fn known(slug: &str) -> laravel::Result<Option<Lookup>> {
+    match status::status_of(slug).await? {
+        Some(Status::RetryDue) => locked(slug, || existing(slug)).await,
+        status => Ok(status.map(|status| lookup_of(slug, status))),
+    }
+}
+
+/// [`known`] for a caller holding the library's lock.
+async fn existing(slug: &str) -> laravel::Result<Option<Lookup>> {
+    match status::status_of(slug).await? {
+        Some(Status::RetryDue) => restart(slug).await.map(Some),
+        status => Ok(status.map(|status| lookup_of(slug, status))),
+    }
+}
+
+fn lookup_of(slug: &str, status: Status) -> Lookup {
+    let slug = slug.to_owned();
+    match status {
+        Status::Ready => Lookup::Ready(slug),
+        Status::Pending { eta_seconds } => Lookup::Pending { slug, eta_seconds },
+        Status::Failed {
+            reason,
+            retry_in_seconds,
+        } => Lookup::Failed {
+            slug,
+            reason,
+            retry_in_seconds,
+        },
+        Status::Rejected { reason } => Lookup::Rejected { slug, reason },
+        Status::RetryDue => unreachable!("a due retry is restarted, not reported"),
+    }
+}
+
+/// Runs `work` holding the library's lock, so two lookups of one library never both register it
+/// or both restart it; the second then finds what the first did.
+async fn locked<F, Fut, T>(slug: &str, work: F) -> laravel::Result<T>
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = laravel::Result<T>>,
+{
+    cache::lock(&format!("ondemand:add:{slug}"), 2.minutes())?
+        .block(30.seconds())
+        .get(work)
+        .await
+}
+
+/// The found source as a library: an existing one's status, else the operator's policy and the
+/// GitHub API's view, then the library row and its first run.
+async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Result<Lookup> {
+    let Ok(slug) = register::slug_for(kind, target) else {
+        return Ok(Lookup::Unknown);
+    };
+    locked(&slug, || async {
+        if let Some(lookup) = existing(&slug).await? {
+            return Ok(lookup);
+        }
+        if !policy::slug_allowed(&slug, config) {
+            return Ok(rejected(&slug, "it is not allowed on this server"));
+        }
+        if kind == LibraryKind::Git
+            && let Some(lookup) = precheck(target, &slug).await
+        {
+            return Ok(lookup);
+        }
+        start(kind, target, config).await
+    })
+    .await
+}
+
+/// What GitHub already says about the repository, so a clone that the pipeline's licence check
+/// would refuse is never made. A failed API call (60 an hour without `GITHUB_TOKEN`) proves
+/// nothing: the pipeline still checks the cloned licence file.
+async fn precheck(clone_url: &str, slug: &str) -> Option<Lookup> {
+    if Host::from_url(clone_url) != Host::GitHub {
+        return None;
+    }
+    let meta = match host::find(clone_url).await {
+        Ok(Some(meta)) => meta,
+        Ok(None) => return Some(Lookup::Unknown),
+        Err(_) => return None,
+    };
+    let max_kb = Ingest::current().max_clone_bytes / 1024;
+    let reason = if meta.archived {
+        "the repository is archived".to_owned()
+    } else if meta.size_kb.is_some_and(|kb| u64::try_from(kb).unwrap_or(0) > max_kb) {
+        "the repository is larger than this server's clone limit".to_owned()
+    } else if meta.license.as_deref().and_then(license::known).is_none() {
+        license::not_indexed(meta.license.as_deref())
+    } else {
+        return None;
+    };
+    Some(rejected(slug, &reason))
+}
+
+fn rejected(slug: &str, reason: &str) -> Lookup {
+    Lookup::Rejected {
+        slug: slug.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
+async fn start(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Result<Lookup> {
+    let registered = match register::register_on_demand(kind, target).await {
+        Ok(registered) => registered,
+        Err(RegisterError::Other(error)) => return Err(error),
+        // Taken by another repository's URL, or not a repository after all.
+        Err(RegisterError::Exists(_) | RegisterError::Invalid(_)) => return Ok(Lookup::Unknown),
+    };
+    let id = registered.version.id;
+    IndexLibraryVersion::new(id)
+        .start()
+        .unique(format!("index.{id}"))
+        .await?;
+    Ok(Lookup::Pending {
+        slug: registered.library.slug,
+        eta_seconds: config.eta_seconds,
+    })
+}
+
+/// Starts the failed first run again: the version is queued anew, so it reads as pending.
+async fn restart(slug: &str) -> laravel::Result<Lookup> {
+    let config = OnDemand::current();
+    if !config.enabled {
+        return Ok(Lookup::Disabled);
+    }
+    let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
+    let mut version = LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+        .first_or_fail()
+        .await?;
+    update!(version {
+        state: VersionState::Queued,
+        error: None::<String>,
+    })
+    .await?;
+    let id = version.id;
+    IndexLibraryVersion::new(id)
+        .start()
+        .unique(format!("index.{id}"))
+        .await?;
+    Ok(Lookup::Pending {
+        slug: slug.to_owned(),
+        eta_seconds: config.eta_seconds,
+    })
+}

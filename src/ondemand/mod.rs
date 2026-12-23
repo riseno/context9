@@ -3,5 +3,8 @@
 pub mod name;
 pub mod policy;
 pub mod registry;
+mod request;
 pub mod source;
 pub mod status;
+
+pub use request::{Lookup, client_network, request_by_id, request_by_name};
