@@ -29,6 +29,8 @@ pub struct Snippet {
     pub token_count: i32,
     pub position: i32,
     pub content_hash: String,
+    /// See `ingest::embedding::hash`; `None` on rows from before it existed, never reused.
+    pub embed_hash: Option<String>,
     pub embedding: Option<Vector>,
 
     #[belongs_to]

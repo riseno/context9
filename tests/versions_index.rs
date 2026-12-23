@@ -3,7 +3,7 @@ mod support;
 use std::process::Command;
 
 use app::ingest::versions;
-use app::ingest::{pipeline, register};
+use app::ingest::{embedding, pipeline, register};
 use app::models::{
     Document, IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, VersionSource, VersionState,
 };
@@ -280,7 +280,7 @@ async fn reindexing_one_version_leaves_the_others_serving(app: Application) -> l
     repo.advance(&[("docs/guide.md", NEW)]);
 
     let staged = pipeline::fetch_and_stage(latest.id, "by-hand").await?;
-    app::ingest::pipeline::embed_pending(latest.id, staged.generation).await?;
+    embedding::embed_pending(latest.id, staged.generation).await?;
 
     assert_eq!(staged.generation, 2);
     assert!(
@@ -312,7 +312,7 @@ async fn unfinalized_version_is_never_served(app: Application) -> laravel::Resul
     index(&app, latest.id).await;
 
     let staged = pipeline::fetch_and_stage(v1.id, "by-hand").await?;
-    pipeline::embed_pending(v1.id, staged.generation).await?;
+    embedding::embed_pending(v1.id, staged.generation).await?;
 
     assert!(documents(v1.id, 1).await? > 0, "rows are staged");
     let results = retrieval::resolve_libraries("demo", "guide", 10).await?;

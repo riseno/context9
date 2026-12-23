@@ -8,8 +8,9 @@ use laravel::{task, workflow};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ai::{self, Input};
+use crate::config::embeddings::Embeddings;
 use crate::config::ingest::Ingest;
+use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
@@ -36,11 +37,11 @@ pub struct Staged {
     /// Versions `previousVersions` added, indexed once this run finalizes.
     #[serde(default)]
     pub new_versions: Vec<u64>,
+    /// Filled in after the embed step, for the run's stats.
+    #[serde(default)]
+    pub embedding: Embedded,
 }
 
-const EMBED_BATCH: u64 = 64;
-// ponytail: a character cap keeps CPU embedding time bounded; nomic-embed-text truncates at 2048 tokens anyway.
-const MAX_EMBED_CHARS: usize = 6000;
 const INSERT_CHUNK: usize = 1000;
 /// `documents.path` holds at most this.
 const MAX_PATH_BYTES: usize = 1024;
@@ -218,6 +219,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
     let host = Host::from_url(base);
     let config = Ingest::current();
     let max_file_bytes = config.max_file_bytes;
+    let embeddings = Embeddings::current();
     db::transaction(async |_| {
         // Two versions staging at once must not both fit under the cap; the lock ends with the
         // transaction.
@@ -280,6 +282,10 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
                             token_count: i32::try_from(snippet.token_count).unwrap_or(i32::MAX),
                             position: position,
                             content_hash: sha256(snippet.content.as_bytes()),
+                            embed_hash: embedding::hash(
+                                &embeddings,
+                                &embedding::text(&snippet.title, &snippet.description, &snippet.content),
+                            ),
                         }
                     })
                     .collect();
@@ -312,32 +318,6 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         Ok(staged)
     })
     .await
-}
-
-/// Embeds the generation's snippets that have no embedding yet; safe to re-run. Returns the count.
-pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<u64> {
-    let mut embedded = 0;
-    loop {
-        let batch = Snippet::query()
-            .filter(
-                Snippet::library_version_id.eq(version_id)
-                    & Snippet::generation.eq(generation)
-                    & Snippet::embedding.is_null(),
-            )
-            .order_by(Snippet::id)
-            .limit(EMBED_BATCH)
-            .get()
-            .await?;
-        if batch.is_empty() {
-            return Ok(embedded);
-        }
-        let texts: Vec<String> = batch.iter().map(embedding_text).collect();
-        let vectors = ai::embed(&texts, Input::Document).await?;
-        for (mut snippet, vector) in batch.into_iter().zip(vectors) {
-            update!(snippet { embedding: vector }).await?;
-            embedded += 1;
-        }
-    }
 }
 
 /// Serves the staged generation and deletes the previous one, in one transaction. The default
@@ -421,11 +401,6 @@ pub async fn fail(version_id: u64, message: &str) -> laravel::Result<()> {
     })
     .await?;
     Ok(())
-}
-
-fn embedding_text(snippet: &Snippet) -> String {
-    let text = format!("{}\n{}\n{}", snippet.title, snippet.description, snippet.content);
-    text.chars().take(MAX_EMBED_CHARS).collect()
 }
 
 fn sha256(bytes: &[u8]) -> String {

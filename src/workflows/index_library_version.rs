@@ -1,7 +1,7 @@
 use laravel::queue::Queueable;
 use laravel::workflow::{Run, StepFailed, workflow};
 
-use crate::ingest::pipeline;
+use crate::ingest::{embedding, pipeline};
 
 /// Indexes one library version: fetch and parse, embed, then swap the served generation. Steps
 /// record only counts, since a later step may run on another worker without the checkout.
@@ -35,10 +35,11 @@ impl IndexLibraryVersion {
         let id = self.library_version_id;
         let run_id = run.id().to_string();
 
-        let staged = run
+        let mut staged = run
             .step("fetch and parse", pipeline::fetch_and_stage(id, &run_id))
             .await?;
-        run.step("embed", pipeline::embed_pending(id, staged.generation))
+        staged.embedding = run
+            .step("embed", embedding::embed_pending(id, staged.generation))
             .await?;
         run.step("finalize", pipeline::finalize(id, &staged)).await?;
         Ok(())
