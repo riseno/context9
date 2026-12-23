@@ -189,6 +189,80 @@ async fn repo_without_docs_errors(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn repo_without_snippets_errors(app: Application) -> laravel::Result<()> {
+    let repo = Repo::new(&[("README.md", "# Demo\n\nShort.\n"), ("docs/a.md", "# A\n## B\n")]);
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.error.as_deref(), Some("no documentation snippets found"));
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Queued
+    );
+    app.assert_database_empty("documents").await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn oversized_code_block_is_cut_to_fit(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    // About 957 KB of distinct hash-like words: Postgres can't hold their tsvector in 1 MB.
+    let words: Vec<String> = (1..=29_000u128)
+        .map(|i| format!("{:032x}", i.wrapping_mul(0x9e37_79b9_7f4a_7c15_f39c_c060_5ced_c835)))
+        .collect();
+    let repo = Repo::new(&[(
+        "docs/hashes.md",
+        &format!("# Hashes\n\n```\n{}\n```\n", words.join(" ")),
+    )]);
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+
+    let snippets = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id))
+        .get()
+        .await?;
+    assert_eq!(snippets.len(), 1);
+    assert!(
+        snippets[0].content.len() <= 16_000,
+        "{} bytes",
+        snippets[0].content.len()
+    );
+    assert!(snippets[0].token_count <= 4000);
+    Ok(())
+}
+
+#[laravel::test]
+async fn commit_sha_changes_only_when_a_run_finalizes(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_for(&repo.url()).await?;
+    let index = || IndexLibraryVersion {
+        library_version_id: version.id,
+    };
+
+    app.workflow(index()).with_step("finalize", ()).await.assert_completed();
+    assert_eq!(LibraryVersion::find_or_fail(version.id).await?.commit_sha, None);
+
+    app.workflow(index()).await.assert_completed();
+    assert_eq!(
+        LibraryVersion::find_or_fail(version.id).await?.commit_sha,
+        Some(repo.head())
+    );
+    Ok(())
+}
+
+#[laravel::test]
 async fn library_add_command_creates_rows_and_starts_workflow(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let repo = docs_repo();

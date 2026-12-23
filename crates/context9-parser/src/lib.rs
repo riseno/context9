@@ -39,7 +39,8 @@ pub struct ParsedDoc {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ParseOptions {
-    /// Prose sections longer than this split at block boundaries. Code is never split.
+    /// Prose sections longer than this split at block boundaries. Code blocks and single prose
+    /// blocks are never split; past `MAX_CONTENT_TOKENS` they are cut.
     pub max_snippet_tokens: u32,
 }
 
@@ -51,12 +52,21 @@ impl Default for ParseOptions {
     }
 }
 
+/// Snippet content past this is cut, so one snippet fits an answer's token budget and Postgres'
+/// 1 MB tsvector limit.
+const MAX_CONTENT_TOKENS: u32 = 4000;
 const MIN_PROSE_CHARS: usize = 40;
 const MAX_DESCRIPTION_CHARS: usize = 500;
+const MAX_TITLE_CHARS: usize = 200;
 
 // ponytail: 4 bytes per token approximates BPE tokenizers; swap for a real tokenizer if budgets drift.
 pub fn count_tokens(text: &str) -> u32 {
     u32::try_from(text.len().div_ceil(4)).unwrap_or(u32::MAX)
+}
+
+/// The longest prefix of `text` within `tokens`, by `count_tokens`' estimate.
+pub fn truncate_to_tokens(text: &str, tokens: u32) -> &str {
+    &text[..text.floor_char_boundary(tokens as usize * 4)]
 }
 
 pub fn parse_markdown(source: &str, options: &ParseOptions) -> ParsedDoc {
@@ -171,6 +181,7 @@ impl<'a> Sections<'a> {
     }
 
     fn set_heading(&mut self, level: HeadingLevel, text: &str) {
+        let text = &truncate(text, MAX_TITLE_CHARS);
         if level == HeadingLevel::H1 && self.first_h1.is_none() && !text.is_empty() {
             self.first_h1 = Some(text.to_owned());
         }
@@ -188,6 +199,7 @@ impl<'a> Sections<'a> {
         if code.trim().is_empty() {
             return;
         }
+        let code = truncate_to_tokens(code, MAX_CONTENT_TOKENS);
         self.snippets.push(Snippet {
             kind: SnippetKind::Code,
             title: self.title.clone(),
@@ -236,7 +248,8 @@ impl<'a> Sections<'a> {
         self.push_info(chunk);
     }
 
-    fn push_info(&mut self, content: String) {
+    fn push_info(&mut self, mut content: String) {
+        content.truncate(truncate_to_tokens(&content, MAX_CONTENT_TOKENS).len());
         self.snippets.push(Snippet {
             kind: SnippetKind::Info,
             title: self.title.clone(),
@@ -261,7 +274,7 @@ fn split_front_matter(source: &str) -> (Option<String>, &str) {
             let title = rest[..offset]
                 .lines()
                 .find_map(|line| line.strip_prefix("title:"))
-                .map(|value| value.trim().trim_matches(['"', '\'']).to_owned())
+                .map(|value| truncate(value.trim().trim_matches(['"', '\'']), MAX_TITLE_CHARS))
                 .filter(|value| !value.is_empty());
             return (title, &rest[offset + line.len()..]);
         }

@@ -19,6 +19,8 @@ use crate::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, S
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Staged {
     pub generation: i32,
+    /// Written to the version on finalize, so a failed run leaves the served commit's SHA.
+    pub commit_sha: String,
     pub documents: u64,
     pub snippets: u64,
     pub tokens: u64,
@@ -77,15 +79,12 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         default_branch
     })
     .await?;
-    update!(version {
-        commit_sha: checkout.commit_sha.clone()
-    })
-    .await?;
 
     stage(&library, version_id, &checkout, &files, generation).await
 }
 
-/// Inserts one document row per file and its snippets, with no embeddings yet.
+/// Inserts one document row per file and its snippets, with no embeddings yet. Fails, staging
+/// nothing, when the files hold no snippets.
 pub async fn stage(
     library: &Library,
     version_id: u64,
@@ -97,6 +96,7 @@ pub async fn stage(
     db::transaction(async |_| {
         let mut staged = Staged {
             generation,
+            commit_sha: checkout.commit_sha.clone(),
             ..Staged::default()
         };
         for file in files {
@@ -152,6 +152,9 @@ pub async fn stage(
                 .map(|snippet| u64::from(snippet.token_count))
                 .sum::<u64>();
         }
+        if staged.snippets == 0 {
+            return Err(workflow::fatal(laravel::Error::msg("no documentation snippets found")));
+        }
         Ok(staged)
     })
     .await
@@ -192,6 +195,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
         update!(version {
             generation: staged.generation,
+            commit_sha: staged.commit_sha.as_str(),
             state: VersionState::Finalized,
             error: None::<String>,
             total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),

@@ -85,7 +85,14 @@ fn tricky_inputs_do_not_panic() {
     let big = format!("```\n{}\n```\n", "x".repeat(5 * 1024 * 1024));
     let big = parse(&big);
     assert_eq!(big.snippets.len(), 1);
-    assert_eq!(big.snippets[0].content.len(), 5 * 1024 * 1024);
+    assert_eq!(big.snippets[0].content.len(), 16_000);
+    assert_eq!(big.snippets[0].token_count, 4000);
+
+    let long = parse(&format!("# {}\n\n{}\n", "t".repeat(1000), "word ".repeat(1_000_000)));
+    assert_eq!(long.title.as_deref().map(str::len), Some(200));
+    assert_eq!(long.snippets.len(), 1);
+    assert_eq!(long.snippets[0].title.len(), 200);
+    assert_eq!(long.snippets[0].content.len(), 16_000);
 
     assert!(parse("```rust\n```\n").snippets.is_empty());
 }
