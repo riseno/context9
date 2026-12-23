@@ -37,6 +37,11 @@ async fn private_and_special_addresses_are_rejected(_app: Application) -> larave
         "https://[::ffff:100.64.0.1]/",
         "https://0.0.0.0/",
         "https://localhost/",
+        // 10.0.0.1 inside NAT64, IPv4-compatible and 6to4 addresses, and a site-local one.
+        "https://[64:ff9b::a00:1]/",
+        "https://[::a00:1]/",
+        "https://[2002:a00:1::1]/",
+        "https://[fec0::1]/",
     ] {
         let error = net::check_url(url).await.expect_err(url);
         assert!(error.to_string().contains("private or local"), "{url}: {error}");
@@ -47,6 +52,10 @@ async fn private_and_special_addresses_are_rejected(_app: Application) -> larave
     assert!(net::check_url("https://user:pw@93.184.216.34/").await.is_err());
     assert!(net::check_url("ftp://93.184.216.34/").await.is_err());
 
+    assert!(
+        net::check_url("https://[64:ff9b::5db8:d822]/").await.is_ok(),
+        "NAT64 of a public address"
+    );
     let (url, addresses) = net::check_url("https://93.184.216.34/x").await?;
     assert_eq!(url.path(), "/x");
     assert_eq!(addresses, ["93.184.216.34:443".parse()?]);

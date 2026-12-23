@@ -97,7 +97,24 @@ fn is_private_v4(ip: Ipv4Addr) -> bool {
 }
 
 fn is_private_v6(ip: Ipv6Addr) -> bool {
-    ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast()
+    // NAT64 (`64:ff9b::/96`), IPv4-compatible (`::/96`) and 6to4 (`2002::/16`) addresses reach the
+    // IPv4 address they hold.
+    let octets = ip.octets();
+    let embedded = match ip.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, _, _] | [0, 0, 0, 0, 0, 0, _, _] => Some([12, 13, 14, 15]),
+        [0x2002, ..] => Some([2, 3, 4, 5]),
+        _ => None,
+    };
+    if let Some(indexes) = embedded {
+        return is_private_v4(Ipv4Addr::from(indexes.map(|index| octets[index])));
+    }
+    let site_local = ip.segments()[0] & 0xffc0 == 0xfec0;
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_unique_local()
+        || ip.is_unicast_link_local()
+        || ip.is_multicast()
+        || site_local
 }
 
 /// The page, or the status of a 4xx/5xx answer, with [`fetch`]'s checks.
@@ -130,7 +147,8 @@ async fn hop(url: Url, addresses: Vec<SocketAddr>, max_bytes: u64) -> laravel::R
     let response = client::get(url.as_str())
         .user_agent(USER_AGENT)
         .configure_transport(move |transport| {
-            let transport = transport.redirect(reqwest::redirect::Policy::none());
+            // A proxy would resolve the host itself, ignoring the checked addresses.
+            let transport = transport.redirect(reqwest::redirect::Policy::none()).no_proxy();
             if addresses.is_empty() {
                 transport
             } else {

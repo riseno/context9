@@ -1,7 +1,9 @@
+use std::fmt;
+
 use laravel::config::Section;
 
 /// Limits for fetching repositories to index.
-#[derive(Debug, Clone, Section)]
+#[derive(Clone, Section)]
 pub struct Ingest {
     /// Scratch directory for checkouts, relative to the base path unless absolute.
     #[env("INGEST_WORK_DIR", default = "storage/app/ingest")]
@@ -47,5 +49,28 @@ pub struct Ingest {
 impl Ingest {
     pub fn current() -> Ingest {
         laravel::config().section::<Ingest>().clone()
+    }
+}
+
+/// Every field but the admin token, which is a secret.
+impl fmt::Debug for Ingest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ingest")
+            .field("work_dir", &self.work_dir)
+            .field("allow_local", &self.allow_local)
+            .field("clone_timeout_seconds", &self.clone_timeout_seconds)
+            .field("max_files", &self.max_files)
+            .field("max_file_bytes", &self.max_file_bytes)
+            .field("max_total_bytes", &self.max_total_bytes)
+            .field("max_clone_bytes", &self.max_clone_bytes)
+            .field("max_spec_bytes", &self.max_spec_bytes)
+            .field("http_timeout_seconds", &self.http_timeout_seconds)
+            .field("max_redirects", &self.max_redirects)
+            .field("crawl_max_pages", &self.crawl_max_pages)
+            .field("crawl_max_depth", &self.crawl_max_depth)
+            .field("crawl_max_seconds", &self.crawl_max_seconds)
+            .field("crawl_delay_ms", &self.crawl_delay_ms)
+            .field("admin_token", &"[redacted]")
+            .finish()
     }
 }

@@ -1,5 +1,6 @@
 mod support;
 
+use app::config::ingest::Ingest;
 use app::models::{Library, LibraryVersion};
 use app::workflows::IndexLibraryVersion;
 use laravel::testing::TestResponse;
@@ -190,4 +191,11 @@ async fn eleventh_request_in_a_minute_is_429(app: Application) {
     }
     let limited = add(&app, "svn", json!({ "url": "https://github.com/acme/demo" })).await;
     assert_error(&limited, 429, "rate_limited");
+}
+
+#[laravel::test(app = admin)]
+fn the_config_never_prints_the_token(_app: Application) {
+    let printed = format!("{:?}", Ingest::current());
+    assert!(printed.contains("admin_token"), "{printed}");
+    assert!(!printed.contains(TOKEN), "{printed}");
 }

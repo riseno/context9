@@ -10,7 +10,7 @@ pub const FILES: [&str; 5] = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING",
 const MAX_BYTES: u64 = 64 * 1024;
 
 /// Each license's SPDX identifier, the phrase that names it, and a phrase it must also hold.
-const LICENSES: [(&str, &str, Option<&str>); 11] = [
+const LICENSES: [(&str, &str, Option<&str>); 12] = [
     ("MIT", "permission is hereby granted, free of charge", None),
     ("Apache-2.0", "apache license", Some("version 2.0")),
     (
@@ -32,6 +32,11 @@ const LICENSES: [(&str, &str, Option<&str>); 11] = [
     ("GPL-3.0-only", "gnu general public license", Some("version 3")),
     ("GPL-2.0-only", "gnu general public license", Some("version 2")),
     ("LGPL-3.0-only", "gnu lesser general public license", Some("version 3")),
+    (
+        "LGPL-2.1-only",
+        "gnu lesser general public license",
+        Some("version 2.1"),
+    ),
     ("AGPL-3.0-only", "gnu affero general public license", Some("version 3")),
     ("BSL-1.0", "boost software license", None),
 ];

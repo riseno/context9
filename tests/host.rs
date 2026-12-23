@@ -232,6 +232,10 @@ fn licenses_are_told_apart_by_their_first_phrase() {
             Some("LGPL-3.0-only"),
         ),
         (
+            "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999\n\n[This is the first released version of the Lesser GPL. It also counts as the successor of the GNU Library Public License, version 2, hence the version number 2.1.]\n\nthe GNU General Public License".to_owned(),
+            Some("LGPL-2.1-only"),
+        ),
+        (
             "GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007\n\nthe GNU General Public License".to_owned(),
             Some("AGPL-3.0-only"),
         ),

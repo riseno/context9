@@ -21,7 +21,9 @@ pub fn read_bounded(path: &Path, max: u64) -> io::Result<Vec<u8>> {
 pub fn read_head(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     regular(&std::fs::symlink_metadata(path)?)?;
     let file = File::open(path)?;
-    // The path could have been swapped after the first check; this one is on the open file.
+    // The path could have been swapped after the first check; this one is on the open file, so it
+    // refuses a FIFO or device swapped in. A symlink to a regular file swapped in would be followed:
+    // nothing can make one, as checkouts write no symlinks and fetched pages are files we write.
     regular(&file.metadata()?)?;
     let mut bytes = Vec::new();
     file.take(max).read_to_end(&mut bytes)?;
