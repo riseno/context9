@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::{ParseOptions, ParsedDoc, parse_markdown};
+use crate::{ParseOptions, ParsedDoc, fence_for, fence_language, parse_markdown};
 
 const MAX_CELLS: usize = 10_000;
 
@@ -20,12 +20,7 @@ pub fn parse_ipynb(source: &str, options: &ParseOptions) -> ParsedDoc {
         .into_iter()
         .find_map(|pointer| notebook.pointer(pointer).and_then(Value::as_str))
         .and_then(|name| name.split_whitespace().next())
-        .filter(|name| {
-            name.len() <= 30
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '#' | '-' | '_' | '.'))
-        })
+        .and_then(fence_language)
         .unwrap_or("python");
 
     let mut markdown = String::new();
@@ -36,8 +31,7 @@ pub fn parse_ipynb(source: &str, options: &ParseOptions) -> ParsedDoc {
         match cell.get("cell_type").and_then(Value::as_str) {
             Some("markdown") => markdown.push_str(&text),
             Some("code") => {
-                let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-                let fence = "`".repeat(longest.max(2) + 1);
+                let fence = fence_for(&text);
                 markdown.push_str(&format!("{fence}{language}\n{}\n{fence}", text.trim_end()));
             }
             _ => continue,

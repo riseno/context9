@@ -1,6 +1,6 @@
 //! MDX: Markdown with ESM statements and JSX components, reduced to its Markdown.
 
-use crate::{ParseOptions, ParsedDoc, parse_markdown, split_front_matter};
+use crate::{ParseOptions, ParsedDoc, cap_indent, parse_markdown, split_front_matter};
 
 /// A multi-line `import` or `export` statement ends within this many lines, or it isn't one.
 const MAX_STATEMENT_LINES: usize = 50;
@@ -95,17 +95,6 @@ fn closes_fence(line: &str, marker: char, run: usize) -> bool {
 fn dedent(line: &str, indent: usize) -> &str {
     let spaces = line.len() - line.trim_start_matches(' ').len();
     &line[spaces.min(indent)..]
-}
-
-/// MDX has no indented code blocks, so indentation past three spaces (often a JSX child's) is
-/// cut to three, which CommonMark reads as prose or a list continuation.
-fn cap_indent(line: &str) -> String {
-    let content = line.trim_start_matches([' ', '\t']);
-    let width: usize = line[..line.len() - content.len()]
-        .chars()
-        .map(|c| if c == '\t' { 4 } else { 1 })
-        .sum();
-    format!("{}{content}", " ".repeat(width.min(3)))
 }
 
 fn strip_jsx(text: &str) -> String {

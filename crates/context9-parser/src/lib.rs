@@ -3,6 +3,7 @@
 mod format;
 mod ipynb;
 mod mdx;
+mod rst;
 
 use std::ops::Range;
 
@@ -12,6 +13,7 @@ use serde::Serialize;
 pub use format::{Format, parse};
 pub use ipynb::parse_ipynb;
 pub use mdx::parse_mdx;
+pub use rst::parse_rst;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -319,6 +321,29 @@ fn slug(heading: &str) -> String {
             _ => None,
         })
         .collect()
+}
+
+/// Indentation past three spaces cut to three, so CommonMark reads the line as prose or a list
+/// continuation rather than an indented code block, which MDX and reStructuredText don't have.
+pub(crate) fn cap_indent(line: &str) -> String {
+    let content = line.trim_start_matches([' ', '\t']);
+    let width: usize = line[..line.len() - content.len()]
+        .chars()
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum();
+    format!("{}{content}", " ".repeat(width.min(3)))
+}
+
+/// A backtick fence longer than any backtick run in `code`.
+pub(crate) fn fence_for(code: &str) -> String {
+    let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    "`".repeat(longest.max(2) + 1)
+}
+
+/// A fence info word that can't break the fence: at most 30 letters, digits or `+#-_.`.
+pub(crate) fn fence_language(name: &str) -> Option<&str> {
+    let safe = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '#' | '-' | '_' | '.');
+    (!name.is_empty() && name.len() <= 30 && name.chars().all(safe)).then_some(name)
 }
 
 fn truncate_chars(text: &mut String, max_chars: usize) {
