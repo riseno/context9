@@ -1,18 +1,20 @@
 //! Package registries asked by exact name for a package's source repository and homepage. Every
 //! field they return is the package author's text, read as untrusted.
 
+use std::collections::HashMap;
+use std::fmt;
+use std::marker::PhantomData;
 use std::time::Duration;
 
 use laravel::http::client::reqwest::Url;
 use laravel::task;
-use serde_json::Value;
+use serde::Deserialize;
+use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use crate::ingest::{net, register};
 use crate::ondemand::name;
 
-/// PyPI, crates.io and Packagist answer with every release: numpy's PyPI answer is 3.8 MB, a
-/// popular crate's or Composer package's several hundred KB.
-const MAX_BYTES: u64 = 8 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
 /// Longer "URLs" in package metadata are not repository links.
 const MAX_URL_CHARS: usize = 500;
 /// Maven Central's search often times out where the other registries answer in a second.
@@ -41,6 +43,20 @@ impl Registry {
         Registry::Go,
         Registry::Maven,
     ];
+
+    /// The most of an answer read. PyPI, crates.io and Packagist answer with every release (numpy
+    /// on PyPI 3.8 MB, aws/aws-sdk-php on Packagist 1.7 MB, a popular crate 0.5 MB); npm's
+    /// `/latest`, RubyGems and the Go proxy with one version, of a few KB.
+    fn max_bytes(self) -> u64 {
+        match self {
+            Registry::PyPi => 8 * MIB,
+            Registry::Packagist => 4 * MIB,
+            Registry::Crates => 2 * MIB,
+            Registry::Maven => MIB,
+            Registry::Npm => MIB / 2,
+            Registry::RubyGems | Registry::Go => MIB / 4,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -108,59 +124,63 @@ fn go_escape(segment: &str) -> String {
 }
 
 /// The repository and homepage in one registry's metadata for `name`: the first repository link
-/// that [`clean_repo_url`] accepts, and an https homepage.
-pub fn parse(registry: Registry, body: &Value, name: &str) -> Option<Found> {
-    if !body.is_object() {
-        return None;
-    }
-    let text = |value: &Value| value.as_str().map(str::to_owned);
+/// that [`clean_repo_url`] accepts, and an https homepage. `None` for an answer that is not that
+/// registry's JSON. Only the fields read are kept, so an answer of any shape costs about its size.
+pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
     let (repos, homepage) = match registry {
         Registry::Npm => {
-            let repository = &body["repository"];
-            (
-                vec![text(repository), text(&repository["url"])],
-                text(&body["homepage"]),
-            )
+            let latest: NpmLatest = serde_json::from_slice(body).ok()?;
+            (vec![latest.repository.0], latest.homepage.0)
         }
         Registry::PyPi => {
-            let info = &body["info"];
-            let project_urls = |keys: &[&str]| -> Vec<Option<String>> {
-                let urls = info["project_urls"].as_object();
-                keys.iter()
-                    .map(|key| {
-                        urls?
-                            .iter()
-                            .find(|(label, _)| label.eq_ignore_ascii_case(key))
-                            .and_then(|(_, url)| text(url))
+            let info = serde_json::from_slice::<PyPi>(body).ok()?.info;
+            let urls = info.project_urls.unwrap_or_default().0;
+            let project_urls = |labels: &[&str]| -> Vec<Option<String>> {
+                labels
+                    .iter()
+                    .map(|label| {
+                        urls.iter()
+                            .find(|(found, _)| found.eq_ignore_ascii_case(label))
+                            .map(|(_, url)| url.clone())
                     })
                     .collect()
             };
             // Many projects link their repository only as the homepage.
-            let mut repos = project_urls(&["Source", "Source Code", "Repository", "Code", "GitHub"]);
-            repos.push(text(&info["home_page"]));
+            let mut repos = project_urls(&PROJECT_URL_LABELS[..5]);
+            repos.push(info.home_page.0.clone());
             repos.extend(project_urls(&["Homepage"]));
             let homepage = project_urls(&["Homepage", "Documentation"])
                 .into_iter()
                 .flatten()
                 .next()
-                .or_else(|| text(&info["home_page"]));
+                .or(info.home_page.0);
             (repos, homepage)
         }
-        Registry::Crates => (
-            vec![text(&body["crate"]["repository"])],
-            text(&body["crate"]["homepage"]),
-        ),
-        Registry::Packagist => {
-            let latest = &body["packages"][name.to_lowercase()][0];
-            (vec![text(&latest["source"]["url"])], text(&latest["homepage"]))
+        Registry::Crates => {
+            let found = serde_json::from_slice::<Crates>(body).ok()?.krate;
+            (vec![found.repository.0], found.homepage.0)
         }
-        Registry::RubyGems => (
-            ["source_code_uri", "homepage_uri", "bug_tracker_uri"]
-                .map(|key| text(&body[key]))
-                .to_vec(),
-            text(&body["homepage_uri"]),
-        ),
-        Registry::Go => (vec![text(&body["Origin"]["URL"]), github_module(name)], None),
+        Registry::Packagist => {
+            let packages = serde_json::from_slice::<Packagist>(body).ok()?.packages;
+            let latest = packages
+                .get(&name.to_lowercase())
+                .and_then(|versions| versions.0.as_ref());
+            (
+                vec![latest.and_then(|latest| latest.source.0.clone())],
+                latest.and_then(|latest| latest.homepage.0.clone()),
+            )
+        }
+        Registry::RubyGems => {
+            let gem: RubyGem = serde_json::from_slice(body).ok()?;
+            (
+                vec![gem.source_code_uri.0, gem.homepage_uri.0.clone(), gem.bug_tracker_uri.0],
+                gem.homepage_uri.0,
+            )
+        }
+        Registry::Go => {
+            let latest: GoLatest = serde_json::from_slice(body).ok()?;
+            (vec![latest.origin.0, github_module(name)], None)
+        }
         Registry::Maven => return None,
     };
     Some(Found {
@@ -225,7 +245,7 @@ pub fn clean_repo_url(raw: &str) -> Option<String> {
 }
 
 /// The registry's answer for `name`: `Ok(None)` when it has no such package, an error when it
-/// did not answer with JSON (callers count that as "this registry did not answer").
+/// did not answer with its JSON (callers count that as "this registry did not answer").
 pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Found>> {
     if registry == Registry::Go
         && let Some(repo_url) = github_module(name).as_deref().and_then(clean_repo_url)
@@ -246,13 +266,14 @@ pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Fo
     let Some(url) = url(registry, name) else {
         return Ok(None);
     };
-    let page = match net::get(&url, MAX_BYTES).await? {
+    let page = match net::get(&url, registry.max_bytes()).await? {
         Ok(page) => page,
         Err(404 | 410) => return Ok(None),
         Err(status) => return Err(laravel::Error::msg(format!("the registry answered {status}"))),
     };
-    let body: Value = serde_json::from_slice(&page.body)?;
-    Ok(parse(registry, &body, name))
+    parse(registry, &page.body, name)
+        .map(Some)
+        .ok_or_else(|| laravel::Error::msg("the registry did not answer with its JSON"))
 }
 
 /// A Maven coordinate part: letters, digits, `.`, `_` and `-`.
@@ -291,7 +312,8 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
     let Some(url) = maven_url(name) else {
         return Ok(None);
     };
-    let Some(page) = net::fetch_optional(&url, MAX_BYTES).await? else {
+    let max_bytes = Registry::Maven.max_bytes();
+    let Some(page) = net::fetch_optional(&url, max_bytes).await? else {
         return Ok(None);
     };
     let body = String::from_utf8_lossy(&page.body);
@@ -301,18 +323,19 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
             (group.to_owned(), artifact.to_owned(), version.map(str::to_owned))
         }
         None => {
-            let search: Value = serde_json::from_str(&body)?;
-            let doc = search["response"]["docs"].as_array().and_then(|docs| {
-                docs.iter().find(|doc| {
-                    let group = doc["g"].as_str().unwrap_or_default();
-                    doc["a"] == name && (group == name || group.ends_with(&format!(".{name}")))
-                })
+            let search: MavenSearch = serde_json::from_str(&body)?;
+            let doc = search.response.docs.into_iter().find(|doc| {
+                let group = doc.g.0.as_deref().unwrap_or_default();
+                doc.a.0.as_deref() == Some(name) && (group == name || group.ends_with(&format!(".{name}")))
             });
             let Some(doc) = doc else {
                 return Ok(None);
             };
-            let text = |key: &str| doc[key].as_str().unwrap_or_default().to_owned();
-            (text("g"), text("a"), Some(text("latestVersion")))
+            (
+                doc.g.0.unwrap_or_default(),
+                doc.a.0.unwrap_or_default(),
+                doc.latest_version.0,
+            )
         }
     };
     let Some(version) = version.filter(|version| maven_part(version)) else {
@@ -325,7 +348,7 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
         "https://repo1.maven.org/maven2/{}/{artifact}/{version}/{artifact}-{version}.pom",
         group.replace('.', "/")
     );
-    let Some(pom) = net::fetch_optional(&pom, MAX_BYTES).await? else {
+    let Some(pom) = net::fetch_optional(&pom, max_bytes).await? else {
         return Ok(None);
     };
     // ponytail: text scan, not an XML parser; ceiling: an scm url that lives in a parent POM.
@@ -344,4 +367,225 @@ fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     let start = xml.find(&format!("<{tag}>"))? + tag.len() + 2;
     let end = start + xml[start..].find(&format!("</{tag}>"))?;
     Some(xml[start..end].trim())
+}
+
+/// The PyPI project URL labels read, case aside: the repository's first, in order.
+const PROJECT_URL_LABELS: [&str; 7] = [
+    "Source",
+    "Source Code",
+    "Repository",
+    "Code",
+    "GitHub",
+    "Homepage",
+    "Documentation",
+];
+
+#[derive(Deserialize)]
+struct NpmLatest {
+    #[serde(default)]
+    repository: Text,
+    #[serde(default)]
+    homepage: Text,
+}
+
+#[derive(Deserialize)]
+struct PyPi {
+    info: PyPiInfo,
+}
+
+#[derive(Deserialize)]
+struct PyPiInfo {
+    #[serde(default)]
+    home_page: Text,
+    #[serde(default)]
+    project_urls: Option<ProjectUrls>,
+}
+
+#[derive(Deserialize)]
+struct Crates {
+    #[serde(rename = "crate")]
+    krate: Crate,
+}
+
+#[derive(Deserialize)]
+struct Crate {
+    #[serde(default)]
+    repository: Text,
+    #[serde(default)]
+    homepage: Text,
+}
+
+/// The packages by name, each with its versions newest first.
+#[derive(Deserialize)]
+struct Packagist {
+    packages: HashMap<String, First<PackagistVersion>>,
+}
+
+#[derive(Deserialize)]
+struct PackagistVersion {
+    #[serde(default)]
+    source: Text,
+    #[serde(default)]
+    homepage: Text,
+}
+
+#[derive(Deserialize)]
+struct RubyGem {
+    #[serde(default)]
+    source_code_uri: Text,
+    #[serde(default)]
+    homepage_uri: Text,
+    #[serde(default)]
+    bug_tracker_uri: Text,
+}
+
+#[derive(Deserialize)]
+struct GoLatest {
+    #[serde(rename = "Origin", default)]
+    origin: Text,
+}
+
+#[derive(Deserialize)]
+struct MavenSearch {
+    response: MavenDocs,
+}
+
+#[derive(Deserialize)]
+struct MavenDocs {
+    docs: Vec<MavenDoc>,
+}
+
+#[derive(Deserialize)]
+struct MavenDoc {
+    #[serde(default)]
+    g: Text,
+    #[serde(default)]
+    a: Text,
+    #[serde(rename = "latestVersion", default)]
+    latest_version: Text,
+}
+
+/// A string in package metadata, or an object's `url` (npm's `repository`, Packagist's `source`,
+/// the Go proxy's `Origin`). Anything else is read past and kept as `None`, as an author can put
+/// any JSON where a link belongs.
+#[derive(Default)]
+struct Text(Option<String>);
+
+impl<'de> Deserialize<'de> for Text {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(TextVisitor)
+    }
+}
+
+struct TextVisitor;
+
+impl<'de> Visitor<'de> for TextVisitor {
+    type Value = Text;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("any JSON value")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Text, E> {
+        Ok(Text(Some(text.to_owned())))
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Text, E> {
+        Ok(Text(None))
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Text, E> {
+        Ok(Text(None))
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Text, E> {
+        Ok(Text(None))
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Text, E> {
+        Ok(Text(None))
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Text, E> {
+        Ok(Text(None))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Text, A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(Text(None))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Text, A::Error> {
+        let mut url = Text(None);
+        while let Some(key) = map.next_key::<String>()? {
+            match key.eq_ignore_ascii_case("url") {
+                true => url = map.next_value()?,
+                false => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(url)
+    }
+}
+
+/// PyPI's `project_urls` under the [`PROJECT_URL_LABELS`], the first of each, so a map of any
+/// size keeps at most seven.
+#[derive(Default)]
+struct ProjectUrls(Vec<(String, String)>);
+
+impl<'de> Deserialize<'de> for ProjectUrls {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_map(ProjectUrlsVisitor)
+    }
+}
+
+struct ProjectUrlsVisitor;
+
+impl<'de> Visitor<'de> for ProjectUrlsVisitor {
+    type Value = ProjectUrls;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a map of labels to URLs")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ProjectUrls, A::Error> {
+        let mut urls: Vec<(String, String)> = Vec::new();
+        while let Some(label) = map.next_key::<String>()? {
+            let same = |known: &str| known.eq_ignore_ascii_case(&label);
+            if PROJECT_URL_LABELS.iter().any(|known| same(known)) && !urls.iter().any(|(known, _)| same(known)) {
+                if let Text(Some(url)) = map.next_value()? {
+                    urls.push((label, url));
+                }
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(ProjectUrls(urls))
+    }
+}
+
+/// A list's first element, the rest read past.
+struct First<T>(Option<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for First<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_seq(FirstVisitor(PhantomData))
+    }
+}
+
+struct FirstVisitor<T>(PhantomData<T>);
+
+impl<'de, T: Deserialize<'de>> Visitor<'de> for FirstVisitor<T> {
+    type Value = First<T>;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("a list")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<First<T>, A::Error> {
+        let first = seq.next_element()?;
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(First(first))
+    }
 }

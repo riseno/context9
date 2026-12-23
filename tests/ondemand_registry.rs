@@ -8,6 +8,10 @@ fn fixture(name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+fn parse(registry: Registry, body: &Value, name: &str) -> Option<registry::Found> {
+    registry::parse(registry, &serde_json::to_vec(body).unwrap(), name)
+}
+
 fn remote_only() -> Application {
     app::testing::configure()
         .with_env("INGEST_ALLOW_LOCAL", "false")
@@ -60,7 +64,7 @@ fn parse_reads_each_registry_fixture() {
             None,
         ),
     ] {
-        let found = registry::parse(registry, &fixture(file), name).unwrap_or_else(|| panic!("{file}"));
+        let found = parse(registry, &fixture(file), name).unwrap_or_else(|| panic!("{file}"));
         assert_eq!(found.registry, registry);
         assert_eq!(found.repo_url.as_deref(), Some(repo), "{file}");
         assert_eq!(found.homepage.as_deref(), homepage, "{file}");
@@ -69,7 +73,7 @@ fn parse_reads_each_registry_fixture() {
 
 #[test]
 fn parse_takes_what_a_registry_offers_and_nothing_else() {
-    let npm = |body: Value| registry::parse(Registry::Npm, &body, "x").and_then(|found| found.repo_url);
+    let npm = |body: Value| parse(Registry::Npm, &body, "x").and_then(|found| found.repo_url);
     assert_eq!(
         npm(json!({ "repository": "github:o/r" })).as_deref(),
         Some("https://github.com/o/r")
@@ -82,7 +86,7 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
     assert_eq!(npm(json!({ "repository": ["https://github.com/o/r"] })), None);
     assert_eq!(npm(json!("not an object")), None);
 
-    let pypi = registry::parse(
+    let pypi = parse(
         Registry::PyPi,
         &json!({ "info": { "home_page": "https://github.com/o/r", "project_urls": { "source code": "https://gitlab.com/g/p" } } }),
         "x",
@@ -93,7 +97,7 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
         Some("https://gitlab.com/g/p"),
         "project URL keys are case-insensitive"
     );
-    let pypi = registry::parse(
+    let pypi = parse(
         Registry::PyPi,
         &json!({ "info": { "home_page": null, "project_urls": { "Homepage": "https://github.com/hukkin/tomli", "Changelog": "https://github.com/hukkin/tomli/blob/master/CHANGELOG.md" } } }),
         "tomli",
@@ -104,7 +108,7 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
         Some("https://github.com/hukkin/tomli"),
         "a repository given only as the homepage project URL"
     );
-    let pypi = registry::parse(
+    let pypi = parse(
         Registry::PyPi,
         &json!({ "info": { "home_page": "https://docs.test/" } }),
         "x",
@@ -115,9 +119,9 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
         (None, Some("https://docs.test/"))
     );
 
-    let go = registry::parse(Registry::Go, &json!({ "Version": "v1.0.0" }), "github.com/o/r/v2").unwrap();
+    let go = parse(Registry::Go, &json!({ "Version": "v1.0.0" }), "github.com/o/r/v2").unwrap();
     assert_eq!(go.repo_url.as_deref(), Some("https://github.com/o/r"));
-    let packagist = registry::parse(Registry::Packagist, &json!({ "packages": {} }), "a/b");
+    let packagist = parse(Registry::Packagist, &json!({ "packages": {} }), "a/b");
     assert!(packagist.is_none_or(|found| found.repo_url.is_none()));
 }
 
@@ -280,5 +284,26 @@ async fn lookup_does_not_follow_a_redirect_to_a_private_address(_app: Applicatio
         .await
         .expect_err("a private address");
     assert!(error.to_string().contains("private or local"), "{error}");
+    Ok(())
+}
+
+/// npm's `/latest`, RubyGems and the Go proxy answer with one version; PyPI, crates.io and
+/// Packagist with every release.
+#[laravel::test]
+async fn each_registry_has_a_cap_for_its_kind_of_answer(_app: Application) -> laravel::Result<()> {
+    let padding = "x".repeat(600_000);
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/*",
+            format!(r#"{{"repository": "github:a/b", "readme": "{padding}"}}"#),
+        )
+        .with(
+            "pypi.org/*",
+            format!(
+                r#"{{"info": {{"project_urls": {{"Source": "https://github.com/a/b"}}}}, "releases": "{padding}"}}"#
+            ),
+        );
+    assert!(registry::lookup(Registry::Npm, "widget").await.is_err());
+    assert!(registry::lookup(Registry::PyPi, "widget").await?.is_some());
     Ok(())
 }
