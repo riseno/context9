@@ -1,15 +1,80 @@
 //! Where an unknown library's documentation is: a repository a registry names, else a GitHub
 //! search hit, else an llms.txt on a registry's homepage.
 
-use laravel::http::client::reqwest::Url;
+use std::time::{Duration, Instant};
 
+use laravel::http::client::reqwest::Url;
+use laravel::task;
+
+use crate::config::ondemand::OnDemand;
 use crate::ingest::host::{self, Host};
-use crate::ingest::net;
-use crate::ondemand::name;
-use crate::ondemand::registry::clean_repo_url;
+use crate::ingest::{net, register};
+use crate::ondemand::registry::{self, Found, Registry, clean_repo_url};
+use crate::ondemand::{name, policy};
 
 /// An llms.txt index is a page of links, far below this.
 const MAX_LLMS_TXT_BYTES: u64 = 64 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    Git { clone_url: String },
+    Llmstxt { url: String },
+}
+
+/// Where the library `name` is, within `ONDEMAND_RESOLVE_SECONDS` in all: every registry is asked
+/// at once, and the repository most of them name, on an allowed host, wins (a tie goes to the
+/// first in [`Registry::ALL`]). With none, an llms.txt on the first registry homepage, else a
+/// GitHub search hit. A registry that fails or is still asking at the deadline counts as one that
+/// does not know the name. Reads only: nothing is stored here.
+pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
+    let config = OnDemand::current();
+    let deadline = Instant::now() + Duration::from_secs(config.resolve_seconds);
+    let left = || deadline.saturating_duration_since(Instant::now());
+    let answers = task::map(Registry::ALL, Registry::ALL.len(), async |registry| {
+        let lookup = task::timeout(left(), registry::lookup(registry, name)).await;
+        Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok).flatten())
+    })
+    .await?;
+    let found: Vec<Found> = answers.into_iter().flatten().collect();
+    if let Some(clone_url) = most_named(&found, &config) {
+        return Ok(Some(Source::Git { clone_url }));
+    }
+    if let Some(homepage) = found.iter().find_map(|found| found.homepage.as_deref())
+        && let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await
+    {
+        return Ok(Some(Source::Llmstxt { url }));
+    }
+    let search = task::timeout(left(), github_search(name, config.min_stars_search)).await;
+    Ok(search
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .map(|clone_url| Source::Git { clone_url }))
+}
+
+/// The clone URL of the repository named by the most registries (by library ID, so case and
+/// `www.` don't split a vote), of those on an allowed host; `found` is in registry order, so the
+/// first of the tied repositories wins.
+fn most_named(found: &[Found], config: &OnDemand) -> Option<String> {
+    let mut votes: Vec<(String, String, usize)> = Vec::new();
+    for url in found.iter().filter_map(|found| found.repo_url.as_deref()) {
+        let Ok(repo) = register::parse_repo(url) else {
+            continue;
+        };
+        if !policy::host_allowed(url, config) {
+            continue;
+        }
+        match votes.iter_mut().find(|(slug, _, _)| *slug == repo.slug) {
+            Some((_, _, count)) => *count += 1,
+            None => votes.push((repo.slug, url.to_owned(), 1)),
+        }
+    }
+    let most = votes.iter().map(|(_, _, count)| *count).max()?;
+    votes
+        .into_iter()
+        .find(|(_, _, count)| *count == most)
+        .map(|(_, url, _)| url)
+}
 
 /// The clone URL of the most-starred GitHub repository named exactly `name` (case aside) with at
 /// least `min_stars`, neither a fork nor archived. Only a name a repository can have is searched.

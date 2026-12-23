@@ -2,6 +2,8 @@
 
 pub mod git;
 
+use std::sync::OnceLock;
+
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use laravel::db::Vector;
 use laravel::http::client::{self, HttpFake, Request};
@@ -83,4 +85,18 @@ pub fn noise(len: usize) -> String {
             char::from(alphabet[(state >> 58) as usize])
         })
         .collect()
+}
+
+/// The port of a local server that accepts connections and never answers.
+pub fn stuck_server() -> u16 {
+    static PORT: OnceLock<u16> = OnceLock::new();
+    *PORT.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().collect();
+            drop(held);
+        });
+        port
+    })
 }

@@ -1,10 +1,12 @@
-use std::sync::OnceLock;
+mod support;
+
 use std::time::{Duration, Instant};
 
 use app::ai::{self, Input};
 use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use support::stuck_server;
 
 fn batches_of_two() -> Application {
     app::testing::configure()
@@ -16,20 +18,6 @@ fn odd_but_equal_url() -> Application {
     app::testing::configure()
         .with_env("EMBEDDINGS_URL", "http://LOCALHOST:80/v1/")
         .create()
-}
-
-/// An embeddings server that accepts connections and never answers.
-fn stuck_server() -> u16 {
-    static PORT: OnceLock<u16> = OnceLock::new();
-    *PORT.get_or_init(|| {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        std::thread::spawn(move || {
-            let held: Vec<_> = listener.incoming().collect();
-            drop(held);
-        });
-        port
-    })
 }
 
 fn stuck_embeddings() -> Application {

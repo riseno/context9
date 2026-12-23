@@ -1,8 +1,13 @@
+mod support;
+
+use std::time::{Duration, Instant};
+
 use app::ondemand::registry::{self, Registry};
-use app::ondemand::source;
+use app::ondemand::source::{self, Source};
 use laravel::http::client;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use support::stuck_server;
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{}/tests/fixtures/registry/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -217,4 +222,209 @@ fn maven_names_and_order() {
     assert_eq!(Registry::ALL.len(), 7);
     assert_eq!(registry::url(Registry::Maven, "a/b/c"), None);
     assert_eq!(registry::url(Registry::Maven, "@scope/pkg"), None);
+}
+
+fn npm(repo: &str) -> Value {
+    json!({ "name": "widget", "repository": { "type": "git", "url": format!("git+{repo}.git") } })
+}
+
+fn pypi(repo: &str) -> Value {
+    json!({ "info": { "project_urls": { "Source": repo } } })
+}
+
+fn crate_body(repo: &str) -> Value {
+    json!({ "crate": { "repository": repo } })
+}
+
+fn git(clone_url: &str) -> Option<Source> {
+    Some(Source::Git {
+        clone_url: clone_url.to_owned(),
+    })
+}
+
+/// Registries that know nothing, and a GitHub search that finds nothing, behind `answers`.
+fn registries(answers: laravel::http::client::HttpFake) -> laravel::http::client::HttpFake {
+    answers
+        .with("registry.npmjs.org/*", 404)
+        .with("pypi.org/*", 404)
+        .with("crates.io/*", 404)
+        .with("rubygems.org/*", 404)
+        .with("search.maven.org/*", 404)
+        .with("api.github.com/search/*", json!({ "total_count": 0, "items": [] }))
+}
+
+fn fast_resolve() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_RESOLVE_SECONDS", "1")
+        .create()
+}
+
+fn github_only() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_HOSTS", "github.com")
+        .create()
+}
+
+#[laravel::test]
+async fn registries_agree_on_one_repository(_app: Application) -> laravel::Result<()> {
+    let _http = registries(
+        client::fake()
+            .with("registry.npmjs.org/*", npm("https://github.com/c/d"))
+            .with("pypi.org/*", pypi("https://github.com/A/B"))
+            .with("crates.io/*", crate_body("https://github.com/a/b"))
+            .with(
+                "rubygems.org/*",
+                json!({ "source_code_uri": "https://github.com/a/b/tree/main" }),
+            ),
+    );
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/A/B"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_tie_goes_to_the_fixed_order(_app: Application) -> laravel::Result<()> {
+    let _http = registries(
+        client::fake()
+            .with("crates.io/*", crate_body("https://github.com/c/d"))
+            .with("registry.npmjs.org/*", npm("https://github.com/a/b")),
+    );
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
+    Ok(())
+}
+
+#[laravel::test(app = fast_resolve)]
+async fn one_slow_registry_does_not_hold_the_answer(_app: Application) -> laravel::Result<()> {
+    let stuck = format!("http://127.0.0.1:{}/pypi", stuck_server());
+    let _http = registries(
+        client::fake()
+            .with("registry.npmjs.org/*", npm("https://github.com/a/b"))
+            .with("pypi.org/*", client::response().status(302).header("location", &stuck)),
+    )
+    .allow_stray_requests(["http://127.0.0.1:*"]);
+
+    let started = Instant::now();
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(900),
+        "the stuck registry was waited for: {elapsed:?}"
+    );
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    Ok(())
+}
+
+#[laravel::test(app = fast_resolve)]
+async fn resolve_stays_within_its_bound_when_nothing_answers(_app: Application) -> laravel::Result<()> {
+    let stuck = || {
+        client::response()
+            .status(302)
+            .header("location", &format!("http://127.0.0.1:{}/", stuck_server()))
+    };
+    let _http = [
+        "registry.npmjs.org/*",
+        "pypi.org/*",
+        "crates.io/*",
+        "rubygems.org/*",
+        "search.maven.org/*",
+        "api.github.com/*",
+    ]
+    .into_iter()
+    .fold(client::fake(), |fake, host| fake.with(host, stuck()))
+    .allow_stray_requests(["http://127.0.0.1:*"]);
+
+    let started = Instant::now();
+    assert_eq!(source::resolve("widget").await?, None);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(900),
+        "the stuck registry was waited for: {elapsed:?}"
+    );
+    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_disallowed_host_is_dropped(_app: Application) -> laravel::Result<()> {
+    let _http = registries(
+        client::fake()
+            .with("registry.npmjs.org/*", npm("https://evil.test/a/b"))
+            .with("pypi.org/*", pypi("https://evil.test/a/b"))
+            .with("crates.io/*", crate_body("https://evil.test/a/b")),
+    );
+    assert_eq!(source::resolve("widget").await?, None);
+    Ok(())
+}
+
+#[laravel::test(app = github_only)]
+async fn a_host_left_out_of_the_setting_is_dropped(_app: Application) -> laravel::Result<()> {
+    let _http = registries(client::fake().with("registry.npmjs.org/*", npm("https://gitlab.com/a/b")));
+    assert_eq!(source::resolve("widget").await?, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()> {
+    let _http = registries(
+        client::fake()
+            .with(
+                "registry.npmjs.org/*",
+                json!({ "name": "widget", "homepage": "https://docs.test/widget" }),
+            )
+            .with(
+                "docs.test/llms.txt",
+                "# Widget\n\n- [Guide](https://docs.test/guide.md)\n",
+            ),
+    );
+    assert_eq!(
+        source::resolve("widget").await?,
+        Some(Source::Llmstxt {
+            url: "https://docs.test/llms.txt".to_owned()
+        })
+    );
+
+    let http = registries(
+        client::fake()
+            .with("registry.npmjs.org/*", json!({ "name": "widget", "homepage": "https://docs.test/widget" }))
+            .with("docs.test/llms.txt", 404)
+            .with(
+                "api.github.com/search/*",
+                json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 3 }] }),
+            ),
+    );
+    assert_eq!(
+        source::resolve("widget").await?,
+        None,
+        "the search hit is below the star floor"
+    );
+    http.assert_sent(|request| request.url().starts_with("https://api.github.com/search/"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn github_search_answers_when_no_registry_does(_app: Application) -> laravel::Result<()> {
+    let _http = registries(client::fake().with(
+        "api.github.com/search/*",
+        json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 500 }] }),
+    ));
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/acme/widget"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn nothing_found_is_none_not_error(_app: Application) -> laravel::Result<()> {
+    let _http = registries(client::fake());
+    assert_eq!(source::resolve("widget").await?, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_registry_error_is_not_fatal(_app: Application) -> laravel::Result<()> {
+    let _http = registries(
+        client::fake()
+            .with("pypi.org/*", 500)
+            .with("crates.io/*", client::failed_connection())
+            .with("registry.npmjs.org/*", npm("https://github.com/a/b")),
+    );
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
+    Ok(())
 }
