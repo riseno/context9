@@ -291,3 +291,43 @@ fn deeply_nested_json_does_not_crash() {
     assert!(openapi_info(&deep).is_err());
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
 }
+
+#[test]
+fn shared_refs_expand_within_a_budget() {
+    // Each schema is `allOf` the next one twice and writes nothing, so expanding every branch
+    // takes 2^levels steps and never reaches the output cap.
+    let levels = 20;
+    let mut schemas: serde_json::Map<String, Value> = (0..levels)
+        .map(|index| {
+            let next = json!({ "$ref": format!("#/components/schemas/S{}", index + 1) });
+            (format!("S{index}"), json!({ "allOf": [next, next] }))
+        })
+        .collect();
+    schemas["S0"]["properties"] = json!({ "top": { "type": "string" } });
+    let source = spec(
+        json!({ "/s": { "post": {
+            "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/S0" } } } },
+            "responses": { "200": { "description": "ok" } }
+        } } }),
+        json!({ "schemas": schemas }),
+    );
+    let started = Instant::now();
+    let doc = parse_openapi(&source, &options());
+    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    assert!(info_titled(&doc, "POST /s").content.contains("- top: string"));
+}
+
+#[test]
+fn many_parameters_are_bounded() {
+    let parameters: Vec<Value> = (0..20_000)
+        .map(|index| json!({ "name": format!("p{index}"), "in": "query" }))
+        .collect();
+    let source = spec(
+        json!({ "/p": { "get": { "parameters": parameters, "responses": {} } } }),
+        json!({}),
+    );
+    let started = Instant::now();
+    let doc = parse_openapi(&source, &options());
+    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    assert!(info_titled(&doc, "GET /p").content.contains("| p0 | query |"));
+}

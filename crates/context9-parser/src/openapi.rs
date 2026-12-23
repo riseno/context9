@@ -8,9 +8,14 @@ use crate::{ParseOptions, ParsedDoc, Snippet, SnippetKind, cap_snippets, clean, 
 
 const METHODS: [&str; 8] = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 const MAX_OPERATIONS: usize = 2000;
+/// Parameters listed for one operation; telling overrides apart is quadratic in their number.
+const MAX_PARAMETERS: usize = 100;
 /// `$ref` hops followed in a row, and the depth of a schema's property list.
 const MAX_DEPTH: usize = 6;
 const MAX_SCHEMA_CHARS: usize = 4000;
+/// Schemas visited for one operation's property lists. A schema reached along many paths is
+/// visited once per path, so without this a few shared `$ref`s take exponential time.
+const MAX_SCHEMA_VISITS: usize = 1000;
 const MAX_EXAMPLES: usize = 2;
 const EXTERNAL: &str = "(external reference omitted)";
 const UNRESOLVED: &str = "(unresolved reference)";
@@ -129,16 +134,17 @@ impl<'a> Operation<'a> {
         let summary = text(&self.operation["summary"]);
         let parameters = self.parameters();
         let body = self.media(&self.operation["requestBody"]);
+        let mut schemas = SchemaList::new(self.spec);
 
         let mut sections = vec![text(&self.operation["description"])];
         sections.push(parameter_table(&parameters));
         if let Some((body, content_type, _)) = &body {
             let kind = type_name(&body["schema"]);
             let mut section = format!("**Request body** ({content_type}): {kind}\n\n");
-            SchemaList::new(self.spec).write(&body["schema"], 0, &mut section);
+            schemas.write(&body["schema"], 0, &mut section);
             sections.push(section);
         }
-        sections.push(self.responses());
+        sections.push(self.responses(&mut schemas));
         let content = sections
             .iter()
             .map(|section| section.trim_end())
@@ -171,12 +177,13 @@ impl<'a> Operation<'a> {
     }
 
     /// The path item's parameters, then the operation's, which override one of the same name
-    /// and location. An unresolvable one is kept as the reason.
+    /// and location; the first `MAX_PARAMETERS` of them. An unresolvable one is kept as the reason.
     fn parameters(&self) -> Vec<Result<&'a Value, &'static str>> {
         let all: Vec<_> = [&self.item["parameters"], &self.operation["parameters"]]
             .into_iter()
             .filter_map(Value::as_array)
             .flatten()
+            .take(MAX_PARAMETERS)
             .map(|parameter| deref(self.spec, parameter))
             .collect();
         fn key<'v>(parameter: &Result<&'v Value, &str>) -> Option<(Option<&'v str>, Option<&'v str>)> {
@@ -207,7 +214,7 @@ impl<'a> Operation<'a> {
         Some((media, content_type.as_str(), example))
     }
 
-    fn responses(&self) -> String {
+    fn responses(&self, schemas: &mut SchemaList<'a>) -> String {
         let Some(responses) = self.operation["responses"].as_object().filter(|map| !map.is_empty()) else {
             return String::new();
         };
@@ -219,7 +226,7 @@ impl<'a> Operation<'a> {
                     match self.media(response) {
                         Some((media, _, _)) if status.starts_with('2') => {
                             out.push_str(&format!(" ({})\n", type_name(&media["schema"])));
-                            SchemaList::new(self.spec).write(&media["schema"], 1, &mut out);
+                            schemas.write(&media["schema"], 1, &mut out);
                         }
                         _ => out.push('\n'),
                     }
@@ -277,11 +284,13 @@ fn parameter_table(parameters: &[Result<&Value, &'static str>]) -> String {
     out
 }
 
-/// A schema's properties as a nested list, with each named schema expanded once per branch.
+/// Schemas' properties as nested lists, with each named schema expanded once per branch, within
+/// one budget of `MAX_SCHEMA_VISITS`.
 struct SchemaList<'a> {
     spec: &'a Value,
     /// The `$ref`s being expanded, outermost first.
     expanding: Vec<&'a str>,
+    visits: usize,
 }
 
 impl<'a> SchemaList<'a> {
@@ -289,6 +298,7 @@ impl<'a> SchemaList<'a> {
         Self {
             spec,
             expanding: Vec::new(),
+            visits: 0,
         }
     }
 
@@ -298,9 +308,10 @@ impl<'a> SchemaList<'a> {
     }
 
     fn properties(&mut self, schema: &'a Value, depth: usize, start: usize, out: &mut String) {
-        if depth >= MAX_DEPTH || out.len() - start > MAX_SCHEMA_CHARS {
+        if depth >= MAX_DEPTH || out.len() - start > MAX_SCHEMA_CHARS || self.visits >= MAX_SCHEMA_VISITS {
             return;
         }
+        self.visits += 1;
         let reference = schema.get("$ref").and_then(Value::as_str);
         if reference.is_some_and(|reference| self.expanding.contains(&reference)) {
             return;
