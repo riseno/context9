@@ -83,6 +83,7 @@ async fn snippets(version_id: u64, generation: i32) -> laravel::Result<Vec<Snipp
     Snippet::query()
         .filter(Snippet::library_version_id.eq(version_id) & Snippet::generation.eq(generation))
         .order_by(Snippet::position)
+        .order_by(Snippet::content_hash)
         .get()
         .await
 }
