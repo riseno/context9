@@ -73,7 +73,7 @@ impl Default for ParseOptions {
 const MAX_CONTENT_TOKENS: u32 = 4000;
 const MIN_PROSE_CHARS: usize = 40;
 const MAX_DESCRIPTION_CHARS: usize = 500;
-const MAX_TITLE_CHARS: usize = 200;
+pub const MAX_TITLE_CHARS: usize = 200;
 /// Links listed from one page.
 const MAX_LINKS: usize = 5000;
 

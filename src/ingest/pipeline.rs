@@ -1,7 +1,7 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use context9_parser::{ParseOptions, SnippetKind, clean};
+use context9_parser::{MAX_TITLE_CHARS, ParseOptions, SnippetKind, clean};
 use laravel::db::{self, Vector, values};
 use laravel::model::{create, update};
 use laravel::{task, workflow};
@@ -102,7 +102,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     };
     // The source's title and description are the owner's text: Postgres refuses NUL, and the title
     // is one line of a `string` column.
-    let title = fetch.title.as_deref().and_then(|title| clean(title, 200));
+    let title = fetch.title.as_deref().and_then(|title| clean(title, MAX_TITLE_CHARS));
     let description = fetch.description.clone().unwrap_or(fresh.description);
     update!(library {
         title: title.unwrap_or(fresh.title),
