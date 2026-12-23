@@ -38,10 +38,18 @@ impl Frontier {
         }
     }
 
-    /// Queues `url`, found `depth` links from the start, unless it was queued before, is deeper
-    /// than `max_depth`, or `max_pages` URLs were queued already.
+    /// Queues `url`, found `depth` links from the start, unless [`Frontier::check`] refuses it.
     pub fn push(&mut self, url: Url, depth: usize) -> Result<(), Refused> {
-        if self.seen.contains(&url) {
+        self.check(&url, depth)?;
+        self.seen.insert(url.clone());
+        self.queue.push_back((url, depth));
+        Ok(())
+    }
+
+    /// Whether [`Frontier::push`] would queue `url`: not if it was queued before, is deeper than
+    /// `max_depth`, or `max_pages` URLs were queued already.
+    pub fn check(&self, url: &Url, depth: usize) -> Result<(), Refused> {
+        if self.seen.contains(url) {
             return Err(Refused::Seen);
         }
         if depth > self.max_depth {
@@ -50,8 +58,6 @@ impl Frontier {
         if self.seen.len() >= self.max_pages {
             return Err(Refused::Full);
         }
-        self.seen.insert(url.clone());
-        self.queue.push_back((url, depth));
         Ok(())
     }
 

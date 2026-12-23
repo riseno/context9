@@ -2,6 +2,9 @@
 
 const MAX_BYTES: usize = 1_000_000;
 const MAX_RULES: usize = 10_000;
+/// `*`s across the rules kept: each makes matching scan the rest of the path, so they cost far
+/// more than plain rules.
+const MAX_WILDCARDS: usize = 200;
 
 /// The rules of one robots.txt for one crawler.
 #[derive(Debug, Clone, Default)]
@@ -21,12 +24,13 @@ struct Rule {
 #[derive(Default)]
 struct Groups {
     rules: Vec<Rule>,
+    wildcards: usize,
     crawl_delay: Option<f64>,
 }
 
 impl Robots {
     /// Reads the first megabyte of `text` for the crawler whose product token is `agent`:
-    /// the groups naming it, else the `*` groups, at most 10,000 rules.
+    /// the groups naming it, else the `*` groups, at most 10,000 rules holding at most 200 `*`s.
     pub fn parse(text: &str, agent: &str) -> Robots {
         let text = &text[..text.floor_char_boundary(MAX_BYTES)];
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -72,11 +76,16 @@ impl Robots {
                             }
                             // An empty `Disallow:` allows everything, which no rule also does.
                             _ if value.is_empty() => {}
-                            _ if groups.rules.len() < MAX_RULES => groups.rules.push(Rule {
-                                allow: key == "allow",
-                                pattern: value.to_owned(),
-                            }),
-                            _ => {}
+                            _ => {
+                                let wildcards = groups.wildcards + value.matches('*').count();
+                                if groups.rules.len() < MAX_RULES && wildcards <= MAX_WILDCARDS {
+                                    groups.wildcards = wildcards;
+                                    groups.rules.push(Rule {
+                                        allow: key == "allow",
+                                        pattern: value.to_owned(),
+                                    });
+                                }
+                            }
                         }
                     }
                 }

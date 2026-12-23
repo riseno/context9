@@ -286,8 +286,9 @@ fn capped(name: &str, value: &str) -> Application {
     app::testing::configure().with_env(name, value).create()
 }
 
-fn two_pages() -> Application {
-    capped("INGEST_CRAWL_MAX_PAGES", "2")
+/// `/sitemap.xml`, the start page and one more.
+fn three_requests() -> Application {
+    capped("INGEST_CRAWL_MAX_PAGES", "3")
 }
 
 fn shallow() -> Application {
@@ -298,7 +299,7 @@ fn no_time() -> Application {
     capped("INGEST_CRAWL_MAX_SECONDS", "0")
 }
 
-#[laravel::test(app = two_pages)]
+#[laravel::test(app = three_requests)]
 async fn page_cap_warns_and_keeps_what_was_fetched(app: Application) -> laravel::Result<()> {
     let _http = standard_site();
     let (paths, warnings) = crawl(&app).await?;
@@ -508,5 +509,135 @@ async fn private_start_url_is_refused(app: Application) -> laravel::Result<()> {
     .await?;
     index(&app, &public).await;
     http.assert_not_sent(|request| request.url().contains("10.0.0.5"));
+    Ok(())
+}
+
+fn xml(body: String) -> FakeResponse {
+    client::response().header("content-type", "application/xml").body(body)
+}
+
+fn urlset(paths: impl Iterator<Item = String>) -> FakeResponse {
+    xml(paths
+        .map(|path| format!("<url><loc>https://site.test{path}</loc></url>"))
+        .collect())
+}
+
+fn quiet_start() -> FakeResponse {
+    html("Site Docs", "The start page links nowhere at all, on purpose.", &[])
+}
+
+#[laravel::test]
+async fn a_sitemap_listed_many_times_is_read_once_and_waits_its_turn(app: Application) -> laravel::Result<()> {
+    let robots = format!(
+        "User-agent: *\nCrawl-delay: 0.2\n{}",
+        "Sitemap: https://site.test/s.xml\n".repeat(50)
+    );
+    let http = site(
+        text(&robots),
+        &[
+            ("/docs/", quiet_start()),
+            ("/s.xml", urlset(["/docs/hidden".to_owned()].into_iter())),
+            (
+                "/docs/hidden",
+                html("Hidden", "Hidden pages are only listed in the sitemap.", &[]),
+            ),
+        ],
+    );
+    let started = Instant::now();
+    let (paths, _) = crawl(&app).await?;
+    assert_eq!(paths, ["site.test/docs/", "site.test/docs/hidden"]);
+    let sent = http.sent();
+    assert_eq!(
+        sent.iter().filter(|request| request.url().ends_with("/s.xml")).count(),
+        1
+    );
+    // The sitemap, the start page and the hidden page, each after the one before.
+    assert!(
+        started.elapsed() >= Duration::from_millis(400),
+        "{:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+#[laravel::test(app = three_requests)]
+async fn sitemaps_stop_once_the_page_cap_is_queued(app: Application) -> laravel::Result<()> {
+    let robots = "User-agent: *\nSitemap: https://site.test/s.xml\nSitemap: https://site.test/t.xml\n";
+    let http = site(
+        text(robots),
+        &[
+            ("/docs/", quiet_start()),
+            ("/s.xml", urlset((0..1000).map(|index| format!("/docs/p{index}")))),
+            ("/t.xml", urlset((0..1000).map(|index| format!("/docs/q{index}")))),
+        ],
+    );
+    crawl(&app).await?;
+    http.assert_not_sent(|request| request.url().ends_with("/t.xml"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_robots_txt_of_wildcards_does_not_stall_the_crawl(app: Application) -> laravel::Result<()> {
+    // Each rule scans the rest of the path once per `*`.
+    let rule = format!("Disallow: {}b\n", "/*a".repeat(30));
+    let links: Vec<String> = (0..4_000)
+        .map(|index| format!("/docs/{}{index}", "a".repeat(150)))
+        .collect();
+    let links: Vec<&str> = links.iter().map(String::as_str).collect();
+    let _http = site(
+        text(&format!("User-agent: *\n{}", rule.repeat(9_000))),
+        &[(
+            "/docs/",
+            html("Site Docs", "The start page links to four thousand pages.", &links),
+        )],
+    );
+    let started = Instant::now();
+    crawl(&app).await?;
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    Ok(())
+}
+
+#[laravel::test]
+async fn redirects_are_checked_against_the_scope_and_robots(app: Application) -> laravel::Result<()> {
+    let _http = site(
+        text(ROBOTS),
+        &[
+            ("/docs/", start_page()),
+            ("/docs/a", client::response().status(302).header("location", "/admin/x")),
+            (
+                "/docs/b",
+                client::response().status(302).header("location", "/docs/private/y"),
+            ),
+            ("/admin/x", page_a()),
+            ("/docs/private/y", page_b()),
+        ],
+    );
+    let (paths, warnings) = crawl(&app).await?;
+    assert_eq!(paths, ["site.test/docs/"]);
+    for path in ["/docs/a", "/docs/b"] {
+        assert!(
+            warnings.iter().any(|w| w.contains(path) && w.contains("redirected")),
+            "{path}: {warnings:?}"
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn content_types_are_read_in_any_case(app: Application) -> laravel::Result<()> {
+    let _http = site(
+        text(ROBOTS),
+        &[
+            ("/docs/", start_page()),
+            (
+                "/docs/b",
+                client::response()
+                    .header("content-type", "Text/HTML; Charset=UTF-8")
+                    .body("<main><h1>Beta</h1><p>Beta pages are served with a capitalized type.</p></main>"),
+            ),
+        ],
+    );
+    let (paths, _) = crawl(&app).await?;
+    assert!(paths.contains(&"site.test/docs/b".to_owned()), "{paths:?}");
     Ok(())
 }

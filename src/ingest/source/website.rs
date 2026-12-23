@@ -1,7 +1,8 @@
 //! A documentation website, crawled breadth first from its start page within the start's
 //! directory, as its robots.txt allows.
 
-use std::time::{Duration, Instant};
+use std::collections::{HashSet, VecDeque};
+use std::time::Duration;
 
 use context9_parser::{Format, html_links, html_meta, markdown_links};
 use laravel::workflow;
@@ -10,7 +11,7 @@ use laravel_crawler::{Frontier, Position, Refused, Robots, Scope, Url, normalize
 use crate::config::ingest::Ingest;
 use crate::ingest::net::{self, Page};
 use crate::ingest::source::Fetch;
-use crate::ingest::source::pages::{Budget, PageStore, shorten};
+use crate::ingest::source::pages::{Budget, PageStore, media_type, shorten};
 use crate::models::Library;
 
 const AGENT: &str = "context9bot";
@@ -18,8 +19,7 @@ const MAX_CRAWL_DELAY_SECONDS: f64 = 10.0;
 /// Sitemaps read from one sitemap index.
 const MAX_CHILD_SITEMAPS: usize = 20;
 
-// ponytail: the crawl is sequential and single-origin; robots.txt and sitemaps are fetched
-// without the crawl delay.
+// ponytail: the crawl is sequential and single-origin; robots.txt is fetched without the crawl delay.
 pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
     let config = Ingest::current();
     let (start, _) = net::check_url(&library.repo_url).await.map_err(workflow::fatal)?;
@@ -36,7 +36,6 @@ pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
             .delay
             .max(Duration::from_secs_f64(seconds.min(MAX_CRAWL_DELAY_SECONDS)));
     }
-    let deadline = budget.deadline;
     let mut crawl = Crawl {
         scope: Scope::new(&start),
         frontier: Frontier::new(budget.max_pages, config.crawl_max_depth),
@@ -47,9 +46,7 @@ pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
         limit: None,
     };
     let _ = crawl.frontier.push(crawl.start.clone(), 0);
-    for url in sitemap_urls(&crawl.start, &crawl.robots, config.max_file_bytes, deadline).await {
-        crawl.enqueue(&crawl.start.clone(), url.as_str(), 0);
-    }
+    crawl.queue_sitemaps().await;
 
     let first = crawl
         .frontier
@@ -79,6 +76,48 @@ struct Crawl {
 }
 
 impl Crawl {
+    /// Queues the pages that the robots.txt sitemaps on the start's host list (else `/sitemap.xml`),
+    /// with one level of sitemap index. Each sitemap is read once, as a request within the crawl's
+    /// budget, until the frontier is full; one that fails to load is left out.
+    async fn queue_sitemaps(&mut self) {
+        let start = self.start.clone();
+        let declared: VecDeque<Url> = self
+            .robots
+            .sitemaps()
+            .iter()
+            .filter_map(|location| normalize(&start, location))
+            .filter(|url| url.origin() == start.origin())
+            .collect();
+        let mut pending = match declared.is_empty() {
+            true => start.join("/sitemap.xml").into_iter().collect(),
+            false => declared,
+        };
+        let mut read = HashSet::new();
+        let mut children = 0;
+        while let Some(location) = pending.pop_front().filter(|_| self.limit != Some(Refused::Full)) {
+            if !read.insert(location.clone()) {
+                continue;
+            }
+            let Some(fetched) = self.store.try_get(location.as_str()).await else {
+                break;
+            };
+            let Ok(page) = fetched else { continue };
+            let sitemap = parse_sitemap(&String::from_utf8_lossy(&page.body));
+            for url in &sitemap.urls {
+                if self.limit == Some(Refused::Full) {
+                    break;
+                }
+                self.enqueue(&start, url, 0);
+            }
+            for child in sitemap.sitemaps.iter().filter_map(|url| normalize(&start, url)) {
+                if children < MAX_CHILD_SITEMAPS && child.origin() == start.origin() {
+                    children += 1;
+                    pending.push_back(child);
+                }
+            }
+        }
+    }
+
     fn visit(&mut self, requested: &Url, page: Page, depth: usize) -> laravel::Result<()> {
         if page.url.origin() != self.start.origin() {
             self.store.warn(format!(
@@ -87,9 +126,17 @@ impl Crawl {
             ));
             return Ok(());
         }
+        if page.url != *requested
+            && (!self.scope.admits(&page.url) || !self.robots.allowed(&page.url[Position::BeforePath..]))
+        {
+            self.store.warn(format!(
+                "skipped {}: redirected out of the crawl's directory or robots.txt rules",
+                shorten(requested.as_str())
+            ));
+            return Ok(());
+        }
         let text = String::from_utf8_lossy(&page.body);
-        let mime = page.content_type.as_deref().unwrap_or_default();
-        let (format, links) = match mime.split(';').next().unwrap_or_default().trim() {
+        let (format, links) = match media_type(page.content_type.as_deref()).as_str() {
             "text/html" | "application/xhtml+xml" => (Format::Html, html_links(&text)),
             "text/markdown" | "text/x-markdown" => (Format::Md, markdown_links(&text)),
             _ => {
@@ -99,19 +146,29 @@ impl Crawl {
         };
         self.store.save(&page, format)?;
         for link in links {
+            if self.store.spent() {
+                break;
+            }
             self.enqueue(&page.url, &link, depth + 1);
         }
         Ok(())
     }
 
-    /// Queues `href` when the scope and robots.txt admit it.
+    /// Queues `href` when the scope, the frontier and robots.txt admit it, robots.txt last as its
+    /// rules cost the most to match.
     fn enqueue(&mut self, base: &Url, href: &str, depth: usize) {
         let Some(url) = normalize(base, href) else { return };
-        if !self.scope.admits(&url) || !self.robots.allowed(&url[Position::BeforePath..]) {
+        if !self.scope.admits(&url) {
             return;
         }
-        if let Err(refused @ (Refused::Full | Refused::TooDeep)) = self.frontier.push(url, depth) {
-            self.limit.get_or_insert(refused);
+        match self.frontier.check(&url, depth) {
+            Ok(()) if self.robots.allowed(&url[Position::BeforePath..]) => {
+                let _ = self.frontier.push(url, depth);
+            }
+            Err(refused @ (Refused::Full | Refused::TooDeep)) => {
+                self.limit.get_or_insert(refused);
+            }
+            _ => {}
         }
     }
 
@@ -154,35 +211,4 @@ async fn robots(start: &Url, max_bytes: u64) -> laravel::Result<Robots> {
             "robots.txt is unavailable; not crawling",
         ))),
     }
-}
-
-/// The pages the robots.txt sitemaps on the start's host list (else `/sitemap.xml`), with one
-/// level of sitemap index, read until the crawl's deadline. Sitemaps that fail to load are left out.
-async fn sitemap_urls(start: &Url, robots: &Robots, max_bytes: u64, deadline: Instant) -> Vec<Url> {
-    let declared: Vec<Url> = robots
-        .sitemaps()
-        .iter()
-        .filter_map(|location| normalize(start, location))
-        .filter(|url| url.origin() == start.origin())
-        .collect();
-    let mut pending = match declared.is_empty() {
-        true => start.join("/sitemap.xml").into_iter().collect(),
-        false => declared,
-    };
-    let mut urls = Vec::new();
-    let mut children = 0;
-    while let Some(location) = pending.pop().filter(|_| Instant::now() < deadline) {
-        let Ok(Ok(page)) = net::get(location.as_str(), max_bytes).await else {
-            continue;
-        };
-        let sitemap = parse_sitemap(&String::from_utf8_lossy(&page.body));
-        urls.extend(sitemap.urls.iter().filter_map(|url| normalize(start, url)));
-        for child in sitemap.sitemaps.iter().filter_map(|url| normalize(start, url)) {
-            if children < MAX_CHILD_SITEMAPS && child.origin() == start.origin() {
-                children += 1;
-                pending.push(child);
-            }
-        }
-    }
-    urls
 }

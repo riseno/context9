@@ -86,23 +86,33 @@ impl PageStore {
     /// Waits out the delay, then fetches `url` within the page cap. `None` and a
     /// warning when the budget is spent or the fetch fails.
     pub async fn get(&mut self, url: &str) -> Option<Page> {
-        if self.exhausted.is_none() {
-            if self.pages >= self.budget.max_pages {
-                self.exhaust("page limit reached");
-            } else if Instant::now() >= self.budget.deadline {
-                self.exhaust("time limit reached");
-            }
-        }
-        if self.exhausted.is_some() {
-            return None;
-        }
-        match self.request(url).await {
+        match self.try_get(url).await? {
             Ok(page) => Some(page),
             Err(error) => {
                 self.warn(format!("skipped {}: {error}", shorten(url)));
                 None
             }
         }
+    }
+
+    /// Like [`PageStore::get`], but a failed fetch is returned rather than warned about.
+    pub async fn try_get(&mut self, url: &str) -> Option<laravel::Result<Page>> {
+        if self.exhausted.is_none() && self.pages >= self.budget.max_pages {
+            self.exhaust("page limit reached");
+        }
+        if self.spent() {
+            return None;
+        }
+        Some(self.request(url).await)
+    }
+
+    /// Whether the budget is spent. The deadline is checked here too, so work between requests
+    /// stops at it.
+    pub fn spent(&mut self) -> bool {
+        if self.exhausted.is_none() && Instant::now() >= self.budget.deadline {
+            self.exhaust("time limit reached");
+        }
+        self.exhausted.is_some()
     }
 
     // ponytail: sequential fetching; raise concurrency only with a per-host limiter.
@@ -184,6 +194,12 @@ fn page_path(url: &Url) -> String {
         Some(query) => format!("{host}{}?{query}", url.path()),
         None => format!("{host}{}", url.path()),
     }
+}
+
+/// The media type of a `Content-Type` header, without parameters, lowercase.
+pub fn media_type(content_type: Option<&str>) -> String {
+    let essence = content_type.unwrap_or_default().split(';').next().unwrap_or_default();
+    essence.trim().to_ascii_lowercase()
 }
 
 /// A URL fit for a warning: at most 200 characters.

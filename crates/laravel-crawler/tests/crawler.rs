@@ -218,3 +218,30 @@ fn frontier_dedupes_and_caps() {
         .collect();
     assert_eq!(order, ["/", "/a", "/b"]);
 }
+
+#[test]
+fn wildcards_are_capped() {
+    // Each `*` makes a rule scan the rest of the path; plain rules stay cheap.
+    let wildcards: String = (0..1000).map(|index| format!("Disallow: /*x{index}$\n")).collect();
+    let robots = Robots::parse(&format!("User-agent: *\n{wildcards}Disallow: /plain\n"), "context9bot");
+    assert!(!robots.allowed("/a/x0"));
+    assert!(!robots.allowed("/a/x199"));
+    assert!(robots.allowed("/a/x200"), "wildcards past the 200th are not kept");
+    assert!(!robots.allowed("/plain/page"), "plain rules still are");
+
+    let hostile = format!(
+        "User-agent: *\n{}",
+        format!("Disallow: {}b\n", "/*a".repeat(30)).repeat(9_000)
+    );
+    let robots = Robots::parse(&hostile, "context9bot");
+    let path = format!("/{}", "a".repeat(2000));
+    let started = std::time::Instant::now();
+    for _ in 0..1000 {
+        assert!(robots.allowed(&path));
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        started.elapsed()
+    );
+}

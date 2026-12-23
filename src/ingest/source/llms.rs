@@ -6,7 +6,7 @@ use context9_parser::{Format, llms_summary, markdown_links};
 use laravel::http::client::reqwest::Url;
 
 use crate::ingest::source::Fetch;
-use crate::ingest::source::pages::{Budget, PageStore};
+use crate::ingest::source::pages::{Budget, PageStore, media_type};
 use crate::models::Library;
 
 pub async fn fetch_llms(library: &Library) -> laravel::Result<Fetch> {
@@ -62,8 +62,7 @@ fn without_fragment(mut url: Url) -> Url {
 }
 
 fn page_format(content_type: Option<&str>) -> Option<Format> {
-    let mime = content_type?.split(';').next()?.trim().to_ascii_lowercase();
-    match mime.as_str() {
+    match media_type(content_type).as_str() {
         "text/markdown" | "text/x-markdown" | "text/plain" => Some(Format::Md),
         "text/html" => Some(Format::Html),
         _ => None,

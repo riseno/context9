@@ -66,16 +66,16 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | `INGEST_MAX_SPEC_BYTES` | `5000000` | an OpenAPI spec |
 | `INGEST_HTTP_TIMEOUT_SECONDS` | `15` | each HTTP request, per redirect hop |
 | `INGEST_MAX_REDIRECTS` | `5` | redirects per request |
-| `INGEST_CRAWL_MAX_PAGES` | `200` | pages per llms.txt or website run |
+| `INGEST_CRAWL_MAX_PAGES` | `200` | requests per llms.txt or website run, sitemaps included |
 | `INGEST_CRAWL_MAX_DEPTH` | `3` | links followed from a website's start page |
-| `INGEST_CRAWL_MAX_SECONDS` | `300` | a crawl, checked before each request |
+| `INGEST_CRAWL_MAX_SECONDS` | `300` | a crawl, checked before each request and between a page's links |
 | `INGEST_CRAWL_DELAY_MS` | `500` | the pause between two requests to a site |
 
 Every HTTP fetch is https only, to public addresses only (checked again on every redirect, and the checked address is the one connected to), with its body cut off at the cap. Snippets are cut to about 4000 tokens. `INGEST_ALLOW_LOCAL=true` permits `file://` repositories and private hosts for tests and demos.
 
 ### Crawling
 
-A website is crawled breadth first from its start URL, as `context9bot`. Its `robots.txt` is honored (the group for `context9bot`, else `*`; the longest matching rule wins, `Allow` on a tie; `*` and `$` patterns). A `robots.txt` that is missing (any 4xx) allows everything; a 5xx or no answer stops the crawl. A `Crawl-delay` is honored up to 10 seconds. The start URL is crawled along with the sitemaps its `robots.txt` lists on the same host (else `/sitemap.xml`, one level of sitemap index). Only pages in the start URL's directory are visited: same scheme, host and port, no query string, no images, archives, scripts or styles. A page that redirects off the site is skipped. HTML and Markdown pages are kept.
+A website is crawled breadth first from its start URL, as `context9bot`. Its `robots.txt` is honored (the group for `context9bot`, else `*`; the longest matching rule wins, `Allow` on a tie; `*` and `$` patterns, at most 200 `*` across the rules kept). A `robots.txt` that is missing (any 4xx) allows everything; a 5xx or no answer stops the crawl. A `Crawl-delay` is honored up to 10 seconds. The start URL is crawled along with the pages of the sitemaps its `robots.txt` lists on the same host (else `/sitemap.xml`, one level of sitemap index); each sitemap is read once, as a request within the crawl's budget and delay, until the page cap is queued. Only pages in the start URL's directory are visited: same scheme, host and port, no query string, no images, archives, scripts or styles. A page that redirects off the site, out of the start URL's directory or to a page `robots.txt` disallows is skipped. HTML and Markdown pages are kept.
 
 ### Adding repositories over HTTP
 
