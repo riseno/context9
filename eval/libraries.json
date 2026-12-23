@@ -1,0 +1,14 @@
+[
+  { "slug": "/pallets/itsdangerous", "repo": "pallets/itsdangerous", "ref": "2.2.0", "license": "BSD-3-Clause" },
+  { "slug": "/alexeyraspopov/picocolors", "repo": "alexeyraspopov/picocolors", "ref": "v1.1.1", "license": "ISC" },
+  { "slug": "/hukkin/tomli", "repo": "hukkin/tomli", "ref": "2.5.0", "license": "MIT" },
+  { "slug": "/psf/requests", "repo": "psf/requests", "ref": "v2.34.2", "license": "Apache-2.0" },
+  { "slug": "/django/django", "repo": "django/django", "ref": "6.1.4", "license": "BSD-3-Clause" },
+  { "slug": "/serde-rs/serde", "repo": "serde-rs/serde", "ref": "v1.0.230", "license": "Apache-2.0" },
+  { "slug": "/pallets/markupsafe", "repo": "pallets/markupsafe", "ref": "3.0.4", "license": "BSD-3-Clause" },
+  { "slug": "/pallets/click", "repo": "pallets/click", "ref": "8.5.1", "license": "BSD-3-Clause" },
+  { "slug": "/tj/commander.js", "repo": "tj/commander.js", "ref": "v15.1.0", "license": "MIT" },
+  { "slug": "/chalk/chalk", "repo": "chalk/chalk", "ref": "v6.0.1", "license": "MIT" },
+  { "slug": "/sindresorhus/ky", "repo": "sindresorhus/ky", "ref": "v2.3.0", "license": "MIT" },
+  { "slug": "/burntsushi/ripgrep", "repo": "BurntSushi/ripgrep", "ref": "16.0.0", "license": null }
+]
