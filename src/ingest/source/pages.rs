@@ -187,6 +187,6 @@ fn page_path(url: &Url) -> String {
 }
 
 /// A URL fit for a warning: at most 200 characters.
-fn shorten(url: &str) -> String {
+pub(crate) fn shorten(url: &str) -> String {
     url.chars().take(200).collect()
 }

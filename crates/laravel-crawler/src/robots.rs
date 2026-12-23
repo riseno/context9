@@ -126,10 +126,6 @@ impl Robots {
     pub fn sitemaps(&self) -> &[String] {
         &self.sitemaps
     }
-
-    pub fn rule_count(&self) -> usize {
-        self.rules.len()
-    }
 }
 
 /// A robots pattern against a path: `*` matches any run of characters, a final `$` anchors the end.

@@ -4,11 +4,12 @@ use htmd::HtmlToMarkdown;
 use htmd::element_handler::{Element, Handlers};
 use htmd::node::{Node, Tree};
 
-use crate::{MAX_DESCRIPTION_CHARS, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, cap_snippets, clean, parse_markdown};
+use crate::{
+    MAX_DESCRIPTION_CHARS, MAX_LINKS, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, cap_snippets, clean, parse_markdown,
+};
 
 /// Pages whose elements nest deeper than this are skipped before the parser sees them.
 const MAX_DEPTH: usize = 256;
-const MAX_LINKS: usize = 5000;
 
 /// Elements that are never documentation.
 const CHROME: [&str; 10] = [

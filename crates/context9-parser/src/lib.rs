@@ -74,6 +74,8 @@ const MAX_CONTENT_TOKENS: u32 = 4000;
 const MIN_PROSE_CHARS: usize = 40;
 const MAX_DESCRIPTION_CHARS: usize = 500;
 const MAX_TITLE_CHARS: usize = 200;
+/// Links listed from one page.
+const MAX_LINKS: usize = 5000;
 
 // ponytail: 4 bytes per token approximates BPE tokenizers; swap for a real tokenizer if budgets drift.
 pub fn count_tokens(text: &str) -> u32 {
@@ -359,7 +361,7 @@ pub fn markdown_links(source: &str) -> Vec<String> {
             Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.trim().to_owned()),
             _ => None,
         })
-        .take(5000)
+        .take(MAX_LINKS)
         .collect()
 }
 

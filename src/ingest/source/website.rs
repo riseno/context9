@@ -10,7 +10,7 @@ use laravel_crawler::{Frontier, Position, Refused, Robots, Scope, Url, normalize
 use crate::config::ingest::Ingest;
 use crate::ingest::net::{self, Page};
 use crate::ingest::source::Fetch;
-use crate::ingest::source::pages::{Budget, PageStore};
+use crate::ingest::source::pages::{Budget, PageStore, shorten};
 use crate::models::Library;
 
 const AGENT: &str = "context9bot";
@@ -80,8 +80,10 @@ struct Crawl {
 impl Crawl {
     fn visit(&mut self, requested: &Url, page: Page, depth: usize) -> laravel::Result<()> {
         if page.url.origin() != self.start.origin() {
-            self.store
-                .warn(format!("skipped {}: redirected off the site", shorten(requested)));
+            self.store.warn(format!(
+                "skipped {}: redirected off the site",
+                shorten(requested.as_str())
+            ));
             return Ok(());
         }
         let text = String::from_utf8_lossy(&page.body);
@@ -182,9 +184,4 @@ async fn sitemap_urls(start: &Url, robots: &Robots, max_bytes: u64) -> Vec<Url> 
         }
     }
     urls
-}
-
-/// A URL fit for a warning: at most 200 characters.
-fn shorten(url: &Url) -> String {
-    url.as_str().chars().take(200).collect()
 }

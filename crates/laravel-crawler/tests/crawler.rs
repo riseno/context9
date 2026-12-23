@@ -81,11 +81,12 @@ fn empty_disallow_allows_and_extras_are_read() {
 #[test]
 fn huge_robots_files_are_bounded() {
     let started = std::time::Instant::now();
-    let big = format!("User-agent: *\n{}", "Disallow: /x\n".repeat(200_000));
-    assert!(big.len() > 2_000_000);
+    let rules: String = (0..100_000).map(|index| format!("Disallow: /x{index}$\n")).collect();
+    let big = format!("User-agent: *\n{rules}");
+    assert!(big.len() > 1_500_000);
     let robots = Robots::parse(&big, "context9bot");
-    assert!(robots.rule_count() <= 10_000);
-    assert!(!robots.allowed("/x"));
+    assert!(!robots.allowed("/x9999"));
+    assert!(robots.allowed("/x10000"), "rules past the 10,000th are not kept");
 
     let late = format!("{}User-agent: *\nDisallow: /late\n", "# padding\n".repeat(150_000));
     assert!(
