@@ -1,3 +1,6 @@
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
 use app::ai::{self, Input};
 use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
@@ -6,6 +9,34 @@ use serde_json::{Value, json};
 fn batches_of_two() -> Application {
     app::testing::configure()
         .with_env("EMBEDDINGS_BATCH_SIZE", "2")
+        .create()
+}
+
+fn odd_but_equal_url() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_URL", "http://LOCALHOST:80/v1/")
+        .create()
+}
+
+/// An embeddings server that accepts connections and never answers.
+fn stuck_server() -> u16 {
+    static PORT: OnceLock<u16> = OnceLock::new();
+    *PORT.get_or_init(|| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let held: Vec<_> = listener.incoming().collect();
+            drop(held);
+        });
+        port
+    })
+}
+
+fn stuck_embeddings() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_URL", format!("http://127.0.0.1:{}/v1", stuck_server()))
+        .with_env("EMBEDDINGS_TIMEOUT_SECONDS", "60")
+        .with_env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", "1")
         .create()
 }
 
@@ -132,4 +163,28 @@ fn model_requests_wait_for_the_calls_own_deadline(_app: Application) {
     assert!(lifted("http://127.0.0.1:11434/v1/chat/completions").contains("timeout: Some(0ns)"));
     assert!(lifted("https://docs.example/llms.txt").contains("timeout: None"));
     assert!(lifted("http://127.0.0.1:11434/v1-other/embeddings").contains("timeout: None"));
+}
+
+#[laravel::test(app = odd_but_equal_url)]
+fn the_lift_matches_the_configured_url_in_any_spelling(_app: Application) {
+    let lifted = format!(
+        "{:?}",
+        ai::lift_request_timeout(client::post("http://localhost/v1/embeddings"))
+    );
+    assert!(lifted.contains("timeout: Some(0ns)"), "{lifted}");
+}
+
+#[laravel::test(app = stuck_embeddings)]
+async fn a_query_embedding_gives_up_at_its_own_deadline(_app: Application) {
+    let started = Instant::now();
+
+    let error = ai::embed(&["routing".to_owned()], Input::Query)
+        .await
+        .expect_err("no answer");
+
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "{:?}: {error}",
+        started.elapsed()
+    );
 }

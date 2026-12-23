@@ -7,6 +7,7 @@ use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
 use laravel::db::Vector;
 use laravel::http::client::PendingRequest;
+use laravel::http::client::reqwest::Url;
 use laravel::time::ToSpan;
 
 use crate::config::embeddings::Embeddings;
@@ -53,9 +54,14 @@ pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
     let Ok(url) = request.url() else {
         return request;
     };
+    // Parsed like the request's URL, so `LOCALHOST` or an explicit default port still matches.
     let ours = [Embeddings::current().url, Enrichment::current().url]
         .iter()
-        .any(|base| url.as_str().starts_with(&format!("{}/", base.trim_end_matches('/'))));
+        .filter_map(|base| Url::parse(base).ok())
+        .any(|base| {
+            url.as_str()
+                .starts_with(&format!("{}/", base.as_str().trim_end_matches('/')))
+        });
     match ours {
         true => request.timeout(0.seconds()),
         false => request,
@@ -70,7 +76,12 @@ pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector
         Input::Document => &config.document_prefix,
         Input::Query => &config.query_prefix,
     };
-    let timeout = i64::try_from(config.timeout_seconds).unwrap_or(i64::MAX);
+    let seconds = match input {
+        Input::Document => config.timeout_seconds,
+        // An agent is waiting on the answer.
+        Input::Query => config.query_timeout_seconds,
+    };
+    let timeout = i64::try_from(seconds).unwrap_or(i64::MAX);
     // The framework's embedding cache stays off: it is keyed by input text and expires.
     let response = laravel::ai::embeddings(texts.iter().map(|text| format!("{prefix}{text}")))
         .provider(EMBEDDINGS_PROVIDER)

@@ -18,6 +18,9 @@ pub struct Embeddings {
     /// Per `embed` call, all of its batches together. CPU servers take seconds per batch.
     #[env("EMBEDDINGS_TIMEOUT_SECONDS", default = 120)]
     pub timeout_seconds: u64,
+    /// Per query embedding, for `query-docs` and `/api/v2/context`.
+    #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 30)]
+    pub query_timeout_seconds: u64,
     /// nomic-embed-text expects task prefixes; set both empty for models that do not.
     #[env("EMBEDDINGS_DOCUMENT_PREFIX", default = "search_document: ")]
     pub document_prefix: String,
