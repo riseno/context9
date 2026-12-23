@@ -1,9 +1,13 @@
-//! Markdown documents to code and info snippets. Pure functions, no I/O.
+//! Documentation files to code and info snippets. Pure functions, no I/O.
+
+mod format;
 
 use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
+
+pub use format::{Format, parse};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -152,7 +156,27 @@ pub fn parse_markdown(source: &str, options: &ParseOptions) -> ParsedDoc {
             snippet.title.clone_from(title);
         }
     }
-    ParsedDoc { title, snippets }
+    cap_snippets(ParsedDoc { title, snippets })
+}
+
+/// Content and code cut to `MAX_CONTENT_TOKENS`, titles to 200 characters and descriptions to 500,
+/// with `token_count` recomputed. Every parser's output goes through this. Idempotent.
+pub fn cap_snippets(mut doc: ParsedDoc) -> ParsedDoc {
+    if let Some(title) = &mut doc.title {
+        truncate_chars(title, MAX_TITLE_CHARS);
+    }
+    for snippet in &mut doc.snippets {
+        truncate_chars(&mut snippet.title, MAX_TITLE_CHARS);
+        truncate_chars(&mut snippet.description, MAX_DESCRIPTION_CHARS);
+        snippet
+            .content
+            .truncate(truncate_to_tokens(&snippet.content, MAX_CONTENT_TOKENS).len());
+        if let Some(code) = &mut snippet.code {
+            code.truncate(truncate_to_tokens(code, MAX_CONTENT_TOKENS).len());
+        }
+        snippet.token_count = count_tokens(&snippet.content) + count_tokens(&snippet.description);
+    }
+    doc
 }
 
 struct Sections<'a> {
@@ -181,7 +205,10 @@ impl<'a> Sections<'a> {
     }
 
     fn set_heading(&mut self, level: HeadingLevel, text: &str) {
-        let text = &truncate(text, MAX_TITLE_CHARS);
+        // Cut here rather than in `cap_snippets` so the anchor is the slug of the title shown.
+        let mut text = text.to_owned();
+        truncate_chars(&mut text, MAX_TITLE_CHARS);
+        let text = &text;
         if level == HeadingLevel::H1 && self.first_h1.is_none() && !text.is_empty() {
             self.first_h1 = Some(text.to_owned());
         }
@@ -191,19 +218,14 @@ impl<'a> Sections<'a> {
     }
 
     fn push_code(&mut self, language: Option<String>, code: &str) {
-        let description = self
-            .last_paragraph
-            .take()
-            .map(|text| truncate(&text, MAX_DESCRIPTION_CHARS))
-            .unwrap_or_default();
+        let description = self.last_paragraph.take().unwrap_or_default();
         if code.trim().is_empty() {
             return;
         }
-        let code = truncate_to_tokens(code, MAX_CONTENT_TOKENS);
         self.snippets.push(Snippet {
             kind: SnippetKind::Code,
             title: self.title.clone(),
-            token_count: count_tokens(code) + count_tokens(&description),
+            token_count: 0,
             description,
             language,
             code: Some(code.to_owned()),
@@ -248,15 +270,14 @@ impl<'a> Sections<'a> {
         self.push_info(chunk);
     }
 
-    fn push_info(&mut self, mut content: String) {
-        content.truncate(truncate_to_tokens(&content, MAX_CONTENT_TOKENS).len());
+    fn push_info(&mut self, content: String) {
         self.snippets.push(Snippet {
             kind: SnippetKind::Info,
             title: self.title.clone(),
             description: String::new(),
             language: None,
             code: None,
-            token_count: count_tokens(&content),
+            token_count: 0,
             content,
             anchor: self.anchor.clone(),
         });
@@ -274,7 +295,7 @@ fn split_front_matter(source: &str) -> (Option<String>, &str) {
             let title = rest[..offset]
                 .lines()
                 .find_map(|line| line.strip_prefix("title:"))
-                .map(|value| truncate(value.trim().trim_matches(['"', '\'']), MAX_TITLE_CHARS))
+                .map(|value| value.trim().trim_matches(['"', '\'']).to_owned())
                 .filter(|value| !value.is_empty());
             return (title, &rest[offset + line.len()..]);
         }
@@ -296,6 +317,8 @@ fn slug(heading: &str) -> String {
         .collect()
 }
 
-fn truncate(text: &str, max_chars: usize) -> String {
-    text.chars().take(max_chars).collect()
+fn truncate_chars(text: &mut String, max_chars: usize) {
+    if let Some((index, _)) = text.char_indices().nth(max_chars) {
+        text.truncate(index);
+    }
 }

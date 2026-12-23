@@ -3,12 +3,17 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use context9_parser::{Format, ParseOptions, SnippetKind, parse_markdown};
+use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
 use laravel::task;
 use laravel::time::ToSpan;
+use laravel::workflow;
 
 use crate::config::ingest::Ingest;
+use crate::ingest::source::{DocFile, Fetch};
 use crate::ingest::{files, license, net};
+use crate::models::{Library, LibraryVersion};
 
 /// A shallow clone that is deleted when dropped.
 #[derive(Debug)]
@@ -24,15 +29,42 @@ impl Drop for Checkout {
     }
 }
 
-#[derive(Debug)]
-pub struct DocFile {
-    /// Relative to the checkout, `/`-separated.
-    pub path: String,
-    pub abs: PathBuf,
-    pub bytes: u64,
+const SKIPPED_DIRS: [&str; 5] = [".git", "node_modules", "vendor", "target", "dist"];
+
+/// Clones the version's ref and lists its documentation, with the README's summary (when the
+/// library has no description yet) and the license.
+pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {
+    let checkout = clone_shallow(&library.repo_url, version.git_ref.as_deref()).await?;
+    let files = doc_files(&checkout)?;
+    if files.is_empty() {
+        return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
+    }
+    let description = match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
+        Some(readme) if library.description.is_empty() => readme_summary(&readme.abs),
+        _ => None,
+    };
+    Ok(Fetch {
+        license: license::detect(&checkout.dir),
+        checkout,
+        files,
+        title: None,
+        description,
+        warnings: Vec::new(),
+    })
 }
 
-const SKIPPED_DIRS: [&str; 5] = [".git", "node_modules", "vendor", "target", "dist"];
+/// The file's page on the repository host, with the path percent-encoded.
+pub fn blob_url(base: &str, sha: &str, path: &str, anchor: Option<&str>) -> String {
+    let Ok(mut url) = Url::parse(base) else {
+        // A local path (`INGEST_ALLOW_LOCAL`) is no URL to link to.
+        return format!("{base}/blob/{sha}/{path}");
+    };
+    if let Ok(mut segments) = url.path_segments_mut() {
+        segments.pop_if_empty().extend(["blob", sha]).extend(path.split('/'));
+    }
+    url.set_fragment(anchor);
+    url.into()
+}
 
 /// The commit `git_ref` (a branch or tag; `None` for the default branch) points at, and the ref's name.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
@@ -101,7 +133,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     Ok(checkout)
 }
 
-/// The checkout's Markdown files, sorted by path. Skips vendored directories, symlinks and files
+/// The checkout's documentation files, sorted by path. Skips vendored directories, symlinks and files
 /// over the size cap; fails when the file count or total size is over its cap.
 pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
     let config = Ingest::current();
@@ -115,7 +147,11 @@ pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
             let name = entry.file_name();
             if kind.is_dir() && !SKIPPED_DIRS.iter().any(|skipped| name == *skipped) {
                 pending.push(entry.path());
-            } else if kind.is_file() && is_markdown(&entry.path()) {
+            } else if let Some(format) = kind
+                .is_file()
+                .then(|| Format::from_path(&name.to_string_lossy()))
+                .flatten()
+            {
                 let bytes = entry.metadata()?.len();
                 if bytes > config.max_file_bytes {
                     continue;
@@ -125,6 +161,8 @@ pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
                     path: relative(&checkout.dir, &entry.path()),
                     abs: entry.path(),
                     bytes,
+                    format,
+                    url: None,
                 });
                 if files.len() > config.max_files {
                     return Err(laravel::Error::msg(format!(
@@ -149,7 +187,7 @@ fn work_dir(config: &Ingest) -> PathBuf {
     laravel::config().app.base_path.join(&config.work_dir)
 }
 
-/// Checks out the regular files ingestion reads, Markdown and root license files, that are
+/// Checks out the regular files ingestion reads, documentation and root license files, that are
 /// within the size cap. Symlinks stay out, and blobs over the cap were never fetched.
 async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<()> {
     let tree = run_git(config, vec!["-C", dir, "ls-tree", "-r", "-l", "-z", "HEAD"]).await?;
@@ -163,7 +201,7 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<()> {
             let regular = matches!(mode, "100644" | "100755");
             // An unfetched blob's size is listed as `BAD`.
             let fits = size.parse::<u64>().is_ok_and(|bytes| bytes <= config.max_file_bytes);
-            let wanted = is_markdown(Path::new(path)) || license::FILES.contains(&path);
+            let wanted = Format::from_path(path).is_some() || license::FILES.contains(&path);
             (regular && fits && wanted).then_some(path)
         })
         .collect();
@@ -255,10 +293,30 @@ fn git(config: &Ingest, args: Vec<&str>) -> laravel::Result<Process> {
         .timeout(timeout.seconds()))
 }
 
-fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("md") || extension.eq_ignore_ascii_case("markdown"))
+/// The README's first prose paragraph, skipping badges, images, HTML, lists, tables and quotes.
+fn readme_summary(path: &Path) -> Option<String> {
+    let max_file_bytes = Ingest::current().max_file_bytes;
+    let text = files::read_bounded(path, max_file_bytes).ok()?;
+    let doc = parse_markdown(&String::from_utf8_lossy(&text), &ParseOptions::default());
+    let paragraph = doc
+        .snippets
+        .iter()
+        .filter(|snippet| snippet.kind == SnippetKind::Info)
+        .flat_map(|snippet| snippet.content.split("\n\n"))
+        .map(str::trim)
+        .find(|block| {
+            let badge = block.starts_with("[![") || block.starts_with("![");
+            !block.is_empty() && !badge && !block.starts_with(['<', '|', '>', '*', '-', '+'])
+        })?;
+    Some(
+        paragraph
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(300)
+            .collect(),
+    )
 }
 
 fn relative(root: &Path, path: &Path) -> String {

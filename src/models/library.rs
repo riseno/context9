@@ -13,13 +13,34 @@ pub enum LibraryState {
     Disallowed,
 }
 
+/// Where a library's documentation comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryKind {
+    Git,
+    Llmstxt,
+    Openapi,
+    Website,
+}
+
+impl LibraryKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LibraryKind::Git => "git",
+            LibraryKind::Llmstxt => "llmstxt",
+            LibraryKind::Openapi => "openapi",
+            LibraryKind::Website => "website",
+        }
+    }
+}
+
 #[model]
 pub struct Library {
     pub id: u64,
     /// `/owner/repo`, lowercase.
     pub slug: String,
     #[default]
-    pub kind: String,
+    pub kind: LibraryKind,
     pub title: String,
     pub description: String,
     pub repo_url: String,

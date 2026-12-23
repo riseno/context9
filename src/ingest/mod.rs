@@ -3,3 +3,4 @@ pub mod git;
 pub mod license;
 pub mod net;
 pub mod pipeline;
+pub mod source;

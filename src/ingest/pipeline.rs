@@ -1,9 +1,7 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use std::path::Path;
-
-use context9_parser::{ParseOptions, SnippetKind, parse_markdown};
+use context9_parser::{ParseOptions, SnippetKind};
 use laravel::db::{self, Vector, values};
 use laravel::model::{create, update};
 use laravel::workflow;
@@ -12,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
-use crate::ingest::git::{self, Checkout, DocFile};
-use crate::ingest::{files, license};
+use crate::ingest::source::{self, Fetch};
+use crate::ingest::{files, git};
 use crate::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -25,6 +23,9 @@ pub struct Staged {
     pub documents: u64,
     pub snippets: u64,
     pub tokens: u64,
+    /// What the source skipped or could not read; the run still finalizes.
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 const EMBED_BATCH: u64 = 64;
@@ -32,7 +33,7 @@ const EMBED_BATCH: u64 = 64;
 const MAX_EMBED_CHARS: usize = 6000;
 const INSERT_CHUNK: usize = 1000;
 
-/// Clones the version's ref and stages its documents and snippets at the next generation.
+/// Fetches the version's documentation and stages its documents and snippets at the next generation.
 pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<Staged> {
     let mut version = LibraryVersion::find_or_fail(version_id).await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
@@ -60,71 +61,59 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         .delete()
         .await?;
 
-    let checkout = git::clone_shallow(&library.repo_url, version.git_ref.as_deref()).await?;
-    let files = git::doc_files(&checkout)?;
-    if files.is_empty() {
-        return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
-    }
-
-    let description = match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
-        Some(readme) if library.description.is_empty() => readme_summary(&readme.abs).unwrap_or_default(),
-        _ => library.description.clone(),
-    };
+    let fetch = source::fetch(&library, &version).await?;
     let default_branch = match version.git_ref {
-        None => Some(checkout.ref_name.clone()),
-        Some(_) => library.default_branch.clone(),
+        None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
+        _ => library.default_branch.clone(),
     };
     update!(library {
-        license: license::detect(&checkout.dir),
-        description,
+        title: fetch.title.clone().unwrap_or_else(|| library.title.clone()),
+        description: fetch.description.clone().unwrap_or_else(|| library.description.clone()),
+        license: fetch.license.clone(),
         default_branch
     })
     .await?;
 
-    stage(&library, version_id, &checkout, &files, generation).await
+    stage(&library, version_id, &fetch, generation).await
 }
 
 /// Inserts one document row per file and its snippets, with no embeddings yet. Fails, staging
 /// nothing, when the files hold no snippets.
-pub async fn stage(
-    library: &Library,
-    version_id: u64,
-    checkout: &Checkout,
-    files: &[DocFile],
-    generation: i32,
-) -> laravel::Result<Staged> {
+pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation: i32) -> laravel::Result<Staged> {
     let base = library.repo_url.trim_end_matches('/').trim_end_matches(".git");
     let max_file_bytes = Ingest::current().max_file_bytes;
     db::transaction(async |_| {
+        let sha = &fetch.checkout.commit_sha;
         let mut staged = Staged {
             generation,
-            commit_sha: checkout.commit_sha.clone(),
+            commit_sha: sha.clone(),
+            warnings: fetch.warnings.clone(),
             ..Staged::default()
         };
-        for file in files {
+        for file in &fetch.files {
             let bytes = files::read_bounded(&file.abs, max_file_bytes)?;
             // ponytail: parses on the worker's async thread; move to spawn_blocking if large docs stall it.
-            let parsed = parse_markdown(&String::from_utf8_lossy(&bytes), &ParseOptions::default());
+            let text = String::from_utf8_lossy(&bytes);
+            let parsed = context9_parser::parse(file.format, &file.path, &text, &ParseOptions::default());
             let document = create!(Document {
                 library_version_id: version_id,
                 generation,
                 path: &file.path,
-                kind: "md",
+                kind: file.format.as_str(),
                 content_hash: sha256(&bytes),
                 bytes: i64::try_from(file.bytes).unwrap_or(i64::MAX),
                 title: parsed.title.clone(),
             })
             .await?;
 
-            let page = format!("{base}/blob/{}/{}", checkout.commit_sha, file.path);
             for (chunk_index, chunk) in parsed.snippets.chunks(INSERT_CHUNK).enumerate() {
                 let rows: Vec<_> = chunk
                     .iter()
                     .enumerate()
                     .map(|(index, snippet)| {
-                        let source_url = match &snippet.anchor {
-                            Some(anchor) => format!("{page}#{anchor}"),
-                            None => page.clone(),
+                        let source_url = match &file.url {
+                            Some(url) => url.clone(),
+                            None => git::blob_url(base, sha, &file.path, snippet.anchor.as_deref()),
                         };
                         let position = i32::try_from(chunk_index * INSERT_CHUNK + index).unwrap_or(i32::MAX);
                         values! {
@@ -254,32 +243,6 @@ pub async fn fail(version_id: u64, message: &str) -> laravel::Result<()> {
 fn embedding_text(snippet: &Snippet) -> String {
     let text = format!("{}\n{}\n{}", snippet.title, snippet.description, snippet.content);
     text.chars().take(MAX_EMBED_CHARS).collect()
-}
-
-/// The README's first prose paragraph, skipping badges, images, HTML, lists, tables and quotes.
-fn readme_summary(path: &Path) -> Option<String> {
-    let max_file_bytes = Ingest::current().max_file_bytes;
-    let text = files::read_bounded(path, max_file_bytes).ok()?;
-    let doc = parse_markdown(&String::from_utf8_lossy(&text), &ParseOptions::default());
-    let paragraph = doc
-        .snippets
-        .iter()
-        .filter(|snippet| snippet.kind == SnippetKind::Info)
-        .flat_map(|snippet| snippet.content.split("\n\n"))
-        .map(str::trim)
-        .find(|block| {
-            let badge = block.starts_with("[![") || block.starts_with("![");
-            !block.is_empty() && !badge && !block.starts_with(['<', '|', '>', '*', '-', '+'])
-        })?;
-    Some(
-        paragraph
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(300)
-            .collect(),
-    )
 }
 
 fn sha256(bytes: &[u8]) -> String {

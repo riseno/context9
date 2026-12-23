@@ -1,4 +1,6 @@
-use context9_parser::{ParseOptions, SnippetKind, count_tokens, parse_markdown};
+use context9_parser::{
+    Format, ParseOptions, ParsedDoc, Snippet, SnippetKind, cap_snippets, count_tokens, parse_markdown,
+};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
@@ -95,4 +97,58 @@ fn tricky_inputs_do_not_panic() {
     assert_eq!(long.snippets[0].content.len(), 16_000);
 
     assert!(parse("```rust\n```\n").snippets.is_empty());
+}
+
+#[test]
+fn format_from_path_is_case_insensitive() {
+    assert_eq!(Format::from_path("A.MD"), Some(Format::Md));
+    assert_eq!(Format::from_path("docs/b.markdown"), Some(Format::Md));
+    assert_eq!(Format::from_path("c.txt"), None);
+    assert_eq!(Format::from_path("d"), None);
+    assert_eq!(Format::from_path("llms.txt"), None);
+    assert_eq!(Format::Md.as_str(), "md");
+    assert_eq!(Format::Llms.as_str(), "llms");
+}
+
+#[test]
+fn parse_caps_every_format() {
+    let source = format!("# {}\n\n{}\n", "h".repeat(2000), "word ".repeat(200_000));
+    let doc = context9_parser::parse(Format::Llms, "llms.txt", &source, &ParseOptions::default());
+
+    assert!(!doc.snippets.is_empty());
+    for snippet in &doc.snippets {
+        assert!(snippet.content.len() <= 16_000, "{} bytes", snippet.content.len());
+        assert!(snippet.title.chars().count() <= 200);
+    }
+}
+
+#[test]
+fn cap_snippets_is_idempotent() {
+    let huge = "é".repeat(20_000);
+    let doc = ParsedDoc {
+        title: Some("t".repeat(300)),
+        snippets: vec![Snippet {
+            kind: SnippetKind::Code,
+            title: "t".repeat(300),
+            description: "d".repeat(900),
+            language: Some("rust".into()),
+            code: Some(huge.clone()),
+            content: huge,
+            token_count: 1,
+            anchor: None,
+        }],
+    };
+
+    let once = cap_snippets(doc);
+    let snippet = &once.snippets[0];
+    assert!(snippet.content.len() <= 16_000);
+    assert_eq!(snippet.code.as_deref(), Some(snippet.content.as_str()));
+    assert_eq!(snippet.title.chars().count(), 200);
+    assert_eq!(snippet.description.chars().count(), 500);
+    assert_eq!(once.title.as_deref().map(|title| title.chars().count()), Some(200));
+    assert_eq!(
+        snippet.token_count,
+        count_tokens(&snippet.content) + count_tokens(&snippet.description)
+    );
+    assert_eq!(cap_snippets(once.clone()), once);
 }

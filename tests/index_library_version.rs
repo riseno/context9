@@ -1,6 +1,6 @@
 mod support;
 
-use app::models::{Library, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::models::{IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -94,6 +94,10 @@ async fn indexes_a_repo_end_to_end(app: Application) -> laravel::Result<()> {
         json!({ "library_version_id": version.id, "stage": "finalized" }),
     )
     .await;
+    let run = IndexRun::first_where(IndexRun::library_version_id.eq(version.id))
+        .await?
+        .expect("run");
+    assert_eq!(run.stats.expect("stats")["warnings"], json!([]));
     Ok(())
 }
 
@@ -285,5 +289,76 @@ async fn library_add_command_creates_rows_and_starts_workflow(app: Application) 
     app.command("library:add acme/demo").await.assert_failed();
     app.command("library:remove /acme/demo").await.assert_successful();
     app.assert_database_empty("libraries").await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn source_urls_are_percent_encoded(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        (
+            "docs/getting started.md",
+            "# Getting started\n\nInstall the package and configure the router for your app.\n",
+        ),
+        (
+            "docs/c#.md",
+            "# C sharp\n\nThe C# client wraps the same API with typed requests.\n",
+        ),
+    ]);
+    let version = version_for(&repo.url()).await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+
+    let urls: Vec<String> = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|snippet| snippet.source_url)
+        .collect();
+    let head = repo.head();
+    assert!(
+        urls.iter()
+            .any(|url| url.ends_with(&format!("/blob/{head}/docs/getting%20started.md#getting-started"))),
+        "{urls:?}"
+    );
+    assert!(
+        urls.iter()
+            .any(|url| url.ends_with(&format!("/blob/{head}/docs/c%23.md#c-sharp"))),
+        "{urls:?}"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn unsupported_kind_fails_with_a_clear_error(app: Application) -> laravel::Result<()> {
+    let library = create!(Library {
+        slug: "/openapi/api.test",
+        kind: LibraryKind::Openapi,
+        title: "API",
+        description: "",
+        repo_url: "https://api.test/openapi.json"
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.state, VersionState::Error);
+    assert_eq!(version.error.as_deref(), Some("openapi sources are not supported yet"));
     Ok(())
 }
