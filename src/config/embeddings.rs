@@ -1,15 +1,7 @@
-//! AI provider clients for Laravel Rust. v0: embeddings from any OpenAI-compatible
-//! `/v1/embeddings` server (Ollama, llama.cpp, TEI, hosted APIs).
+use laravel::config::Section;
 
-mod embedder;
-
-use laravel::config::{Config, Env, Section};
-use laravel::container::Registrar;
-use laravel::foundation::ServiceProvider;
-
-pub use embedder::{Embedder, Input};
-
-#[derive(Debug, Clone, Section)]
+/// The OpenAI-compatible embeddings server, registered as the AI provider `embeddings`.
+#[derive(Clone, Section)]
 pub struct Embeddings {
     /// Base URL of the OpenAI-compatible API; requests go to `{url}/embeddings`.
     #[env("EMBEDDINGS_URL", default = "http://127.0.0.1:11434/v1")]
@@ -23,7 +15,7 @@ pub struct Embeddings {
     pub dimensions: usize,
     #[env("EMBEDDINGS_BATCH_SIZE", default = 32)]
     pub batch_size: usize,
-    /// Per request. CPU servers take seconds per batch.
+    /// Per `embed` call, all of its batches together. CPU servers take seconds per batch.
     #[env("EMBEDDINGS_TIMEOUT_SECONDS", default = 120)]
     pub timeout_seconds: u64,
     /// nomic-embed-text expects task prefixes; set both empty for models that do not.
@@ -33,15 +25,8 @@ pub struct Embeddings {
     pub query_prefix: String,
 }
 
-/// Registers the [`Embeddings`] config section and an [`Embedder`] singleton.
-pub struct AiServiceProvider;
-
-impl ServiceProvider for AiServiceProvider {
-    fn config(&self, config: &mut Config, env: &Env) {
-        config.discover(env!("CARGO_CRATE_NAME"), env);
-    }
-
-    fn register(&self, app: &mut Registrar) {
-        app.singleton(async |app| Ok(Embedder::new(app.config().section::<Embeddings>().clone())));
+impl Embeddings {
+    pub fn current() -> Embeddings {
+        laravel::config().section::<Embeddings>().clone()
     }
 }

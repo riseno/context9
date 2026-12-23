@@ -1,9 +1,9 @@
 use context9_core::{ContextSnippet, LibraryId};
-use laravel::db::{self, Vector};
+use laravel::db;
 use laravel::time::Timestamp;
-use laravel_ai::{Embedder, Input};
 
 use super::pack;
+use crate::ai::{self, Input};
 use crate::models::{Library, LibraryState, LibraryVersion};
 
 pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
@@ -41,11 +41,7 @@ pub enum ContextOutcome {
 /// The served generation's snippets that best answer the query, fused from vector and full-text
 /// rankings, within `token_budget`. A requested version that is not indexed falls back to the
 /// default version with a note; a served version with no snippets is not found.
-pub async fn query_context(
-    request: &ContextRequest,
-    embedder: &Embedder,
-    token_budget: u32,
-) -> laravel::Result<ContextOutcome> {
+pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
     let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
         return Err(laravel::Error::msg("query must not be empty"));
@@ -76,13 +72,10 @@ pub async fn query_context(
         .flatten()
         .reduce(|moved, fallback| format!("{moved}; {fallback}"));
 
-    let query_vec = Vector::from(
-        embedder
-            .embed(std::slice::from_ref(&query), Input::Query)
-            .await?
-            .pop()
-            .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?,
-    );
+    let query_vec = ai::embed(std::slice::from_ref(&query), Input::Query)
+        .await?
+        .pop()
+        .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
     let (version_id, language) = (served.id, request.language.clone());
     // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
     // embedding call, may have been replaced and deleted by a re-index since.

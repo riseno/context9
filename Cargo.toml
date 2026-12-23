@@ -24,10 +24,9 @@ context9-core = { path = "crates/context9-core" }
 context9-parser = { path = "crates/context9-parser" }
 globset = "0.4"
 hex = "0.4"
-laravel-ai = { path = "crates/laravel-ai" }
 laravel-crawler = { path = "crates/laravel-crawler" }
 laravel-mcp = { path = "crates/laravel-mcp" }
-laravel-rust = { version = "0.5", features = ["database-postgres"] }
+laravel-rust = { version = "0.5", features = ["database-postgres", "ai"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

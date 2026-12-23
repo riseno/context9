@@ -1,6 +1,5 @@
 use context9_core::{LibraryId, format_context};
 use laravel::prelude::*;
-use laravel_ai::Embedder;
 use serde_json::{Value, json};
 
 use super::{ApiError, required};
@@ -19,7 +18,7 @@ pub struct ContextParams {
 }
 
 /// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json]`
-pub async fn show(Query(params): Query<ContextParams>, embedder: Inject<Embedder>) -> laravel::Result<Response> {
+pub async fn show(Query(params): Query<ContextParams>) -> laravel::Result<Response> {
     let library_id: LibraryId = required("libraryId", params.library_id.as_deref())?
         .parse()
         .map_err(ApiError::from)?;
@@ -29,8 +28,7 @@ pub async fn show(Query(params): Query<ContextParams>, embedder: Inject<Embedder
         language: params.language,
         version: params.version,
     };
-    let ContextOutcome::Found(answer) = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET).await?
-    else {
+    let ContextOutcome::Found(answer) = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? else {
         return Err(ApiError::NotFound.into());
     };
     if params.format.as_deref() == Some("json") {

@@ -1,7 +1,5 @@
-use laravel::container::Inject;
 use laravel::queue::Queueable;
 use laravel::workflow::{Run, StepFailed, workflow};
-use laravel_ai::Embedder;
 
 use crate::ingest::pipeline;
 
@@ -14,14 +12,14 @@ pub struct IndexLibraryVersion {
 
 #[workflow(name = "context9.index_library_version", queue = "indexing")]
 impl IndexLibraryVersion {
-    async fn handle(self, run: &Run, embedder: Inject<Embedder>) -> laravel::Result<()> {
+    async fn handle(self, run: &Run) -> laravel::Result<()> {
         let id = self.library_version_id;
         let run_id = run.id().to_string();
 
         let staged = run
             .step("fetch and parse", pipeline::fetch_and_stage(id, &run_id))
             .await?;
-        run.step("embed", pipeline::embed_pending(id, staged.generation, &embedder))
+        run.step("embed", pipeline::embed_pending(id, staged.generation))
             .await?;
         run.step("finalize", pipeline::finalize(id, &staged)).await?;
         Ok(())

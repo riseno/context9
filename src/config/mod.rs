@@ -1,5 +1,6 @@
 mod cors;
 mod database;
+pub mod embeddings;
 pub mod ingest;
 pub mod mcp;
 pub mod services;

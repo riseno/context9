@@ -6,7 +6,6 @@ use context9_core::tools::{
     self, QUERY_DOCS, RESOLVE_LIBRARY_ID, SERVER_INSTRUCTIONS, normalize_arguments, optional, required,
 };
 use context9_core::{LibraryId, LibraryIdError, NOT_FOUND_TEXT, format_context};
-use laravel_ai::Embedder;
 use laravel_mcp::{Server, Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
@@ -72,8 +71,7 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
         language: optional(&arguments, "language").map(str::to_owned),
         version: optional(&arguments, "version").map(str::to_owned),
     };
-    let embedder = laravel::resolve::<Embedder>().await.map_err(failed)?;
-    let outcome = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET)
+    let outcome = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET)
         .await
         .map_err(failed)?;
     match outcome {

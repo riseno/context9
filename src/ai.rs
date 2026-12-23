@@ -1,0 +1,63 @@
+//! Embeddings through the framework's AI providers. Two things stay ours: the nomic task prefixes
+//! (the framework's document and query hints only reach Gemini and Nova) and the dimension check.
+//! The framework client does not retry: indexing relies on the workflow step's retries, and a
+//! failed query embedding is an error the client retries.
+
+use laravel::config::Env;
+use laravel::config::ai::{Ai, OpenAiCompatible};
+use laravel::db::Vector;
+use laravel::time::ToSpan;
+
+use crate::config::embeddings::Embeddings;
+
+pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
+
+/// What a text is, for models that embed documents and queries differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Document,
+    Query,
+}
+
+/// Adds the embeddings server as the provider `embeddings` and makes it the default for
+/// embeddings. No `embedding_dimensions`, so requests leave `dimensions` out.
+pub fn register(ai: &mut Ai, env: &Env) {
+    let config = Embeddings::from_env(env);
+    ai.add_provider(
+        EMBEDDINGS_PROVIDER,
+        OpenAiCompatible::new(config.url)
+            .api_key(config.api_key)
+            .embedding_model(config.model),
+    );
+    ai.default_embeddings = EMBEDDINGS_PROVIDER.to_owned();
+}
+
+/// One vector per text, in order, requested `EMBEDDINGS_BATCH_SIZE` texts at a time. Prefixes
+/// each text by `input`; errors when a vector is not `EMBEDDINGS_DIMENSIONS` long.
+pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
+    let config = Embeddings::current();
+    let prefix = match input {
+        Input::Document => &config.document_prefix,
+        Input::Query => &config.query_prefix,
+    };
+    let timeout = i64::try_from(config.timeout_seconds).unwrap_or(i64::MAX);
+    // The framework's embedding cache stays off: it is keyed by input text and expires.
+    let response = laravel::ai::embeddings(texts.iter().map(|text| format!("{prefix}{text}")))
+        .provider(EMBEDDINGS_PROVIDER)
+        .model(&config.model)
+        .batch(config.batch_size.max(1))
+        .timeout(timeout.seconds())
+        .without_cache()
+        .await?;
+    response
+        .embeddings
+        .into_iter()
+        .map(|embedding| match embedding.dimensions() {
+            dimensions if dimensions == config.dimensions => Ok(Vector::from(embedding.into_vec())),
+            dimensions => Err(laravel::Error::msg(format!(
+                "expected {}-dimensional embeddings from {}, got {dimensions}",
+                config.dimensions, config.model
+            ))),
+        })
+        .collect()
+}

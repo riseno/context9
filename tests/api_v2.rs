@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use context9_core::{NOT_FOUND_TEXT, format_context};
 use laravel::testing::prelude::*;
-use laravel_ai::Embedder;
 use serde_json::Value;
 use support::{fake_embeddings, seed_demo};
 
@@ -67,15 +66,13 @@ async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
     response
         .assert_ok()
         .assert_header_contains("content-type", "text/plain");
-    let embedder = app.resolve::<Embedder>().await;
     let request = ContextRequest {
         library_id: "/acme/demo".parse().expect("id"),
         query: "routing".to_owned(),
         language: None,
         version: None,
     };
-    let ContextOutcome::Found(answer) = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET).await?
-    else {
+    let ContextOutcome::Found(answer) = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? else {
         panic!("not found");
     };
     assert_eq!(answer.snippets.len(), 2);

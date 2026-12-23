@@ -1,3 +1,4 @@
+use laravel::config::ai::Ai;
 use laravel::foundation::ApplicationBuilder;
 use laravel::prelude::Json;
 use laravel::rate_limit::TooManyAttempts;
@@ -12,8 +13,10 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        .with_providers(|providers| {
-            providers.add(laravel_ai::AiServiceProvider);
+        .with_config(|config, env| {
+            let mut ai = Ai::from_env(env);
+            crate::ai::register(&mut ai, env);
+            config.set(ai);
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

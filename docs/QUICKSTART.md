@@ -21,6 +21,8 @@ The `docs` command prints the snippets that `query-docs` returns; `target/releas
 
 Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; `library:reindex` and `library:remove` take the library ID, such as `/pinojs/pino`. The upstream Context7 MCP server also works against context9: start it with `CONTEXT7_API_URL=http://127.0.0.1:8000/api` (see [CONTRACT.md](CONTRACT.md#conformance-check)).
 
+Embeddings go through `laravel-rust`'s `ai` feature, to an OpenAI-compatible provider named `embeddings` configured by the `EMBEDDINGS_*` settings in `.env.example`; context9 adds the `nomic-embed-text` task prefixes itself and does not retry a failed request (an indexing step is retried by its workflow, and a client retries a failed query).
+
 ## Sources
 
 ```shell

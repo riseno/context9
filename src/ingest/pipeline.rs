@@ -2,13 +2,13 @@
 //! it once `finalize` flips the version's served generation.
 
 use context9_parser::{MAX_TITLE_CHARS, ParseOptions, SnippetKind, clean};
-use laravel::db::{self, Vector, values};
+use laravel::db::{self, values};
 use laravel::model::{create, update};
 use laravel::{task, workflow};
-use laravel_ai::{Embedder, Input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::ai::{self, Input};
 use crate::config::ingest::Ingest;
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
@@ -269,7 +269,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
 }
 
 /// Embeds the generation's snippets that have no embedding yet; safe to re-run. Returns the count.
-pub async fn embed_pending(version_id: u64, generation: i32, embedder: &Embedder) -> laravel::Result<u64> {
+pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<u64> {
     let mut embedded = 0;
     loop {
         let batch = Snippet::query()
@@ -286,12 +286,9 @@ pub async fn embed_pending(version_id: u64, generation: i32, embedder: &Embedder
             return Ok(embedded);
         }
         let texts: Vec<String> = batch.iter().map(embedding_text).collect();
-        let vectors = embedder.embed(&texts, Input::Document).await?;
+        let vectors = ai::embed(&texts, Input::Document).await?;
         for (mut snippet, vector) in batch.into_iter().zip(vectors) {
-            update!(snippet {
-                embedding: Vector::from(vector)
-            })
-            .await?;
+            update!(snippet { embedding: vector }).await?;
             embedded += 1;
         }
     }

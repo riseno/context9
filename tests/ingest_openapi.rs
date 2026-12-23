@@ -6,7 +6,6 @@ use app::workflows::IndexLibraryVersion;
 use laravel::http::client::{self, FakeResponse};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel_ai::Embedder;
 use support::fake_embeddings;
 
 fn petstore() -> String {
@@ -74,15 +73,13 @@ async fn indexes_an_openapi_spec(app: Application) -> laravel::Result<()> {
     assert_eq!(library.description, "A sample API that manages the pets in a store.");
     assert_eq!(library.license, None);
 
-    let embedder = app.resolve::<Embedder>().await;
     let request = ContextRequest {
         library_id: "/openapi/api.test-openapi.json".parse().expect("id"),
         query: "list pets".to_owned(),
         language: None,
         version: None,
     };
-    let ContextOutcome::Found(answer) = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET).await?
-    else {
+    let ContextOutcome::Found(answer) = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? else {
         panic!("not found");
     };
     let list = answer

@@ -5,7 +5,6 @@ use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel_ai::Embedder;
 use serde_json::{Value, json};
 
 /// A unit vector along `index`: cosine distance 0 to itself and 1 to every other axis.
@@ -76,9 +75,8 @@ fn request(library_id: &str, query: &str) -> ContextRequest {
     }
 }
 
-async fn answer(app: &Application, request: &ContextRequest) -> laravel::Result<ContextAnswer> {
-    let embedder = app.resolve::<Embedder>().await;
-    match retrieval::query_context(request, &embedder, DEFAULT_TOKEN_BUDGET).await? {
+async fn answer(request: &ContextRequest) -> laravel::Result<ContextAnswer> {
+    match retrieval::query_context(request, DEFAULT_TOKEN_BUDGET).await? {
         ContextOutcome::Found(answer) => Ok(answer),
         ContextOutcome::NotFound => panic!("{} not found", request.library_id),
     }
@@ -108,7 +106,7 @@ async fn resolve_ranks_exact_name_first(_app: Application) -> laravel::Result<()
 }
 
 #[laravel::test]
-async fn hybrid_prefers_snippets_that_match_both_signals(app: Application) -> laravel::Result<()> {
+async fn hybrid_prefers_snippets_that_match_both_signals(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
     let mut near = axis(0);
@@ -133,7 +131,7 @@ async fn hybrid_prefers_snippets_that_match_both_signals(app: Application) -> la
     .await?;
     snippet(&document, 1, "both", "Middleware runs before handlers.", None, near).await?;
 
-    let answer = answer(&app, &request("/acme/demo", "middleware")).await?;
+    let answer = answer(&request("/acme/demo", "middleware")).await?;
 
     assert_eq!(titles(&answer)[0], "both", "{:?}", titles(&answer));
     assert_eq!(answer.note, None);
@@ -141,12 +139,12 @@ async fn hybrid_prefers_snippets_that_match_both_signals(app: Application) -> la
 }
 
 #[laravel::test]
-async fn requested_version_falls_back_with_a_note(app: Application) -> laravel::Result<()> {
+async fn requested_version_falls_back_with_a_note(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (_, document) = served("/acme/demo", "Demo", "v1", true).await?;
     snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
 
-    let fallback = answer(&app, &request("/acme/demo/v9", "routing")).await?;
+    let fallback = answer(&request("/acme/demo/v9", "routing")).await?;
 
     assert_eq!(titles(&fallback), ["Routing"]);
     let note = fallback.note.expect("note");
@@ -154,30 +152,29 @@ async fn requested_version_falls_back_with_a_note(app: Application) -> laravel::
 
     let mut exact = request("/acme/demo", "routing");
     exact.version = Some("1".to_owned());
-    assert_eq!(answer(&app, &exact).await?.note, None);
+    assert_eq!(answer(&exact).await?.note, None);
 
     let mut blank = request("/acme/demo/v9", "routing");
     blank.version = Some(" ".to_owned());
-    assert_eq!(answer(&app, &blank).await?.requested.as_deref(), Some("v9"));
+    assert_eq!(answer(&blank).await?.requested.as_deref(), Some("v9"));
     Ok(())
 }
 
 #[laravel::test]
-async fn unknown_library_is_not_found(app: Application) -> laravel::Result<()> {
+async fn unknown_library_is_not_found(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
-    let embedder = app.resolve::<Embedder>().await;
     create!(Library::factory() { slug: "/acme/unindexed", state: LibraryState::Active }).await?;
     served("/acme/empty", "Empty", "latest", true).await?;
 
     for id in ["/acme/missing", "/acme/unindexed", "/acme/empty"] {
-        let outcome = retrieval::query_context(&request(id, "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+        let outcome = retrieval::query_context(&request(id, "routing"), DEFAULT_TOKEN_BUDGET).await?;
         assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
     }
     Ok(())
 }
 
 #[laravel::test]
-async fn queries_see_only_the_served_generation(app: Application) -> laravel::Result<()> {
+async fn queries_see_only_the_served_generation(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (version, document) = served("/acme/demo", "Demo", "latest", true).await?;
     snippet(&document, 1, "served", "Routes map paths to handlers.", None, axis(3)).await?;
@@ -192,7 +189,7 @@ async fn queries_see_only_the_served_generation(app: Application) -> laravel::Re
     )
     .await?;
 
-    let answer = answer(&app, &request("/acme/demo", "routing")).await?;
+    let answer = answer(&request("/acme/demo", "routing")).await?;
 
     assert_eq!(titles(&answer), ["served"]);
     Ok(())
@@ -233,7 +230,7 @@ fn pack_respects_budget_and_keeps_one() {
 }
 
 #[laravel::test]
-async fn language_boost_breaks_ties(app: Application) -> laravel::Result<()> {
+async fn language_boost_breaks_ties(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
     snippet(
@@ -256,19 +253,18 @@ async fn language_boost_breaks_ties(app: Application) -> laravel::Result<()> {
     .await?;
 
     let mut boosted = request("/acme/demo", "routes");
-    assert_eq!(titles(&answer(&app, &boosted).await?), ["rust", "python"]);
+    assert_eq!(titles(&answer(&boosted).await?), ["rust", "python"]);
     boosted.language = Some("Python".to_owned());
-    assert_eq!(titles(&answer(&app, &boosted).await?), ["python", "rust"]);
+    assert_eq!(titles(&answer(&boosted).await?), ["python", "rust"]);
     Ok(())
 }
 
 #[laravel::test]
-async fn empty_query_is_an_error(app: Application) -> laravel::Result<()> {
+async fn empty_query_is_an_error(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
-    let embedder = app.resolve::<Embedder>().await;
     served("/acme/demo", "Demo", "latest", true).await?;
 
-    let error = retrieval::query_context(&request("/acme/demo", "  \n"), &embedder, DEFAULT_TOKEN_BUDGET)
+    let error = retrieval::query_context(&request("/acme/demo", "  \n"), DEFAULT_TOKEN_BUDGET)
         .await
         .expect_err("an error");
     assert_eq!(error.to_string(), "query must not be empty");
@@ -276,7 +272,7 @@ async fn empty_query_is_an_error(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn odd_characters_in_query_do_not_error(app: Application) -> laravel::Result<()> {
+async fn odd_characters_in_query_do_not_error(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
     snippet(
@@ -294,7 +290,7 @@ async fn odd_characters_in_query_do_not_error(app: Application) -> laravel::Resu
         "routing ".repeat(250),
         "routing ".repeat(300_000),
     ] {
-        let answer = answer(&app, &request("/acme/demo", &query)).await?;
+        let answer = answer(&request("/acme/demo", &query)).await?;
         assert_eq!(titles(&answer), ["Routing"]);
     }
     Ok(())
@@ -305,9 +301,8 @@ async fn odd_characters_in_query_do_not_error(app: Application) -> laravel::Resu
 /// `docker compose logs postgres`). Numbers go to `docs/spikes/retrieval-latency.md`.
 #[laravel::test]
 #[ignore = "seeds 100k snippets; run with --ignored --nocapture"]
-async fn bench_100k(app: Application) -> laravel::Result<()> {
+async fn bench_100k(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
-    let embedder = app.resolve::<Embedder>().await;
     let (version, document) = served("/acme/bench", "Bench", "latest", true).await?;
     let (version_id, document_id) = (version.id, document.id);
     let words = "routing middleware queues cache events mail broadcasting storage validation requests \
@@ -339,7 +334,6 @@ async fn bench_100k(app: Application) -> laravel::Result<()> {
         let started = std::time::Instant::now();
         retrieval::query_context(
             &request("/acme/bench", queries[index % queries.len()]),
-            &embedder,
             DEFAULT_TOKEN_BUDGET,
         )
         .await?;
@@ -355,18 +349,13 @@ async fn bench_100k(app: Application) -> laravel::Result<()> {
     db::query!("SET auto_explain.log_min_duration = 0").statement().await?;
     db::query!("SET auto_explain.log_analyze = on").statement().await?;
     db::query!("SET auto_explain.log_buffers = on").statement().await?;
-    retrieval::query_context(
-        &request("/acme/bench", "routing middleware"),
-        &embedder,
-        DEFAULT_TOKEN_BUDGET,
-    )
-    .await?;
+    retrieval::query_context(&request("/acme/bench", "routing middleware"), DEFAULT_TOKEN_BUDGET).await?;
     db::query!("RESET auto_explain.log_min_duration").statement().await?;
     Ok(())
 }
 
 #[laravel::test]
-async fn redirect_serves_the_target_with_a_note(app: Application) -> laravel::Result<()> {
+async fn redirect_serves_the_target_with_a_note(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let (_, document) = served("/acme/new", "New", "latest", true).await?;
     snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
@@ -377,7 +366,7 @@ async fn redirect_serves_the_target_with_a_note(app: Application) -> laravel::Re
     })
     .await?;
 
-    let moved = answer(&app, &request("/acme/old", "routing")).await?;
+    let moved = answer(&request("/acme/old", "routing")).await?;
 
     assert_eq!(titles(&moved), ["Routing"]);
     assert_eq!(moved.note.as_deref(), Some("/acme/old has moved to /acme/new"));
@@ -385,9 +374,8 @@ async fn redirect_serves_the_target_with_a_note(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
-async fn redirect_chain_self_and_missing_target_are_not_found(app: Application) -> laravel::Result<()> {
+async fn redirect_chain_self_and_missing_target_are_not_found(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
-    let embedder = app.resolve::<Embedder>().await;
     let (_, document) = served("/acme/end", "End", "latest", true).await?;
     snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
     for (slug, target) in [
@@ -400,20 +388,19 @@ async fn redirect_chain_self_and_missing_target_are_not_found(app: Application) 
     }
 
     for id in ["/acme/first", "/acme/self", "/acme/gone"] {
-        let outcome = retrieval::query_context(&request(id, "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+        let outcome = retrieval::query_context(&request(id, "routing"), DEFAULT_TOKEN_BUDGET).await?;
         assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
     }
     assert_eq!(
-        titles(&answer(&app, &request("/acme/middle", "routing")).await?),
+        titles(&answer(&request("/acme/middle", "routing")).await?),
         ["Routing"]
     );
     Ok(())
 }
 
 #[laravel::test]
-async fn disallowed_is_not_found(app: Application) -> laravel::Result<()> {
+async fn disallowed_is_not_found(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
-    let embedder = app.resolve::<Embedder>().await;
     let (version, document) = served("/acme/demo", "Demo", "latest", true).await?;
     snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
@@ -422,7 +409,7 @@ async fn disallowed_is_not_found(app: Application) -> laravel::Result<()> {
     })
     .await?;
 
-    let outcome = retrieval::query_context(&request("/acme/demo", "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+    let outcome = retrieval::query_context(&request("/acme/demo", "routing"), DEFAULT_TOKEN_BUDGET).await?;
     assert!(matches!(outcome, ContextOutcome::NotFound));
     Ok(())
 }

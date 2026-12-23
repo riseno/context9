@@ -8,7 +8,6 @@ use app::workflows::IndexLibraryVersion;
 use laravel::http::client::{self, FakeResponse, HttpFake};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use laravel_ai::Embedder;
 use support::fake_embeddings;
 
 const ROBOTS: &str = "User-agent: *\nDisallow: /docs/private\n";
@@ -450,15 +449,13 @@ async fn commit_sha_digest_is_stable_across_runs(app: Application) -> laravel::R
 async fn query_context_answers_from_crawled_pages(app: Application) -> laravel::Result<()> {
     let _http = standard_site();
     crawl(&app).await?;
-    let embedder = app.resolve::<Embedder>().await;
     let request = ContextRequest {
         library_id: "/websites/site.test-docs".parse().expect("id"),
         query: "robots rules".to_owned(),
         language: None,
         version: None,
     };
-    let ContextOutcome::Found(answer) = retrieval::query_context(&request, &embedder, DEFAULT_TOKEN_BUDGET).await?
-    else {
+    let ContextOutcome::Found(answer) = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? else {
         panic!("not found");
     };
     let beta = answer

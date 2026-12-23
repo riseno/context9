@@ -1,0 +1,119 @@
+use app::ai::{self, Input};
+use laravel::http::client::{self, Request};
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+fn batches_of_two() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_BATCH_SIZE", "2")
+        .create()
+}
+
+fn with_api_key() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_API_KEY", "secret")
+        .create()
+}
+
+/// Answers each input with a vector whose components all equal the input's length, listed in
+/// reverse so the client has to order them by `index`.
+fn embeddings(dimensions: usize) -> impl Fn(&Request) -> Value + Send + Sync + 'static {
+    move |request: &Request| {
+        let inputs = request.data()["input"].as_array().cloned().unwrap_or_default();
+        let mut data: Vec<Value> = inputs
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let length = text.as_str().unwrap_or_default().len() as f32;
+                json!({ "object": "embedding", "index": index, "embedding": vec![length; dimensions] })
+            })
+            .collect();
+        data.reverse();
+        json!({ "object": "list", "model": "nomic-embed-text", "data": data })
+    }
+}
+
+#[laravel::test]
+async fn prefixes_documents_and_queries_differently(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/embeddings", embeddings(768));
+
+    ai::embed(&["routing".to_owned()], Input::Document).await?;
+    ai::embed(&["routing".to_owned()], Input::Query).await?;
+
+    http.assert_sent(|request| request.data()["input"][0] == "search_document: routing");
+    http.assert_sent(|request| request.data()["input"][0] == "search_query: routing");
+    http.assert_sent(|request| request.data()["model"] == "nomic-embed-text");
+    http.assert_sent(|request| request.url() == "http://127.0.0.1:11434/v1/embeddings");
+    http.assert_not_sent(|request| request.data().get("dimensions").is_some());
+    Ok(())
+}
+
+#[laravel::test(app = batches_of_two)]
+async fn batches_by_batch_size_and_keeps_order(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/embeddings", embeddings(768));
+    let texts: Vec<String> = (1..=5).map(|length| "x".repeat(length)).collect();
+
+    let vectors = ai::embed(&texts, Input::Document).await?;
+
+    let sizes: Vec<usize> = http
+        .sent()
+        .iter()
+        .map(|request| request.data()["input"].as_array().map_or(0, Vec::len))
+        .collect();
+    assert_eq!(sizes, [2, 2, 1]);
+    assert_eq!(vectors.len(), 5);
+    let prefix = "search_document: ".len();
+    for (i, vector) in vectors.iter().enumerate() {
+        assert_eq!(vector.len(), 768);
+        assert_eq!(vector[0], (prefix + i + 1) as f32);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn rejects_wrong_dimension(_app: Application) {
+    let _http = client::fake().with("*/embeddings", embeddings(4));
+
+    let error = ai::embed(&["routing".to_owned()], Input::Query)
+        .await
+        .expect_err("4 dimensions");
+
+    assert!(error.to_string().contains("768"), "{error}");
+}
+
+#[laravel::test]
+async fn sends_no_bearer_token_without_a_key(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/embeddings", embeddings(768));
+
+    ai::embed(&["routing".to_owned()], Input::Query).await?;
+
+    http.assert_not_sent(|request| request.header("authorization").is_some());
+    Ok(())
+}
+
+#[laravel::test(app = with_api_key)]
+async fn sends_the_api_key_as_a_bearer_token(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("*/embeddings", embeddings(768));
+
+    ai::embed(&["routing".to_owned()], Input::Query).await?;
+
+    http.assert_sent(|request| request.has_header("authorization", "Bearer secret"));
+    Ok(())
+}
+
+/// Needs the compose server and model: `scripts/pull-embedding-model.sh`, then
+/// `cargo test --test ai_embeddings -- --ignored`.
+#[laravel::test]
+#[ignore]
+async fn live_embedding_has_768_dimensions(_app: Application) -> laravel::Result<()> {
+    let vectors = ai::embed(
+        &["How do I define a route?".to_owned(), "Middleware".to_owned()],
+        Input::Document,
+    )
+    .await?;
+
+    assert_eq!(vectors.len(), 2);
+    assert!(vectors.iter().all(|vector| vector.len() == 768));
+    assert_ne!(vectors[0], vectors[1]);
+    Ok(())
+}

@@ -594,7 +594,6 @@ dependencies = [
  "context9-parser",
  "globset",
  "hex",
- "laravel-ai",
  "laravel-crawler",
  "laravel-mcp",
  "laravel-rust",
@@ -1703,15 +1702,6 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "laravel-ai"
-version = "0.1.0"
-dependencies = [
- "laravel-rust",
- "serde",
- "serde_json",
 ]
 
 [[package]]
