@@ -137,6 +137,7 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
+| 404 | `not_found` | a `GET` to a path no route serves, in or out of `/api`, `/.well-known/` included (MCP clients take this 404 as "no OAuth") | `Endpoint not found. Use /mcp for MCP protocol communication.` (upstream's catch-all) |
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
 | 503 | `busy` | `GET /v2/context` for an unknown library while `ONDEMAND_MAX_PENDING` runs are pending; `Retry-After` is set | the limited text (see [Unknown libraries](#unknown-libraries-on-demand)) |
 

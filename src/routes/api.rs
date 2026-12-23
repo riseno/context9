@@ -2,7 +2,7 @@ use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::{context, libs, refresh, repos, webhooks};
+use crate::http::handlers::{context, libs, not_found, refresh, repos, webhooks};
 use crate::http::middleware::record_client_network;
 
 pub fn routes(route: &mut Router) {
@@ -27,4 +27,6 @@ pub fn routes(route: &mut Router) {
         .post("/v2/webhooks/github", webhooks::github)
         .middleware(Throttle::per_minute(60).bucket("webhook"))
         .middleware(LimitBody::bytes(webhooks::MAX_BODY_BYTES));
+
+    route.fallback(not_found);
 }

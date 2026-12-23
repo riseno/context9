@@ -74,6 +74,16 @@ pub fn error_body(code: &str, message: &str) -> Json<Value> {
     Json(json!({ "error": code, "message": message }))
 }
 
+/// The fallback for unknown paths. Not `abort(404)`: that renders the Inertia error page, whose root
+/// view the image doesn't ship. MCP clients take this 404 on `/.well-known/` as "no OAuth".
+pub async fn not_found() -> Response {
+    error_body(
+        "not_found",
+        "Endpoint not found. Use /mcp for MCP protocol communication.",
+    )
+    .with_status(404)
+}
+
 /// The 429 the API's throttle answers, for the on-demand quota.
 fn rate_limited(retry_after_seconds: u64) -> Response {
     error_body("rate_limited", RATE_LIMITED_TEXT)
