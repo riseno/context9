@@ -10,6 +10,8 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | — | 36 / 3 / 0; wrong: regex → /oracle/graal, rspec → /rust-rspec/rspec, widgetry → /evil/widgetry-tools | `cargo test --test eval_resolve_source -- --nocapture` |
 | 2026-12-23 | 10 (P5) | B0 index | the 12 corpus libraries | Source Reputation other than Unknown | 0/12 (no trust score stored) | 12/12, all High (operator-added, indexed today): requests 9.05, ripgrep 8.98, commander.js 8.94, click 8.87, ky 8.55, django 8.42, chalk 8.32, itsdangerous 7.94, serde 7.94, picocolors 7.55, tomli 7.40, markupsafe 7.38 | `library:trust` |
 | 2026-12-23 | 11 (R1) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | 8/12 | 12/12; fixed: vue-router, tanstack router (a matching name before more stars), widget, flask (the operator's library before a starred on-demand one) | `cargo test --test eval_resolve_rank -- --nocapture` |
+| 2026-12-23 | 12 (R2) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | 36 / 3 / 0 | 39 / 0 / 0; regex → /rust-lang/regex, rspec → none (182 vs 128 stars, no clear lead), widgetry → /acme/widgetry; the alias list is gone | `cargo test --test eval_resolve_source -- --nocapture` |
+| 2026-12-23 | 12 (R2) | resolve fixtures of 2026-12-23 | source | GitHub API calls per lookup | 0 for the 18 listed names, 2–4 for the others | 2–4 for every name but markupsafe (0: one repository): attrs 4, black 3, click 4, django 2, express 3, fastapi 4, flask 4, httpx 3, numpy 3, pandas 2, picocolors 2, pydantic 2, requests 4, serde 2, sinatra 2, tokio 3, tomli 2, the rest unchanged | same |
 
 ## Runs
 

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use app::models::FoundVia;
 use app::ondemand::registry::{self, Registry};
-use app::ondemand::source::{self, Source};
+use app::ondemand::source::{self, Candidate, Source};
 use laravel::http::client::{self, HttpFake};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -315,16 +315,21 @@ async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> larav
         Some(stars) => client::response().json(starred(stars)),
         None => client::response().status(500),
     };
-    for (acme, evil) in [(Some(50), Some(50)), (Some(5000), None), (None, Some(3))] {
+    for (acme, evil) in [(Some(50), Some(50)), (None, Some(3))] {
         let _http = squatted()
             .with("api.github.com/repos/acme/widget", record(acme))
             .with("api.github.com/repos/evil/widget", record(evil));
         assert_eq!(
             source::resolve("widget").await?,
             None,
-            "a tie, or stars unknown: {acme:?} against {evil:?}"
+            "a tie, or a lead under the floor over unknown stars: {acme:?} against {evil:?}"
         );
     }
+    // Unknown stars count as 0 (Decision 8): a clear lead of at least ONDEMAND_MIN_STARS_SEARCH wins.
+    let _http = squatted()
+        .with("api.github.com/repos/acme/widget", record(Some(5000)))
+        .with("api.github.com/repos/evil/widget", record(None));
+    assert_eq!(source::resolve("widget").await?, git("https://github.com/acme/widget"));
 
     let _http = squatted()
         .with("api.github.com/repos/acme/widget", 404)
@@ -563,4 +568,84 @@ async fn a_registry_error_is_not_fatal(_app: Application) -> laravel::Result<()>
     );
     assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
     Ok(())
+}
+
+fn candidate(url: &str, name_matches: bool, stars: Option<i64>) -> Candidate {
+    Candidate {
+        url: url.to_owned(),
+        name_matches,
+        stars,
+    }
+}
+
+#[test]
+fn pick_prefers_a_repository_named_like_the_package() {
+    let picked = source::pick(
+        vec![
+            candidate("https://github.com/oracle/graal", false, Some(20_000)),
+            candidate("https://github.com/rust-lang/regex", true, Some(3_000)),
+        ],
+        100,
+    );
+
+    assert_eq!(picked.as_deref(), Some("https://github.com/rust-lang/regex"));
+}
+
+#[test]
+fn pick_needs_a_clear_lead() {
+    let two = |first: i64, second: i64| {
+        source::pick(
+            vec![
+                candidate("https://github.com/a/widget", true, Some(first)),
+                candidate("https://github.com/b/widget", true, Some(second)),
+            ],
+            100,
+        )
+    };
+
+    assert_eq!(two(182, 128), None);
+    assert_eq!(two(300, 128).as_deref(), Some("https://github.com/a/widget"));
+    assert_eq!(two(128, 300).as_deref(), Some("https://github.com/b/widget"));
+}
+
+#[test]
+fn unknown_stars_count_as_zero_and_need_the_floor() {
+    let against_unknown = |stars: i64| {
+        source::pick(
+            vec![
+                candidate("https://github.com/a/widget", true, Some(stars)),
+                candidate("https://github.com/b/widget", true, None),
+            ],
+            100,
+        )
+    };
+
+    assert_eq!(against_unknown(50), None);
+    assert_eq!(against_unknown(500).as_deref(), Some("https://github.com/a/widget"));
+    let both_unknown = vec![
+        candidate("https://github.com/a/widget", true, None),
+        candidate("https://github.com/b/widget", true, None),
+    ];
+    assert_eq!(source::pick(both_unknown, 0), None);
+}
+
+#[test]
+fn a_single_candidate_is_taken_without_stars() {
+    let only = vec![candidate("https://github.com/a/b", false, None)];
+
+    assert_eq!(source::pick(only, 100).as_deref(), Some("https://github.com/a/b"));
+    assert_eq!(source::pick(Vec::new(), 100), None);
+}
+
+#[test]
+fn squatter_with_stars_loses_to_the_name_match_of_the_real_one() {
+    let picked = source::pick(
+        vec![
+            candidate("https://github.com/evil/widget-tools", false, Some(9_000)),
+            candidate("https://github.com/acme/widget", true, Some(300)),
+        ],
+        100,
+    );
+
+    assert_eq!(picked.as_deref(), Some("https://github.com/acme/widget"));
 }

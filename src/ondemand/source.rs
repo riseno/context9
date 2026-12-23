@@ -28,43 +28,14 @@ pub enum Source {
     },
 }
 
-/// Names that registries besides their own also know, and the registry each is the package of:
-/// the names agents ask for most, which voting across registries once gave to another
-/// ecosystem's package of the same name. A name here is looked up in that registry only.
-const ECOSYSTEMS: [(&str, Registry); 18] = [
-    ("attrs", Registry::PyPi),
-    ("black", Registry::PyPi),
-    ("click", Registry::PyPi),
-    ("django", Registry::PyPi),
-    ("express", Registry::Npm),
-    ("fastapi", Registry::PyPi),
-    ("flask", Registry::PyPi),
-    ("httpx", Registry::PyPi),
-    ("markupsafe", Registry::PyPi),
-    ("numpy", Registry::PyPi),
-    ("pandas", Registry::PyPi),
-    ("picocolors", Registry::Npm),
-    ("pydantic", Registry::PyPi),
-    ("requests", Registry::PyPi),
-    ("serde", Registry::Crates),
-    ("sinatra", Registry::RubyGems),
-    ("tokio", Registry::Crates),
-    ("tomli", Registry::PyPi),
-];
-
-/// Where the library `name` is: [`resolve_among`] the registry [`ECOSYSTEMS`] names for it, else
-/// every registry.
+/// Where the library `name` is: [`resolve_among`] every registry.
 pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
-    let registries = match ECOSYSTEMS.iter().find(|(known, _)| known.eq_ignore_ascii_case(name)) {
-        Some((_, registry)) => std::slice::from_ref(registry),
-        None => &Registry::ALL[..],
-    };
-    resolve_among(name, registries).await
+    resolve_among(name, &Registry::ALL).await
 }
 
 /// Where the library `name` is, asking `registries` at once, within `ONDEMAND_RESOLVE_SECONDS` in
-/// all. Each registry speaks for its own ecosystem, so they never vote: the repository they name,
-/// on an allowed host, or of several the one with the most stars. With none, the llms.txt of the
+/// all. Each registry speaks for its own ecosystem, so they never vote: of the repositories they
+/// name on an allowed host, the one [`pick`] picks. With none, the llms.txt of the
 /// homepage when one registry alone knows the name; and only for a name no registry knows, a
 /// GitHub search hit. A registry that fails or is still asking at the deadline counts as one that
 /// does not know the name. Reads only: nothing is stored here.
@@ -78,10 +49,10 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
     })
     .await?;
     let found: Vec<Found> = answers.into_iter().flatten().collect();
-    let repositories = repositories(&found, &config);
-    if !repositories.is_empty() {
-        let clone_url = most_starred(repositories, left).await?;
-        return Ok(clone_url.map(|clone_url| Source::Git {
+    let candidates = candidates(name, &found, &config);
+    if !candidates.is_empty() {
+        let candidates = with_stars(candidates, left).await?;
+        return Ok(pick(candidates, config.min_stars_search).map(|clone_url| Source::Git {
             clone_url,
             found_via: FoundVia::Registry,
         }));
@@ -102,52 +73,84 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
     }))
 }
 
-/// The clone URLs of the repositories the registries name on an allowed host, one per library ID
-/// (so case and `www.` name one repository), in registry order.
-fn repositories(found: &[Found], config: &OnDemand) -> Vec<String> {
+/// A repository a registry names, as [`pick`] weighs it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub url: String,
+    /// The repository's name is the asked one ([`name::names_id`]).
+    pub name_matches: bool,
+    /// On its host; `None` when the host did not say in time.
+    pub stars: Option<i64>,
+}
+
+/// The repositories the registries name on an allowed host, one per library ID (so case and
+/// `www.` name one repository), in registry order; stars not asked yet.
+fn candidates(name: &str, found: &[Found], config: &OnDemand) -> Vec<Candidate> {
     let mut slugs: Vec<String> = Vec::new();
-    let mut urls = Vec::new();
+    let mut candidates = Vec::new();
     for url in found.iter().filter_map(|found| found.repo_url.as_deref()) {
         if let Ok(repo) = register::parse_repo(url)
             && policy::host_allowed(url, config)
             && !slugs.contains(&repo.slug)
         {
+            candidates.push(Candidate {
+                url: url.to_owned(),
+                name_matches: name::names_id(name, &repo.slug),
+                stars: None,
+            });
             slugs.push(repo.slug);
-            urls.push(url.to_owned());
         }
     }
-    urls
+    candidates
 }
 
-/// The one repository, or of several the one with the most stars on its host, those the host does
-/// not have left out. `None` when the most are tied, or a repository's stars are unknown (a host
-/// without stars, or an API that did not answer in time), as no guess may give a name to the
-/// wrong library.
-async fn most_starred(urls: Vec<String>, left: impl Fn() -> Duration) -> laravel::Result<Option<String>> {
-    if let [only] = urls.as_slice() {
-        return Ok(Some(only.clone()));
+/// Each candidate's stars from its host, unless there is only one; a repository the host does not
+/// have is left out.
+async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> laravel::Result<Vec<Candidate>> {
+    if candidates.len() == 1 {
+        return Ok(candidates);
     }
-    let records = task::map(urls.iter(), urls.len(), async |url| {
-        let found = task::timeout(left(), host::find(url)).await;
+    let records = task::map(candidates.iter(), candidates.len(), async |candidate| {
+        let found = task::timeout(left(), host::find(&candidate.url)).await;
         Ok::<_, laravel::Error>(found.ok().and_then(Result::ok))
     })
     .await?;
-    let mut starred: Vec<(i64, &String)> = Vec::new();
-    for (url, record) in urls.iter().zip(records) {
-        match record {
-            None => return Ok(None),
-            Some(None) => {}
-            Some(Some(meta)) => match meta.stars {
-                Some(stars) => starred.push((stars, url)),
-                None => return Ok(None),
-            },
-        }
+    Ok(candidates
+        .into_iter()
+        .zip(records)
+        .filter_map(|(candidate, record)| match record {
+            Some(None) => None,
+            Some(Some(meta)) => Some(Candidate {
+                stars: meta.stars,
+                ..candidate
+            }),
+            None => Some(candidate),
+        })
+        .collect())
+}
+
+/// The only candidate; of several, among those named like the package (all of them when none is),
+/// the one with at least twice the runner-up's stars. Unknown stars count as 0, and the winner of
+/// a contest with unknown stars needs `min_stars` too. `None` otherwise: no answer is better than
+/// a name given to the wrong library.
+pub fn pick(mut candidates: Vec<Candidate>, min_stars: i64) -> Option<String> {
+    if candidates.len() == 1 {
+        return candidates.pop().map(|candidate| candidate.url);
     }
-    starred.sort_by_key(|(stars, _)| std::cmp::Reverse(*stars));
-    Ok(match starred.as_slice() {
-        [(most, url), rest @ ..] if rest.first().is_none_or(|(next, _)| next < most) => Some((*url).clone()),
-        _ => None,
-    })
+    if candidates.iter().any(|candidate| candidate.name_matches) {
+        candidates.retain(|candidate| candidate.name_matches);
+    }
+    let unknown = candidates.iter().any(|candidate| candidate.stars.is_none());
+    let stars = |candidate: &Candidate| candidate.stars.unwrap_or(0);
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(stars(candidate)));
+    let (winner, runner_up) = match candidates.as_slice() {
+        [] => return None,
+        [only] => (only, None),
+        [first, second, ..] => (first, Some(stars(second))),
+    };
+    let most = stars(winner);
+    let leads = runner_up.is_none_or(|next| most > next && most >= next.saturating_mul(2));
+    (leads && (!unknown || most >= min_stars)).then(|| winner.url.clone())
 }
 
 /// The clone URL of the most-starred GitHub repository named exactly `name` (case aside) with at

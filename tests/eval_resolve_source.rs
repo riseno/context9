@@ -42,8 +42,7 @@ async fn source_cases_report_correct_wrong_none(_app: Application) -> laravel::R
         none.len()
     );
     println!("GitHub calls per name: {}", github_calls.join(", "));
-    let baseline = resolve::baseline();
-    assert!(wrong.len() <= baseline.source_wrong, "{wrong:?}");
-    assert!(correct.len() >= baseline.source_correct, "{none:?} {wrong:?}");
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(correct.len() >= resolve::baseline().source_correct, "{none:?}");
     Ok(())
 }

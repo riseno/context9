@@ -21,7 +21,6 @@ pub struct Case {
 pub struct Baseline {
     pub rank_top1: usize,
     pub source_correct: usize,
-    pub source_wrong: usize,
 }
 
 fn eval_file<T: serde::de::DeserializeOwned>(name: &str) -> T {
