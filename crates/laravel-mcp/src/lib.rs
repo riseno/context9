@@ -4,5 +4,5 @@
 mod server;
 mod stdio;
 
-pub use server::{Headers, LEGACY, MODERN, Reply, SUPPORTED, Server, Tool, ToolDefinition, ToolResult};
+pub use server::{Headers, LEGACY, MODERN, Reply, Server, Tool, ToolDefinition, ToolResult, error};
 pub use stdio::{serve_lines, serve_stdio};

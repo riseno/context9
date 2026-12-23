@@ -48,15 +48,16 @@ fn context_json(slug: &str, answer: &ContextAnswer) -> Value {
     let (mut code_snippets, mut info_snippets) = (Vec::new(), Vec::new());
     for (index, snippet) in answer.snippets.iter().enumerate() {
         let rank = index + 1;
+        let language = snippet.language.as_deref().unwrap_or_default();
         match &snippet.code {
             Some(code) => code_snippets.push(json!({
                 "codeTitle": snippet.title,
                 "codeDescription": snippet.description,
-                "codeLanguage": snippet.language.as_deref().unwrap_or_default(),
+                "codeLanguage": language,
                 "codeTokens": snippet.token_count,
                 "codeId": snippet.source_url,
                 "pageTitle": snippet.page_title.as_deref().unwrap_or_default(),
-                "codeList": [{ "language": snippet.language.as_deref().unwrap_or_default(), "code": code }],
+                "codeList": [{ "language": language, "code": code }],
                 "generationDate": generation_date,
                 "isDynamic": false,
                 "sourceFile": snippet.source_file,

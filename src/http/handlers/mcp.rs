@@ -2,7 +2,7 @@ use laravel::axum::body::Bytes;
 use laravel::http::HeaderMap;
 use laravel::prelude::*;
 use laravel_mcp::Headers;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::config::mcp::Mcp;
 use crate::mcp_tools;
@@ -16,8 +16,7 @@ pub async fn store(headers: HeaderMap, body: Bytes) -> Response {
     if let Some(origin) = headers.get("origin")
         && !origin.to_str().is_ok_and(origin_allowed)
     {
-        let error = json!({ "jsonrpc": "2.0", "error": { "code": -32003, "message": "Origin not allowed." } });
-        return respond(403, error);
+        return respond(403, laravel_mcp::error(None, -32003, "Origin not allowed.", None));
     }
 
     let request = Headers {

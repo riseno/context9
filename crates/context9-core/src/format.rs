@@ -2,7 +2,7 @@ use crate::{ContextSnippet, SearchResult};
 
 pub const NOT_FOUND_TEXT: &str =
     "No documentation found for this library ID. Look up a valid ID with resolve-library-id first.";
-pub const NO_LIBRARIES_TEXT: &str = "No documentation libraries found matching your query.";
+const NO_LIBRARIES_TEXT: &str = "No documentation libraries found matching your query.";
 
 const RESULT_SEPARATOR: &str = "\n----------\n";
 const SNIPPET_SEPARATOR: &str = "\n\n--------------------------------\n\n";

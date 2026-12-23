@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 pub const MODERN: &str = "2026-07-28";
 /// Revisions negotiated once by `initialize`, newest first.
 pub const LEGACY: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
-pub const SUPPORTED: [&str; 4] = [MODERN, LEGACY[0], LEGACY[1], LEGACY[2]];
+const SUPPORTED: [&str; 4] = [MODERN, LEGACY[0], LEGACY[1], LEGACY[2]];
 
 // Discovery and the tool list change only on deploy, so any cache may share them for five minutes.
 const CACHE_TTL_MS: u64 = 300_000;
@@ -227,7 +227,8 @@ impl Server {
     }
 }
 
-fn error(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -> Value {
+/// A JSON-RPC error response; `id` is `None` when the request's id is unknown.
+pub fn error(id: Option<Value>, code: i64, message: &str, data: Option<Value>) -> Value {
     let mut error = json!({ "code": code, "message": message });
     if let Some(data) = data {
         error["data"] = data;

@@ -35,7 +35,7 @@ pub struct SearchResponse {
 }
 
 /// One retrieved snippet, before it is rendered as text or JSON.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ContextSnippet {
     /// `code` or `info`.
     pub kind: String,
