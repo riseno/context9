@@ -1,6 +1,8 @@
 //! How retrieval orders the snippets its rankings found, and what it knows about a snippet
 //! beyond its scores.
 
+use std::collections::HashMap;
+
 use context9_core::ContextSnippet;
 
 use crate::config::retrieval::Retrieval;
@@ -29,10 +31,11 @@ pub fn is_history(path: &str) -> bool {
         .any(|part| HISTORY_WORDS.iter().any(|word| part.eq_ignore_ascii_case(word)))
 }
 
-/// A snippet a ranking found, with the score it is ordered by.
+/// A snippet a ranking found, with its document and the score it is ordered by.
 #[derive(Debug, Clone)]
 pub struct Ranked {
     pub snippet: ContextSnippet,
+    pub document_id: u64,
     pub score: f64,
 }
 
@@ -60,4 +63,23 @@ pub fn order(mut rows: Vec<Ranked>, language: Option<&str>, tuning: &Retrieval) 
     }
     rows.sort_by(|a, b| b.score.total_cmp(&a.score));
     rows
+}
+
+/// The first `per_section` entries of each section, a document's snippets of one title, in order;
+/// `0` keeps them all. A section's code blocks and prose would otherwise fill an answer.
+pub fn collapse_sections(ranked: Vec<Ranked>, per_section: usize) -> Vec<Ranked> {
+    if per_section == 0 {
+        return ranked;
+    }
+    let mut counts: HashMap<(u64, String), usize> = HashMap::new();
+    ranked
+        .into_iter()
+        .filter(|entry| {
+            let count = counts
+                .entry((entry.document_id, entry.snippet.title.clone()))
+                .or_default();
+            *count += 1;
+            *count <= per_section
+        })
+        .collect()
 }

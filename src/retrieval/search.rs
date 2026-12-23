@@ -169,7 +169,7 @@ pub async fn query_context_tuned(
                  ORDER BY score DESC LIMIT {candidates}
              ) matched
          )
-         SELECT vec.r AS vector_rank, fts.r AS fts_rank,
+         SELECT vec.r AS vector_rank, fts.r AS fts_rank, s.document_id,
                 s.kind, s.title, s.description, s.language, s.code, s.content, s.source_url, s.token_count,
                 d.title AS page_title, d.path AS source_file
          FROM vec FULL JOIN fts ON fts.id = vec.id
@@ -195,13 +195,18 @@ pub async fn query_context_tuned(
                 source_file: row.try_get("source_file")?,
             };
             let score = rank::fuse(row.try_get("vector_rank")?, row.try_get("fts_rank")?, tuning);
-            Ok(Ranked { snippet, score })
+            Ok(Ranked {
+                snippet,
+                document_id: row.try_get("document_id")?,
+                score,
+            })
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     if found.is_empty() {
         return Ok(ContextOutcome::NotFound);
     }
-    let ranked = rank::order(found, request.language.as_deref(), tuning)
+    let ordered = rank::order(found, request.language.as_deref(), tuning);
+    let ranked = rank::collapse_sections(ordered, tuning.per_section)
         .into_iter()
         .take(PACKED_FROM)
         .map(|ranked| ranked.snippet)

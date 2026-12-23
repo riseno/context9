@@ -1,7 +1,9 @@
 use app::config::retrieval::Retrieval;
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use app::retrieval::rank::{self, Ranked};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
-use laravel::db::Vector;
+use context9_core::ContextSnippet;
+use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -161,5 +163,113 @@ async fn set_rejects_unknown_keys_and_bad_numbers(_app: Application) -> laravel:
     ] {
         assert!(tuning.set(key, value).is_err(), "{key}={value}");
     }
+    Ok(())
+}
+
+fn entry(document_id: u64, title: &str, score: f64) -> Ranked {
+    Ranked {
+        snippet: ContextSnippet {
+            kind: "info".to_owned(),
+            title: title.to_owned(),
+            description: String::new(),
+            language: None,
+            code: None,
+            content: format!("{title} {score}"),
+            source_url: String::new(),
+            token_count: 10,
+            page_title: None,
+            source_file: "docs/guide.md".to_owned(),
+        },
+        document_id,
+        score,
+    }
+}
+
+fn kept(ranked: &[Ranked]) -> Vec<(u64, &str, f64)> {
+    ranked
+        .iter()
+        .map(|entry| (entry.document_id, entry.snippet.title.as_str(), entry.score))
+        .collect()
+}
+
+#[test]
+fn a_section_keeps_its_best_snippet() {
+    let ranked = || {
+        vec![
+            entry(1, "The Salt", 0.9),
+            entry(1, "The Salt", 0.8),
+            entry(2, "Tokens", 0.75),
+            entry(1, "The Salt", 0.7),
+            entry(1, "The Salt", 0.6),
+        ]
+    };
+
+    assert_eq!(
+        kept(&rank::collapse_sections(ranked(), 1)),
+        [(1, "The Salt", 0.9), (2, "Tokens", 0.75)]
+    );
+    assert_eq!(
+        kept(&rank::collapse_sections(ranked(), 2)),
+        [(1, "The Salt", 0.9), (1, "The Salt", 0.8), (2, "Tokens", 0.75)]
+    );
+    assert_eq!(rank::collapse_sections(ranked(), 0).len(), 5);
+}
+
+#[test]
+fn same_title_in_two_documents_is_two_sections() {
+    let ranked = vec![entry(1, "Usage", 0.9), entry(2, "Usage", 0.8), entry(1, "Usage", 0.7)];
+
+    assert_eq!(
+        kept(&rank::collapse_sections(ranked, 1)),
+        [(1, "Usage", 0.9), (2, "Usage", 0.8)]
+    );
+}
+
+#[test]
+fn a_title_of_ten_thousand_characters_does_not_panic() {
+    let title = "x".repeat(10_000);
+    let ranked = vec![entry(1, &title, 0.9), entry(1, &title, 0.8)];
+
+    assert_eq!(rank::collapse_sections(ranked, 1).len(), 1);
+}
+
+#[laravel::test]
+async fn collapse_frees_budget_for_other_sections(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let mut near = axis(0);
+    near[1] = 1.0;
+    let salt = [
+        "Salt the hash.",
+        "salt = random()",
+        "hash(salt + key)",
+        "Keep the salt.",
+    ];
+    let others = ["Tokens", "Expiry", "Signing", "Keys", "Rotation"];
+    seed(
+        salt.iter()
+            .map(|content| ("The Salt", *content, None, axis(0)))
+            .chain(others.iter().map(|title| (*title, *title, None, near.clone())))
+            .collect(),
+    )
+    .await?;
+    db::query!("UPDATE snippets SET token_count = CASE WHEN title = 'The Salt' THEN 1000 ELSE 600 END")
+        .statement()
+        .await?;
+    let asked = request("salt", None);
+
+    let without = tuned(&asked, &Retrieval::current()).await?;
+    let collapsed = tuned(&asked, &with(&[("per_section", "1")])).await?;
+
+    assert_eq!(
+        without.iter().filter(|title| *title == "The Salt").count(),
+        4,
+        "{without:?}"
+    );
+    assert_eq!(
+        collapsed.iter().filter(|title| *title == "The Salt").count(),
+        1,
+        "{collapsed:?}"
+    );
+    assert!(collapsed.len() >= 5, "{collapsed:?}");
     Ok(())
 }
