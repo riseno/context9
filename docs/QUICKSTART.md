@@ -8,7 +8,7 @@ scripts/demo.sh
 cargo run
 ```
 
-`scripts/demo.sh` creates `.env` from `.env.example` and an app key, starts Postgres and Ollama with Docker Compose (their data goes to `CONTEXT9_DATA_DIR`, `./storage/docker` by default), downloads the `nomic-embed-text` model (274 MB), runs the migrations, indexes `pinojs/pino` and prints the indexed version's counts. Embedding runs on the CPU, so indexing takes several minutes. `cargo run` then serves the API and MCP at `http://127.0.0.1:8000` (set `SERVER_PORT` in `.env` to use another port). Leave it running and use a second terminal:
+`scripts/demo.sh` creates `.env` from `.env.example` and an app key, starts Postgres and Ollama with Docker Compose (their data goes to `CONTEXT9_DATA_DIR`, `./storage/docker` by default), downloads the `nomic-embed-text` model (274 MB), runs the migrations, indexes `pinojs/pino` and prints the indexed version's counts. The first `cargo run` compiles the server, and embedding runs on the CPU, so the script takes several minutes. `cargo run` then serves the API and MCP at `http://127.0.0.1:8000` (set `SERVER_PORT` in `.env` to use another port). Leave it running and use a second terminal:
 
 ```shell
 cargo build --release -p context9-cli
