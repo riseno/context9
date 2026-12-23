@@ -24,7 +24,7 @@ pub struct Retrieval {
     /// about versions.
     ///
     /// [`is_history`]: crate::retrieval::rank::is_history
-    #[env("RETRIEVAL_HISTORY_WEIGHT", default = 1.0)]
+    #[env("RETRIEVAL_HISTORY_WEIGHT", default = 0.3)]
     pub history_weight: f64,
     /// The snippets one section (a document's snippets of one title) gives an answer; 0: all.
     #[env("RETRIEVAL_PER_SECTION", default = 1)]

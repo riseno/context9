@@ -20,6 +20,10 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 8 (P3) | B1 | all | duplicate share / token waste | 0.247 / 0.899 | 0.000 / 0.936 (`RETRIEVAL_PER_SECTION=1`; waste rises as the budget a section's repeats took goes to other sections) | `eval:run --out eval/runs/t8.json` |
 | 2026-12-23 | 8 (P3) | B1 | tune | hit@5 / MRR | 0.849 / 0.709 | 0.877 / 0.720 | same |
 | 2026-12-23 | 8 (P3) | B1 | holdout | hit@5 / MRR | 0.857 / 0.703 | 0.857 / 0.713 | same |
+| 2026-12-23 | 9 (P2) | B1 | non-version questions | history share | 0.214 (after Task 8) | 0.134 (`RETRIEVAL_HISTORY_WEIGHT=0.3`); not below 0.05: weights never filter, so history still fills the end of an answer when the version has little else on the topic | `eval:run --out eval/runs/t9.json` |
+| 2026-12-23 | 9 (P2) | B1 | version questions | hit@5 / MRR | 0.917 / 0.797 | 0.917 / 0.797 | same |
+| 2026-12-23 | 9 (P2) | B1 | tune | hit@5 / MRR | 0.877 / 0.720 | 0.877 / 0.741 | same |
+| 2026-12-23 | 9 (P2) | B1 | holdout | hit@5 / MRR | 0.857 / 0.713 | 0.857 / 0.715 | same |
 
 ## Runs
 
@@ -88,3 +92,27 @@ Corpus B1: B0 with django re-indexed by Task 6 (10,453 snippets). `eval:run --ou
 | 0 | 0.849 | 0.709 | 0.9 | 0.239 | 0.16 | 2487 | 0.857 | 0.703 | 0.893 | 0.289 | 0.184 | 2198 | 0.917 |
 | 1 | 0.877 | 0.72 | 0.934 | 0 | 0.216 | 2091 | 0.857 | 0.713 | 0.947 | 0 | 0.203 | 1310 | 0.917 |
 | 2 | 0.849 | 0.712 | 0.916 | 0.162 | 0.181 | 1471 | 0.857 | 0.704 | 0.925 | 0.176 | 0.196 | 1445 | 0.917 |
+
+### Task 9: the weight of release history (2026-12-23)
+
+`scripts/eval-sweep.sh history_weight 1.0 0.7 0.5 0.3 0.1` from the Task 8 state. With the version-question rule of Decision 5, every weight below 1 loses 4 of the 12 version questions, which the rule does not see ("Which release of picocolors…", "When was soft_unicode removed…", "calendar versioning", "Commander 15 is ESM only"):
+
+| history_weight | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.0 | 0.877 | 0.72 | 0.934 | 0 | 0.216 | 1515 | 0.857 | 0.713 | 0.947 | 0 | 0.203 | 1390 | 0.917 |
+| 0.7 | 0.84 | 0.713 | 0.934 | 0 | 0.16 | 1105 | 0.857 | 0.715 | 0.947 | 0 | 0.158 | 935 | 0.583 |
+| 0.5 | 0.84 | 0.717 | 0.934 | 0 | 0.143 | 1878 | 0.857 | 0.715 | 0.947 | 0 | 0.156 | 857 | 0.583 |
+| 0.3 | 0.84 | 0.717 | 0.934 | 0 | 0.13 | 1321 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1228 | 0.583 |
+| 0.1 | 0.84 | 0.717 | 0.934 | 0 | 0.129 | 1108 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 929 | 0.583 |
+
+The rule is therefore wider than Decision 5: any word starting `releas`, `version` or `removed`, and any number, makes a version question too. Taking an ordinary question for a version question only leaves history at its full score (10 of the 115 others read as version questions, 4 of them under Decision 5 already and 6 only for a number, as `403` or `UTF-16`), while missing a version question weighs its answer down. With it:
+
+| history_weight | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.0 | 0.877 | 0.72 | 0.934 | 0 | 0.216 | 1494 | 0.857 | 0.713 | 0.947 | 0 | 0.203 | 1819 | 0.917 |
+| 0.7 | 0.877 | 0.737 | 0.934 | 0 | 0.162 | 1761 | 0.857 | 0.715 | 0.947 | 0 | 0.158 | 933 | 0.917 |
+| 0.5 | 0.877 | 0.741 | 0.934 | 0 | 0.146 | 1387 | 0.857 | 0.715 | 0.947 | 0 | 0.156 | 1538 | 0.917 |
+| 0.3 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 2308 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1838 | 0.917 |
+| 0.1 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1456 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1602 | 0.917 |
+
+0.3 and 0.1 are within 0.001 of each other; 0.3 is the default, the gentler on a version question the rule still misses.

@@ -309,6 +309,11 @@ fn version_queries() {
         "What's new in Flask",
         "Upgrading",
         "does it run on python 3.12",
+        "Which release of picocolors added the bright color variants?",
+        "When was soft_unicode removed from MarkupSafe?",
+        "Is Django switching to calendar versioning?",
+        "Commander 15 is ESM only; how can a CommonJS project keep using it?",
+        "the v3 api",
     ] {
         assert!(rank::is_version_query(query), "{query}");
     }
@@ -316,7 +321,7 @@ fn version_queries() {
         "how do I sign a value",
         "what is a salt",
         "immigration forms",
-        "the v3 api",
+        "html5lib",
         "",
     ] {
         assert!(!rank::is_version_query(query), "{query}");

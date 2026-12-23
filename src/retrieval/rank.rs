@@ -31,29 +31,26 @@ pub fn is_history(path: &str) -> bool {
         .any(|part| HISTORY_WORDS.iter().any(|word| part.eq_ignore_ascii_case(word)))
 }
 
-/// Phrases that, read from a word's start, make a query a version question.
-const VERSION_PHRASES: [&str; 9] = [
+/// Words that, read from a word's start, make a query a version question.
+const VERSION_WORDS: [&str; 11] = [
     "changelog",
-    "release note",
+    "releas",
+    "version",
     "what's new",
     "whats new",
     "changed in",
     "breaking change",
     "deprecat",
+    "removed",
     "migrat",
     "upgrad",
 ];
 
-/// Whether `query` asks about versions, case aside: from the start of a word it reads one of
-/// [`VERSION_PHRASES`], `since` and a version (`since 1.9`, `since v2`), or a version number
-/// (`2.0`, `v3.1`).
+/// Whether `query` may ask about versions, case aside: from the start of a word it reads one of
+/// [`VERSION_WORDS`] or a number (`15`, `2.0`, `v3`). Wide on purpose: a query taken for a
+/// version question only keeps release history at its full score, while a version question
+/// missed has its answer, the history, weighed down.
 pub fn is_version_query(query: &str) -> bool {
-    fn digits(text: &str) -> usize {
-        text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len()
-    }
-    fn without_v(text: &str) -> &str {
-        text.strip_prefix('v').unwrap_or(text)
-    }
     let query = query.to_lowercase();
     query.char_indices().any(|(at, _)| {
         let word_start = !query[..at]
@@ -61,14 +58,12 @@ pub fn is_version_query(query: &str) -> bool {
             .next_back()
             .is_some_and(|c| c.is_alphanumeric() || c == '_');
         let rest = &query[at..];
-        let number = without_v(rest);
-        let major = digits(number);
         word_start
-            && (VERSION_PHRASES.iter().any(|phrase| rest.starts_with(phrase))
+            && (VERSION_WORDS.iter().any(|word| rest.starts_with(word))
                 || rest
-                    .strip_prefix("since ")
-                    .is_some_and(|version| digits(without_v(version)) > 0)
-                || (major > 0 && number[major..].strip_prefix('.').is_some_and(|minor| digits(minor) > 0)))
+                    .strip_prefix('v')
+                    .unwrap_or(rest)
+                    .starts_with(|c: char| c.is_ascii_digit()))
     })
 }
 
