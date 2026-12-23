@@ -33,6 +33,27 @@ impl Format {
         }
     }
 
+    /// [`Format::from_path`], and reStructuredText for a `.txt` path under one of
+    /// `rst_text_roots` (`""` is the whole tree), as Sphinx projects such as Django write their
+    /// docs. Files that are never documentation (`requirements*.txt`, `robots.txt`) stay out.
+    pub fn from_path_in(path: &str, rst_text_roots: &[String]) -> Option<Format> {
+        Format::from_path(path).or_else(|| {
+            let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+            let stem = name.strip_suffix(".txt")?;
+            let kept_out = ["requirements", "constraints"]
+                .iter()
+                .any(|prefix| stem.starts_with(prefix))
+                || ["robots", "llms", "llms-full", "cmakelists"].contains(&stem);
+            let under = |root: &String| {
+                root.is_empty()
+                    || path
+                        .strip_prefix(root.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            };
+            (!kept_out && rst_text_roots.iter().any(under)).then_some(Format::Rst)
+        })
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Format::Md => "md",

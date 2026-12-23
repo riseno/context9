@@ -29,6 +29,10 @@ pub struct Checkout {
     pub left_out_config: Vec<String>,
     /// Only the root README and examples were checked out, as the repository has no other docs.
     pub fallback: bool,
+    /// The directories whose `.txt` files are reStructuredText (`""`: the whole tree).
+    pub rst_text_roots: Vec<String>,
+    /// What the checkout skipped, for the run's warnings.
+    pub warnings: Vec<String>,
 }
 
 /// A remote git is allowed to contact: the https URL as [`net::check_url`] parsed it, plus the
@@ -64,7 +68,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         false => RepoConfig::default(),
     });
     let (filter, filter_warnings) = DocFilter::new(&config);
-    let mut warnings = [config_warnings, filter_warnings].concat();
+    let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
     if version.is_default
         && config
             .branch
@@ -189,6 +193,8 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         ref_name: String::new(),
         left_out_config: Vec::new(),
         fallback: false,
+        rst_text_roots: Vec::new(),
+        warnings: Vec::new(),
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
 
@@ -200,7 +206,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     }
     args.extend(["--", url, &dir]);
     clone_within_cap(&config, git_remote(&config, &remote, args)?, &checkout.dir).await?;
-    checkout.left_out_config = check_out_docs(&config, &dir).await?;
+    check_out_docs(&config, &mut checkout).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
         .await?
@@ -233,7 +239,7 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec
                 pending.push(entry.path());
             } else if let Some(format) = kind
                 .is_file()
-                .then(|| Format::from_path(&path))
+                .then(|| Format::from_path_in(&path, &checkout.rst_text_roots))
                 .flatten()
                 .filter(|_| filter.allows(&path))
             {
@@ -317,25 +323,100 @@ async fn list_tree(config: &Ingest, dir: &str) -> laravel::Result<Vec<Blob>> {
 
 /// Checks out the regular files ingestion reads, documentation and the root license and config
 /// files, that are within the size cap. Symlinks stay out, and blobs over the cap were never
-/// fetched. Returns the config files left out.
-async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<String>> {
-    let mut left_out = Vec::new();
+/// fetched. Records the config files left out and where `.txt` files are reStructuredText.
+async fn check_out_docs(config: &Ingest, checkout: &mut Checkout) -> laravel::Result<()> {
+    let dir = checkout.dir.to_string_lossy().into_owned();
+    let blobs = list_tree(config, &dir).await?;
+    (checkout.rst_text_roots, checkout.warnings) = rst_text_roots(config, &dir, &blobs).await?;
     let mut paths = Vec::new();
     let mut bytes = 0;
-    for blob in list_tree(config, dir).await? {
+    for blob in blobs {
         let fits = blob.regular && blob.size.is_some_and(|bytes| bytes <= config.max_file_bytes);
         let path = blob.path.as_str();
         let owner_config = repo_config::FILES.contains(&path);
         if owner_config && !fits {
-            left_out.push(blob.path.clone());
+            checkout.left_out_config.push(blob.path.clone());
         }
-        if fits && (Format::from_path(path).is_some() || license::is_file(path) || owner_config) {
+        let doc = Format::from_path_in(path, &checkout.rst_text_roots).is_some();
+        if fits && (doc || license::is_file(path) || owner_config) {
             bytes += blob.size.unwrap_or_default();
             paths.push(blob.path);
         }
     }
-    check_out(config, dir, &paths, bytes).await?;
-    Ok(left_out)
+    check_out(config, &dir, &paths, bytes).await
+}
+
+/// A Sphinx `conf.py` or a docs index is read whole, so it is capped well below a doc file.
+const MAX_SPHINX_FILE_BYTES: u64 = 64 * 1024;
+
+/// The directories whose `.txt` files are reStructuredText, read from the tree without checking
+/// anything out: a directory whose Sphinx `conf.py` (at the root or up to three directories down)
+/// names `.txt` in `source_suffix`, and a root-level `docs/` or `doc/` whose `index.txt` or
+/// `contents.txt` starts like reStructuredText. The file is scanned as text, never run. One that
+/// is a symlink, binary or over 64 KB is skipped with a warning.
+async fn rst_text_roots(config: &Ingest, dir: &str, blobs: &[Blob]) -> laravel::Result<(Vec<String>, Vec<String>)> {
+    let mut roots = Vec::new();
+    let mut warnings = Vec::new();
+    for blob in blobs {
+        let path = blob.path.as_str();
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        let sphinx_conf = name == "conf.py" && path.matches('/').count() <= 3;
+        let docs_index = matches!(parent, "docs" | "doc") && matches!(name, "index.txt" | "contents.txt");
+        if !(sphinx_conf || docs_index) || roots.iter().any(|root| root == parent) {
+            continue;
+        }
+        // A blob over the doc cap was never fetched, and reading one would fail the checkout.
+        let fits = blob
+            .size
+            .is_some_and(|bytes| bytes <= MAX_SPHINX_FILE_BYTES.min(config.max_file_bytes));
+        if !blob.regular || !fits {
+            warnings.push(format!("{path} is not a regular file within 64 KB; ignored"));
+            continue;
+        }
+        let text = run_git(config, vec!["-C", dir, "cat-file", "blob", &format!("HEAD:{path}")]).await?;
+        if text.contains('\0') {
+            warnings.push(format!("{path} is not text; ignored"));
+            continue;
+        }
+        let rst = match sphinx_conf {
+            true => names_txt_suffix(&text),
+            false => starts_like_rst(&text),
+        };
+        if rst {
+            roots.push(parent.to_owned());
+        }
+    }
+    Ok((roots, warnings))
+}
+
+/// Whether a `conf.py` sets `source_suffix` to include `.txt`, in its string, list or dict form.
+fn names_txt_suffix(conf: &str) -> bool {
+    conf.match_indices("source_suffix").any(|(at, key)| {
+        let after = &conf[at + key.len()..];
+        after[..after.floor_char_boundary(200)].contains(".txt")
+    })
+}
+
+/// Whether a text opens with a reStructuredText title (underlined, or over- and underlined) or a
+/// `.. ` directive.
+fn starts_like_rst(text: &str) -> bool {
+    let rule = |line: &str| {
+        let mut chars = line.chars();
+        let first = chars.next();
+        line.len() >= 3 && first.is_some_and(|c| "=-~^*#+".contains(c)) && chars.all(|c| Some(c) == first)
+    };
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .take(3)
+        .collect();
+    match lines[..] {
+        [first, ..] if first.starts_with(".. ") => true,
+        [title, underline, ..] if !rule(title) && rule(underline) => true,
+        [overline, _, underline] => rule(overline) && rule(underline),
+        _ => false,
+    }
 }
 
 /// For a repository without docs besides its README: the root README files, in any of their

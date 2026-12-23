@@ -111,6 +111,28 @@ fn format_from_path_is_case_insensitive() {
 }
 
 #[test]
+fn txt_is_rst_only_under_a_root() {
+    let docs = ["docs".to_owned()];
+    assert_eq!(Format::from_path_in("docs/topics/db.txt", &docs), Some(Format::Rst));
+    assert_eq!(Format::from_path_in("docs/INDEX.TXT", &docs), Some(Format::Rst));
+    assert_eq!(Format::from_path_in("notes/a.txt", &docs), None);
+    assert_eq!(Format::from_path_in("docsite/a.txt", &docs), None);
+    assert_eq!(Format::from_path_in("docs/a.md", &docs), Some(Format::Md));
+    assert_eq!(Format::from_path_in("docs/a.txt", &[]), None);
+    let whole = ["".to_owned()];
+    assert_eq!(Format::from_path_in("guide/a.txt", &whole), Some(Format::Rst));
+    for kept_out in [
+        "requirements.txt",
+        "requirements-dev.txt",
+        "docs/robots.txt",
+        "llms.txt",
+        "CMakeLists.txt",
+    ] {
+        assert_eq!(Format::from_path_in(kept_out, &whole), None, "{kept_out}");
+    }
+}
+
+#[test]
 fn parse_caps_every_format() {
     let source = format!("# {}\n\n{}\n", "h".repeat(2000), "word ".repeat(200_000));
     let doc = context9_parser::parse(Format::Llms, "llms.txt", &source, &ParseOptions::default());

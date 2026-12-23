@@ -67,6 +67,8 @@ impl PageStore {
                 ref_name: String::new(),
                 left_out_config: Vec::new(),
                 fallback: false,
+                rst_text_roots: Vec::new(),
+                warnings: Vec::new(),
             },
             files: Vec::new(),
             bytes: 0,
