@@ -10,8 +10,8 @@ use laravel_mcp::{Server, Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
 use crate::config::ondemand::OnDemand;
-use crate::ondemand::Lookup;
-use crate::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_SEARCH_LIMIT, DEFAULT_TOKEN_BUDGET};
+use crate::ondemand::{Lookup, status};
+use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT, DEFAULT_TOKEN_BUDGET};
 
 /// The MCP server; its tools resolve services from the running application on each call.
 pub fn server() -> &'static Server {
@@ -45,26 +45,24 @@ async fn resolve(arguments: Value) -> Result<ToolResult, String> {
     let (results, lookup) = retrieval::resolve_with_on_demand(library_name, query, DEFAULT_SEARCH_LIMIT)
         .await
         .map_err(failed)?;
-    if results.is_empty()
-        && let Some(text) = limited_text(&lookup)
-    {
-        return Ok(ToolResult::ok(text));
+    let wait = match lookup {
+        Lookup::Throttled { retry_after_seconds } => Some(retry_after_seconds),
+        Lookup::Busy => Some(OnDemand::current().eta_seconds),
+        _ => None,
+    };
+    match wait {
+        Some(seconds) if results.is_empty() => Ok(ToolResult::ok(limited_text(seconds))),
+        _ => Ok(ToolResult::ok(tools::resolve_answer(&results))),
     }
-    Ok(ToolResult::ok(tools::resolve_answer(&results)))
 }
 
 /// For a lookup the quota or the pending cap stopped: when to try again. Text rather than a tool
 /// error, which would make an agent give up.
-fn limited_text(lookup: &Lookup) -> Option<String> {
-    let seconds = match lookup {
-        Lookup::Throttled { retry_after_seconds } => *retry_after_seconds,
-        Lookup::Busy => OnDemand::current().eta_seconds,
-        _ => return None,
-    };
-    Some(format!(
+fn limited_text(retry_after_seconds: u64) -> String {
+    format!(
         "New libraries are being added at a limited rate. Try this lookup again in about {} minutes.",
-        seconds.div_ceil(60).max(1)
-    ))
+        retry_after_seconds.div_ceil(60).max(1)
+    )
 }
 
 struct QueryDocs;
@@ -92,12 +90,25 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
         language: optional(&arguments, "language").map(str::to_owned),
         version: optional(&arguments, "version").map(str::to_owned),
     };
-    let outcome = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET)
+    let answer = retrieval::query_or_request(&request, DEFAULT_TOKEN_BUDGET)
         .await
         .map_err(failed)?;
-    match outcome {
-        ContextOutcome::Found(answer) => Ok(ToolResult::ok(format_context(&answer.snippets, answer.note.as_deref()))),
-        ContextOutcome::NotFound => Err(NOT_FOUND_TEXT.to_owned()),
+    // A library on its way is an ordinary answer telling the agent to ask again, never an error.
+    match answer {
+        Answer::Context(answer) => Ok(ToolResult::ok(format_context(&answer.snippets, answer.note.as_deref()))),
+        Answer::Unavailable(Lookup::Pending { slug, eta_seconds }) => {
+            Ok(ToolResult::ok(status::pending_text(&slug, eta_seconds)))
+        }
+        Answer::Unavailable(Lookup::Failed {
+            slug,
+            reason,
+            retry_in_seconds,
+        }) => Ok(ToolResult::ok(status::failed_text(&slug, &reason, retry_in_seconds))),
+        Answer::Unavailable(Lookup::Throttled { retry_after_seconds }) => {
+            Ok(ToolResult::ok(limited_text(retry_after_seconds)))
+        }
+        Answer::Unavailable(Lookup::Rejected { slug, reason }) => Err(status::rejected_text(&slug, &reason)),
+        Answer::Unavailable(_) => Err(NOT_FOUND_TEXT.to_owned()),
     }
 }
 

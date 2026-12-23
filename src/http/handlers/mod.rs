@@ -46,6 +46,10 @@ pub enum ApiError {
     #[error("A valid signature is required.")]
     #[status(401)]
     BadSignature,
+    /// An unknown library that cannot be indexed on demand, and why.
+    #[error("{0}")]
+    #[status(404)]
+    Rejected(String),
 }
 
 impl ApiError {
@@ -53,7 +57,7 @@ impl ApiError {
         match self {
             Self::Blank(_) => "validation_error",
             Self::InvalidLibraryId(_) => "invalid_library_id",
-            Self::NotFound => "library_not_found",
+            Self::NotFound | Self::Rejected(_) => "library_not_found",
             Self::Disabled => "not_found",
             Self::Unauthorized => "unauthorized",
             Self::InvalidRequest(_) => "invalid_request",

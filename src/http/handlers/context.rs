@@ -2,8 +2,9 @@ use context9_core::{LibraryId, format_context};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{ApiError, required};
-use crate::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
+use super::{ApiError, rate_limited, required};
+use crate::ondemand::{Lookup, status};
+use crate::retrieval::{self, Answer, ContextAnswer, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 
 #[laravel::query]
 #[serde(rename_all = "camelCase")]
@@ -28,13 +29,45 @@ pub async fn show(Query(params): Query<ContextParams>) -> laravel::Result<Respon
         language: params.language,
         version: params.version,
     };
-    let ContextOutcome::Found(answer) = retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? else {
-        return Err(ApiError::NotFound.into());
+    let json = params.format.as_deref() == Some("json");
+    let answer = match retrieval::query_or_request(&request, DEFAULT_TOKEN_BUDGET).await? {
+        Answer::Context(answer) => answer,
+        Answer::Unavailable(lookup) => return unavailable(&lookup, json),
     };
-    if params.format.as_deref() == Some("json") {
+    if json {
         return Ok(Json(context_json(&request.library_id.slug(), &answer)).into_response());
     }
     Ok(format_context(&answer.snippets, answer.note.as_deref()).into_response())
+}
+
+/// A library being indexed, or whose first run failed and will be retried, is a 202 saying when
+/// to ask again (upstream's client shows a 202's body as a normal answer); the rest are errors.
+fn unavailable(lookup: &Lookup, json: bool) -> laravel::Result<Response> {
+    let (state, slug, wait, message) = match lookup {
+        Lookup::Pending { slug, eta_seconds } => {
+            ("indexing", slug, *eta_seconds, status::pending_text(slug, *eta_seconds))
+        }
+        Lookup::Failed {
+            slug,
+            reason,
+            retry_in_seconds,
+        } => (
+            "error",
+            slug,
+            *retry_in_seconds,
+            status::failed_text(slug, reason, *retry_in_seconds),
+        ),
+        Lookup::Rejected { slug, reason } => return Err(ApiError::Rejected(status::rejected_text(slug, reason)).into()),
+        Lookup::Throttled { retry_after_seconds } => return Ok(rate_limited(*retry_after_seconds)),
+        _ => return Err(ApiError::NotFound.into()),
+    };
+    let response = match json {
+        true => {
+            Json(json!({ "state": state, "libraryId": slug, "retryAfter": wait, "message": message })).into_response()
+        }
+        false => message.into_response(),
+    };
+    Ok(response.with_status(202).with_header("retry-after", wait.to_string()))
 }
 
 /// Upstream's JSON shape: code and info snippets in separate lists, `rank` across both.

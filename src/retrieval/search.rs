@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use super::pack;
 use crate::ai::{self, Input};
 use crate::models::{Library, LibraryState, LibraryVersion};
+use crate::ondemand::{self, Lookup};
 
 pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
 /// Longer queries are cut, which bounds the embedding request and the tsquery (Postgres rejects
@@ -49,6 +50,21 @@ pub enum VersionStatus {
 pub enum ContextOutcome {
     Found(ContextAnswer),
     NotFound,
+}
+
+/// What a query of a library answers: its snippets, or why there are none (yet).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    Context(ContextAnswer),
+    Unavailable(Lookup),
+}
+
+/// [`query_context`], and for a library nothing is served of, an on-demand lookup of its ID.
+pub async fn query_or_request(request: &ContextRequest, token_budget: u32) -> laravel::Result<Answer> {
+    Ok(match query_context(request, token_budget).await? {
+        ContextOutcome::Found(answer) => Answer::Context(answer),
+        ContextOutcome::NotFound => Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?),
+    })
 }
 
 /// The served generation's snippets that best answer the query, fused from vector and full-text
