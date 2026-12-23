@@ -4,6 +4,7 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::process::Command;
 
+use app::ingest::repo_config::{DocFilter, RepoConfig};
 use app::ingest::{git, license};
 use laravel::testing::prelude::*;
 use support::git::Repo;
@@ -74,7 +75,7 @@ async fn doc_files_filters_and_sorts(_app: Application) -> laravel::Result<()> {
     let repo = repo();
     let checkout = git::clone_shallow(&repo.url(), None).await?;
 
-    let files = git::doc_files(&checkout)?;
+    let files = git::doc_files(&checkout, &DocFilter::new(&RepoConfig::default()).0)?;
     let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["README.md", "docs/a.md"]);
     assert_eq!(files[1].bytes, 15);
@@ -114,7 +115,10 @@ async fn symlinks_are_not_checked_out(_app: Application) -> laravel::Result<()> 
         assert!(!checkout.dir.join(link).is_symlink(), "{link}");
     }
     assert_eq!(license::detect(&checkout.dir), None);
-    let paths: Vec<String> = git::doc_files(&checkout)?.into_iter().map(|file| file.path).collect();
+    let paths: Vec<String> = git::doc_files(&checkout, &DocFilter::new(&RepoConfig::default()).0)?
+        .into_iter()
+        .map(|file| file.path)
+        .collect();
     assert_eq!(paths, ["README.md"]);
     Ok(())
 }
@@ -124,7 +128,7 @@ async fn doc_files_enforces_the_file_cap(_app: Application) -> laravel::Result<(
     let repo = repo();
     let checkout = git::clone_shallow(&repo.url(), None).await?;
 
-    let error = git::doc_files(&checkout).expect_err("too many files");
+    let error = git::doc_files(&checkout, &DocFilter::new(&RepoConfig::default()).0).expect_err("too many files");
     assert!(error.to_string().contains("too many documentation files"), "{error}");
     Ok(())
 }

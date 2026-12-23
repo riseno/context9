@@ -22,6 +22,7 @@ members = ["crates/*"]
 async-trait = "0.1"
 context9-core = { path = "crates/context9-core" }
 context9-parser = { path = "crates/context9-parser" }
+globset = "0.4"
 hex = "0.4"
 laravel-ai = { path = "crates/laravel-ai" }
 laravel-mcp = { path = "crates/laravel-mcp" }

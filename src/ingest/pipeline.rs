@@ -66,11 +66,16 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
         _ => library.default_branch.clone(),
     };
+    let config = match &fetch.config {
+        Some(config) => Some(serde_json::to_value(config)?),
+        None => library.config.clone(),
+    };
     update!(library {
         title: fetch.title.clone().unwrap_or_else(|| library.title.clone()),
         description: fetch.description.clone().unwrap_or_else(|| library.description.clone()),
         license: fetch.license.clone(),
-        default_branch
+        default_branch,
+        config
     })
     .await?;
 

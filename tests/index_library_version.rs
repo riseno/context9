@@ -388,3 +388,87 @@ async fn mdx_and_notebooks_are_indexed(app: Application) -> laravel::Result<()> 
         .await;
     Ok(())
 }
+
+async fn index_and_get_run(app: &Application, repo: &Repo) -> laravel::Result<(LibraryVersion, IndexRun)> {
+    let version = version_for(&repo.url()).await?;
+    app.workflow(IndexLibraryVersion {
+        library_version_id: version.id,
+    })
+    .await
+    .assert_completed();
+    let run = IndexRun::first_where(IndexRun::library_version_id.eq(version.id))
+        .await?
+        .expect("run");
+    Ok((LibraryVersion::find_or_fail(version.id).await?, run))
+}
+
+fn warnings(run: &IndexRun) -> Vec<String> {
+    serde_json::from_value(run.stats.clone().expect("stats")["warnings"].clone()).expect("warnings")
+}
+
+#[laravel::test]
+async fn config_filters_and_overrides_metadata(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let config = r#"{"projectTitle":"Demo Kit","folders":["docs"],"excludeFolders":["docs/internal"]}"#;
+    let repo = Repo::new(&[
+        ("context9.json", config),
+        ("README.md", "# Demo\n\nThe README is outside the configured folders.\n"),
+        ("docs/a.md", "# A\n\nConfigured documentation about routing requests.\n"),
+        (
+            "docs/internal/x.md",
+            "# Internal\n\nNotes the owner excluded from indexing.\n",
+        ),
+    ]);
+
+    let (version, _) = index_and_get_run(&app, &repo).await?;
+
+    app.assert_database_has("documents", json!({ "path": "docs/a.md" }))
+        .await;
+    app.assert_database_missing("documents", json!({ "path": "README.md" }))
+        .await;
+    app.assert_database_missing("documents", json!({ "path": "docs/internal/x.md" }))
+        .await;
+    let library = Library::find_or_fail(version.library_id).await?;
+    assert_eq!(library.title, "Demo Kit");
+    let stored = library.config.expect("config");
+    assert_eq!(stored["projectTitle"], "Demo Kit");
+    assert_eq!(stored["folders"], json!(["docs"]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn config_warnings_reach_index_runs(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        ("context9.json", "{ not json"),
+        (
+            "docs/a.md",
+            "# A\n\nDocumentation that still indexes with a broken config.\n",
+        ),
+    ]);
+
+    let (version, run) = index_and_get_run(&app, &repo).await?;
+
+    assert_eq!(version.state, VersionState::Finalized);
+    let warnings = warnings(&run);
+    assert!(warnings.iter().any(|w| w.contains("context9.json")), "{warnings:?}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn config_symlink_is_not_followed(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::with_symlinks(
+        &[("docs/a.md", "# A\n\nDocumentation next to a hostile config symlink.\n")],
+        &[("context9.json", "/dev/zero")],
+    );
+    let started = std::time::Instant::now();
+
+    let (version, run) = index_and_get_run(&app, &repo).await?;
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert_eq!(version.state, VersionState::Finalized);
+    let warnings = warnings(&run);
+    assert!(warnings.iter().any(|w| w.contains("context9.json")), "{warnings:?}");
+    Ok(())
+}

@@ -6,6 +6,7 @@ use context9_parser::Format;
 use laravel::workflow;
 
 use crate::ingest::git::{self, Checkout};
+use crate::ingest::repo_config::RepoConfig;
 use crate::models::{Library, LibraryKind, LibraryVersion};
 
 /// A file to index from a fetch's scratch directory.
@@ -30,6 +31,8 @@ pub struct Fetch {
     pub title: Option<String>,
     pub description: Option<String>,
     pub license: Option<String>,
+    /// The owner's config, for sources that have one; saved to `libraries.config`.
+    pub config: Option<RepoConfig>,
     pub warnings: Vec<String>,
 }
 

@@ -11,6 +11,7 @@ use laravel::time::ToSpan;
 use laravel::workflow;
 
 use crate::config::ingest::Ingest;
+use crate::ingest::repo_config::{self, DocFilter};
 use crate::ingest::source::{DocFile, Fetch};
 use crate::ingest::{files, license, net};
 use crate::models::{Library, LibraryVersion};
@@ -21,6 +22,8 @@ pub struct Checkout {
     pub dir: PathBuf,
     pub commit_sha: String,
     pub ref_name: String,
+    /// What the checkout left out that the owner may want to know about.
+    pub warnings: Vec<String>,
 }
 
 impl Drop for Checkout {
@@ -29,27 +32,40 @@ impl Drop for Checkout {
     }
 }
 
-const SKIPPED_DIRS: [&str; 5] = [".git", "node_modules", "vendor", "target", "dist"];
-
-/// Clones the version's ref and lists its documentation, with the README's summary (when the
-/// library has no description yet) and the license.
+/// Clones the version's ref and lists the documentation its config allows, with the config's
+/// title and description (else the README's summary, when the library has no description yet)
+/// and the license.
 pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {
     let checkout = clone_shallow(&library.repo_url, version.git_ref.as_deref()).await?;
-    let files = doc_files(&checkout)?;
+    let (config, config_warnings) = repo_config::load(&checkout.dir);
+    let (filter, filter_warnings) = DocFilter::new(&config);
+    let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
+    if config
+        .branch
+        .as_ref()
+        .is_some_and(|branch| *branch != checkout.ref_name)
+    {
+        warnings.push("`branch` is not applied until versions land".to_owned());
+    }
+    let files = doc_files(&checkout, &filter)?;
     if files.is_empty() {
         return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
     }
-    let description = match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
+    let readme = || match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
         Some(readme) if library.description.is_empty() => readme_summary(&readme.abs),
         _ => None,
     };
     Ok(Fetch {
         license: license::detect(&checkout.dir),
+        title: config
+            .project_title
+            .as_ref()
+            .map(|title| title.chars().take(200).collect()),
+        description: config.description.clone().or_else(readme),
+        config: Some(config),
         checkout,
         files,
-        title: None,
-        description,
-        warnings: Vec::new(),
+        warnings,
     })
 }
 
@@ -106,6 +122,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         dir,
         commit_sha: String::new(),
         ref_name: String::new(),
+        warnings: Vec::new(),
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
 
@@ -117,7 +134,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     }
     args.extend(["--", url, &dir]);
     clone_within_cap(&config, args, &checkout.dir).await?;
-    check_out_docs(&config, &dir).await?;
+    checkout.warnings = check_out_docs(&config, &dir).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
         .await?
@@ -133,9 +150,9 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     Ok(checkout)
 }
 
-/// The checkout's documentation files, sorted by path. Skips vendored directories, symlinks and files
-/// over the size cap; fails when the file count or total size is over its cap.
-pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
+/// The checkout's documentation files that `filter` allows, sorted by path. Skips symlinks and
+/// files over the size cap; fails when the file count or total size is over its cap.
+pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec<DocFile>> {
     let config = Ingest::current();
     let mut files = Vec::new();
     let mut total = 0;
@@ -145,12 +162,14 @@ pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
             let entry = entry?;
             let kind = entry.file_type()?;
             let name = entry.file_name();
-            if kind.is_dir() && !SKIPPED_DIRS.iter().any(|skipped| name == *skipped) {
+            let path = relative(&checkout.dir, &entry.path());
+            if kind.is_dir() && name != ".git" {
                 pending.push(entry.path());
             } else if let Some(format) = kind
                 .is_file()
-                .then(|| Format::from_path(&name.to_string_lossy()))
+                .then(|| Format::from_path(&path))
                 .flatten()
+                .filter(|_| filter.allows(&path))
             {
                 let bytes = entry.metadata()?.len();
                 if bytes > config.max_file_bytes {
@@ -158,7 +177,7 @@ pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
                 }
                 total += bytes;
                 files.push(DocFile {
-                    path: relative(&checkout.dir, &entry.path()),
+                    path,
                     abs: entry.path(),
                     bytes,
                     format,
@@ -187,33 +206,39 @@ fn work_dir(config: &Ingest) -> PathBuf {
     laravel::config().app.base_path.join(&config.work_dir)
 }
 
-/// Checks out the regular files ingestion reads, documentation and root license files, that are
-/// within the size cap. Symlinks stay out, and blobs over the cap were never fetched.
-async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<()> {
+/// Checks out the regular files ingestion reads, documentation and the root license and config
+/// files, that are within the size cap. Symlinks stay out, and blobs over the cap were never
+/// fetched. Returns a warning for each config file left out.
+async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<String>> {
     let tree = run_git(config, vec!["-C", dir, "ls-tree", "-r", "-l", "-z", "HEAD"]).await?;
+    let mut warnings = Vec::new();
     let paths: Vec<&str> = tree
         .split('\0')
         .filter_map(|entry| {
             let (meta, path) = entry.split_once('\t')?;
-            let [mode, "blob", _, size] = meta.split_whitespace().collect::<Vec<_>>()[..] else {
+            let [mode, kind, _, size] = meta.split_whitespace().collect::<Vec<_>>()[..] else {
                 return None;
             };
-            let regular = matches!(mode, "100644" | "100755");
+            let regular = kind == "blob" && matches!(mode, "100644" | "100755");
             // An unfetched blob's size is listed as `BAD`.
             let fits = size.parse::<u64>().is_ok_and(|bytes| bytes <= config.max_file_bytes);
-            let wanted = Format::from_path(path).is_some() || license::FILES.contains(&path);
+            let owner_config = repo_config::FILES.contains(&path);
+            if owner_config && !(regular && fits) {
+                warnings.push(format!("{path} is not a regular file within the size cap; ignored"));
+            }
+            let wanted = Format::from_path(path).is_some() || license::FILES.contains(&path) || owner_config;
             (regular && fits && wanted).then_some(path)
         })
         .collect();
     if paths.is_empty() {
-        return Ok(());
+        return Ok(warnings);
     }
     let list = Path::new(dir).join(".git/context9-paths");
     std::fs::write(&list, paths.join("\0"))?;
     let from_file = format!("--pathspec-from-file={}", list.display());
     let args = vec!["-C", dir, "checkout", "-q", "HEAD", "--pathspec-file-nul", &from_file];
     run_git(config, args).await?;
-    Ok(())
+    Ok(warnings)
 }
 
 async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
