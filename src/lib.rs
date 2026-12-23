@@ -6,6 +6,7 @@ pub mod http;
 pub mod ingest;
 pub mod listeners;
 pub mod models;
+pub mod retrieval;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;

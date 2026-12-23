@@ -14,6 +14,7 @@ name = "app"
 members = ["crates/*"]
 
 [dependencies]
+context9-core = { path = "crates/context9-core" }
 context9-parser = { path = "crates/context9-parser" }
 hex = "0.4"
 laravel-ai = { path = "crates/laravel-ai" }

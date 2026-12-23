@@ -1,0 +1,352 @@
+use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
+use context9_core::ContextSnippet;
+use laravel::db::{self, Vector};
+use laravel::http::client::{self, HttpFake, Request};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use laravel_ai::Embedder;
+use serde_json::{Value, json};
+
+/// A unit vector along `index`: cosine distance 0 to itself and 1 to every other axis.
+fn axis(index: usize) -> Vec<f32> {
+    let mut vector = vec![0.0; 768];
+    vector[index] = 1.0;
+    vector
+}
+
+/// Embeds every query as `axis(0)`.
+fn fake_query_embeddings() -> HttpFake {
+    client::fake().with("*/embeddings", |request: &Request| {
+        let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
+        let data: Vec<Value> = (0..inputs)
+            .map(|index| json!({ "index": index, "embedding": axis(0) }))
+            .collect();
+        json!({ "data": data })
+    })
+}
+
+/// An active library whose version `label` serves generation 1.
+async fn served(slug: &str, title: &str, label: &str, is_default: bool) -> laravel::Result<(LibraryVersion, Document)> {
+    let library = match Library::first_where(Library::slug.eq(slug)).await? {
+        Some(library) => library,
+        None => create!(Library::factory() { slug, title, state: LibraryState::Active }).await?,
+    };
+    let version = create!(LibraryVersion::factory() {
+        library: &library,
+        label,
+        is_default,
+        state: VersionState::Finalized,
+        generation: 1,
+        total_snippets: 10,
+    })
+    .await?;
+    let document =
+        create!(Document::factory() { library_version: &version, generation: 1, path: "docs/guide.md" }).await?;
+    Ok((version, document))
+}
+
+async fn snippet(
+    document: &Document,
+    generation: i32,
+    title: &str,
+    content: &str,
+    language: Option<&str>,
+    embedding: Vec<f32>,
+) -> laravel::Result<Snippet> {
+    create!(Snippet::factory() {
+        library_version_id: document.library_version_id,
+        document: document,
+        generation,
+        kind: if language.is_some() { SnippetKind::Code } else { SnippetKind::Info },
+        title,
+        content,
+        language: language.map(str::to_owned),
+        embedding: Vector::from(embedding),
+    })
+    .await
+}
+
+fn request(library_id: &str, query: &str) -> ContextRequest {
+    ContextRequest {
+        library_id: library_id.parse().expect("library id"),
+        query: query.to_owned(),
+        language: None,
+        version: None,
+    }
+}
+
+async fn answer(app: &Application, request: &ContextRequest) -> laravel::Result<ContextAnswer> {
+    let embedder = app.resolve::<Embedder>().await;
+    match retrieval::query_context(request, &embedder, DEFAULT_TOKEN_BUDGET).await? {
+        ContextOutcome::Found(answer) => Ok(answer),
+        ContextOutcome::NotFound => panic!("{} not found", request.library_id),
+    }
+}
+
+fn titles(answer: &ContextAnswer) -> Vec<&str> {
+    answer.snippets.iter().map(|snippet| snippet.title.as_str()).collect()
+}
+
+#[laravel::test]
+async fn resolve_ranks_exact_name_first(_app: Application) -> laravel::Result<()> {
+    served("/vercel/next.js", "Next.js", "latest", true).await?;
+    served("/shuding/nextra", "Nextra", "latest", true).await?;
+    served("/facebook/react", "React", "latest", true).await?;
+    create!(Library::factory() { slug: "/acme/next.js", title: "Next.js", state: LibraryState::Active }).await?;
+
+    let results = retrieval::resolve_libraries("next.js", "routing", 10).await?;
+
+    let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+    assert_eq!(ids.first(), Some(&"/vercel/next.js"), "{ids:?}");
+    assert!(!ids.contains(&"/acme/next.js"), "{ids:?}");
+    assert!(!ids.contains(&"/facebook/react"), "{ids:?}");
+    assert_eq!(results[0].title, "Next.js");
+    assert_eq!(results[0].state, "finalized");
+    assert_eq!(results[0].total_snippets, 10);
+    Ok(())
+}
+
+#[laravel::test]
+async fn hybrid_prefers_snippets_that_match_both_signals(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    let mut near = axis(0);
+    near[1] = 0.3;
+    snippet(
+        &document,
+        1,
+        "vector only",
+        "Unrelated prose about colors.",
+        None,
+        axis(0),
+    )
+    .await?;
+    snippet(
+        &document,
+        1,
+        "text only",
+        "Middleware wraps every request.",
+        None,
+        axis(5),
+    )
+    .await?;
+    snippet(&document, 1, "both", "Middleware runs before handlers.", None, near).await?;
+
+    let answer = answer(&app, &request("/acme/demo", "middleware")).await?;
+
+    assert_eq!(titles(&answer)[0], "both", "{:?}", titles(&answer));
+    assert_eq!(answer.note, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn requested_version_falls_back_with_a_note(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "v1", true).await?;
+    snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
+
+    let fallback = answer(&app, &request("/acme/demo/v9", "routing")).await?;
+
+    assert_eq!(titles(&fallback), ["Routing"]);
+    let note = fallback.note.expect("note");
+    assert!(note.contains("v9") && note.contains("v1"), "{note}");
+
+    let mut exact = request("/acme/demo", "routing");
+    exact.version = Some("1".to_owned());
+    assert_eq!(answer(&app, &exact).await?.note, None);
+    Ok(())
+}
+
+#[laravel::test]
+async fn unknown_library_is_not_found(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let embedder = app.resolve::<Embedder>().await;
+    create!(Library::factory() { slug: "/acme/unindexed", state: LibraryState::Active }).await?;
+
+    for id in ["/acme/missing", "/acme/unindexed"] {
+        let outcome = retrieval::query_context(&request(id, "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
+        assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn queries_see_only_the_served_generation(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (version, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    snippet(&document, 1, "served", "Routes map paths to handlers.", None, axis(3)).await?;
+    let staged = create!(Document::factory() { library_version: &version, generation: 2 }).await?;
+    snippet(
+        &staged,
+        2,
+        "staged",
+        "Routing routes map paths to handlers.",
+        None,
+        axis(0),
+    )
+    .await?;
+
+    let answer = answer(&app, &request("/acme/demo", "routing")).await?;
+
+    assert_eq!(titles(&answer), ["served"]);
+    Ok(())
+}
+
+fn ranked(token_count: i64, content: &str) -> ContextSnippet {
+    ContextSnippet {
+        kind: "info".into(),
+        title: content.into(),
+        description: String::new(),
+        language: None,
+        code: None,
+        content: content.into(),
+        source_url: "https://example.com".into(),
+        token_count,
+        page_title: None,
+        source_file: "docs/guide.md".into(),
+    }
+}
+
+#[test]
+fn pack_respects_budget_and_keeps_one() {
+    let three = || vec![ranked(100, "one"), ranked(100, "two"), ranked(100, "three")];
+
+    let packed = retrieval::pack(three(), 10);
+    assert_eq!(packed.len(), 1);
+    assert_eq!(packed[0].content, "one");
+
+    let contents = |packed: Vec<ContextSnippet>| packed.into_iter().map(|snippet| snippet.content).collect::<Vec<_>>();
+    assert_eq!(contents(retrieval::pack(three(), 250)), ["one", "two"]);
+    let duplicates = vec![ranked(10, "one"), ranked(10, "one"), ranked(10, "two")];
+    assert_eq!(contents(retrieval::pack(duplicates, 100)), ["one", "two"]);
+}
+
+#[laravel::test]
+async fn language_boost_breaks_ties(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    snippet(
+        &document,
+        1,
+        "rust",
+        "Define routes with handlers alpha",
+        Some("rust"),
+        axis(0),
+    )
+    .await?;
+    snippet(
+        &document,
+        1,
+        "python",
+        "Define routes with handlers bravo",
+        Some("python"),
+        axis(0),
+    )
+    .await?;
+
+    let mut boosted = request("/acme/demo", "routes");
+    assert_eq!(titles(&answer(&app, &boosted).await?), ["rust", "python"]);
+    boosted.language = Some("Python".to_owned());
+    assert_eq!(titles(&answer(&app, &boosted).await?), ["python", "rust"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn empty_query_is_an_error(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let embedder = app.resolve::<Embedder>().await;
+    served("/acme/demo", "Demo", "latest", true).await?;
+
+    let error = retrieval::query_context(&request("/acme/demo", "  \n"), &embedder, DEFAULT_TOKEN_BUDGET)
+        .await
+        .expect_err("an error");
+    assert_eq!(error.to_string(), "query must not be empty");
+    Ok(())
+}
+
+#[laravel::test]
+async fn odd_characters_in_query_do_not_error(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    snippet(
+        &document,
+        1,
+        "Routing",
+        "Braces {x}, 'quotes' and \"double\".",
+        None,
+        axis(0),
+    )
+    .await?;
+
+    for query in ["{}'\";--".to_owned(), "routing ".repeat(250)] {
+        let answer = answer(&app, &request("/acme/demo", &query)).await?;
+        assert_eq!(titles(&answer), ["Routing"]);
+    }
+    Ok(())
+}
+
+/// Times `query_context` over 100k snippets in one version, the worst case for the exact vector
+/// scan, and logs the query plan through `auto_explain` (read it with
+/// `docker compose logs postgres`). Numbers go to `docs/spikes/retrieval-latency.md`.
+#[laravel::test]
+#[ignore = "seeds 100k snippets; run with --ignored --nocapture"]
+async fn bench_100k(app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let embedder = app.resolve::<Embedder>().await;
+    let (version, document) = served("/acme/bench", "Bench", "latest", true).await?;
+    let (version_id, document_id) = (version.id, document.id);
+    let words = "routing middleware queues cache events mail broadcasting storage validation requests \
+                 responses sessions cookies migrations seeding factories models relations scopes casts \
+                 workflows jobs schedules commands testing mocking logging errors config deployment \
+                 handlers views assets pagination search vectors tokens auth policies hashing";
+    db::query!(
+        "INSERT INTO snippets (library_version_id, document_id, generation, kind, title, description, content,
+                               source_url, token_count, position, content_hash, embedding)
+         SELECT {version_id}, {document_id}, 1, 'info', 'Snippet ' || i, '',
+                w[1 + i % 40] || ' with ' || w[1 + (i / 40) % 40] || ' and ' || w[1 + (i / 1600) % 40],
+                'https://example.com', 50, i, md5(i::text),
+                (SELECT array_agg(random() - 0.5)::vector FROM generate_series(1, 768) WHERE i > 0)
+         FROM generate_series(1, 100000) AS i, (SELECT string_to_array({words}, ' ') AS w) AS vocabulary"
+    )
+    .statement()
+    .await?;
+    db::query!("ANALYZE snippets").statement().await?;
+
+    let queries = [
+        "routing middleware",
+        "cache events",
+        "queue workflows retries",
+        "auth policies",
+        "vectors",
+    ];
+    let mut millis = Vec::new();
+    for index in 0..200 {
+        let started = std::time::Instant::now();
+        retrieval::query_context(
+            &request("/acme/bench", queries[index % queries.len()]),
+            &embedder,
+            DEFAULT_TOKEN_BUDGET,
+        )
+        .await?;
+        millis.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    millis.sort_by(f64::total_cmp);
+    println!(
+        "bench_100k: p50 {:.1} ms, p95 {:.1} ms, max {:.1} ms over 200 queries",
+        millis[99], millis[189], millis[199]
+    );
+
+    db::query!("LOAD 'auto_explain'").statement().await?;
+    db::query!("SET auto_explain.log_min_duration = 0").statement().await?;
+    db::query!("SET auto_explain.log_analyze = on").statement().await?;
+    db::query!("SET auto_explain.log_buffers = on").statement().await?;
+    retrieval::query_context(
+        &request("/acme/bench", "routing middleware"),
+        &embedder,
+        DEFAULT_TOKEN_BUDGET,
+    )
+    .await?;
+    db::query!("RESET auto_explain.log_min_duration").statement().await?;
+    Ok(())
+}

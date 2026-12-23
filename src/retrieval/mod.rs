@@ -1,0 +1,9 @@
+//! Library resolution and hybrid snippet retrieval, shared by the API and the MCP tools.
+
+mod pack;
+mod resolve;
+mod search;
+
+pub use pack::pack;
+pub use resolve::resolve_libraries;
+pub use search::{ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, query_context};
