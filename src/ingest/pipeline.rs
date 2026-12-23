@@ -16,8 +16,10 @@ use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch};
 use crate::ingest::versions::{self, Synced};
-use crate::ingest::{files, register};
-use crate::models::{Document, IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionState};
+use crate::ingest::{files, license, register};
+use crate::models::{
+    Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionState,
+};
 use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -103,6 +105,16 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
+    if let Some(reason) = licence_refusal(
+        &library,
+        version.is_default,
+        fetch.license.as_deref(),
+        fresh.license.as_deref(),
+    ) {
+        let config = library.config.clone();
+        withdraw(&mut library, config).await?;
+        return Err(workflow::fatal(laravel::Error::msg(reason)));
+    }
     let served = version.commit_sha.as_deref().filter(|sha| !sha.is_empty());
     let unchanged = !force && version.generation > 0 && served == Some(fetch.checkout.commit_sha.as_str());
     fetch.warnings.extend(metadata_warning);
@@ -194,31 +206,50 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
     None
 }
 
+/// Why an on-demand git library's default run stops: its licence, the checkout's file else the
+/// host's, is none of the OSI-approved ones [`license::known`] names. Libraries an operator added
+/// index under any licence or none.
+pub fn licence_refusal(
+    library: &Library,
+    is_default: bool,
+    detected: Option<&str>,
+    host: Option<&str>,
+) -> Option<String> {
+    let gated = library.origin == LibraryOrigin::OnDemand && library.kind == LibraryKind::Git && is_default;
+    let found = detected.or(host);
+    (gated && found.and_then(license::known).is_none()).then(|| license::not_indexed(found))
+}
+
+/// Deletes every version's documents and marks the library `Disallowed`, keeping `config`.
+async fn withdraw(library: &mut Library, config: Option<serde_json::Value>) -> laravel::Result<()> {
+    let versions = LibraryVersion::query().filter(LibraryVersion::library_id.eq(library.id));
+    // Snippets cascade with their documents.
+    Document::query()
+        .filter(Document::library_version_id.is_in(versions.clone().select_column(LibraryVersion::id)))
+        .delete()
+        .await?;
+    // Nothing is served any more: once the library is allowed again, its default run starts
+    // every other version afresh.
+    update!(versions {
+        generation: 0,
+        commit_sha: None::<String>,
+        state: VersionState::Queued,
+    })
+    .await?;
+    update!(library {
+        state: LibraryState::Disallowed,
+        redirect_to: None::<String>,
+        config,
+    })
+    .await
+}
+
 /// Applies the owner's `disallow` and `redirect`, ending the run when either holds, and brings the
 /// library back when neither does any more. Either is saved with the config, so a later broken
 /// file keeps it. Returns a warning for a `redirect` that can't apply.
 async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> laravel::Result<Option<String>> {
     if config.disallow {
-        let versions = LibraryVersion::query().filter(LibraryVersion::library_id.eq(library.id));
-        // Snippets cascade with their documents.
-        Document::query()
-            .filter(Document::library_version_id.is_in(versions.clone().select_column(LibraryVersion::id)))
-            .delete()
-            .await?;
-        // Nothing is served any more: once the owner allows the library again, its default run
-        // starts every other version afresh.
-        update!(versions {
-            generation: 0,
-            commit_sha: None::<String>,
-            state: VersionState::Queued,
-        })
-        .await?;
-        update!(library {
-            state: LibraryState::Disallowed,
-            redirect_to: None::<String>,
-            config: Some(serde_json::to_value(config)?),
-        })
-        .await?;
+        withdraw(library, Some(serde_json::to_value(config)?)).await?;
         return Err(workflow::fatal(laravel::Error::msg("library disallowed by its owner")));
     }
     let mut warning = None;
