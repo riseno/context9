@@ -476,6 +476,34 @@ async fn a_denied_library_is_rejected_without_a_licence_request(_app: Applicatio
     Ok(())
 }
 
+fn gitlab_only() -> Application {
+    on(&[("ONDEMAND_HOSTS", "gitlab.com")])
+}
+
+#[laravel::test(app = gitlab_only)]
+async fn a_repository_off_the_allowed_hosts_is_rejected(_app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "api.github.com/search/*",
+            json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 500 }] }),
+        )
+        .with("*", 404);
+    let not_allowed = Lookup::Rejected {
+        slug: "/acme/widget".to_owned(),
+        reason: "it is not allowed on this server".to_owned(),
+    };
+
+    assert_eq!(ondemand::request_by_id(&"/acme/widget".parse()?).await?, not_allowed);
+    assert_eq!(
+        ondemand::request_by_name("widget").await?,
+        not_allowed,
+        "a GitHub search hit too"
+    );
+    http.assert_not_sent(|request| request.url().contains("api.github.com/repos"));
+    assert_eq!(on_demand_count().await?, 0);
+    Ok(())
+}
+
 #[laravel::test(app = enabled)]
 async fn a_name_that_resolves_to_a_known_library_is_ready(_app: Application) -> laravel::Result<()> {
     let library = create!(Library::factory() {

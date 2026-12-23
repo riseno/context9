@@ -271,7 +271,8 @@ async fn add(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Res
         if let Some(lookup) = existing(&slug).await? {
             return Ok(lookup);
         }
-        if !policy::slug_allowed(&slug, config) {
+        // Registry votes were host-checked in `source`; an ID or a GitHub search hit was not.
+        if !policy::slug_allowed(&slug, config) || (kind == LibraryKind::Git && !policy::host_allowed(target, config)) {
             return Ok(rejected(&slug, "it is not allowed on this server"));
         }
         if kind == LibraryKind::Git
