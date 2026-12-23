@@ -262,3 +262,28 @@ async fn checkout_over_the_clone_cap_errors_before_writing(_app: Application) {
     let left = leftovers(&checkout_scratch_dir());
     assert!(left.is_empty(), "{left:?}");
 }
+
+#[laravel::test]
+async fn git_connects_to_the_host_that_was_checked(_app: Application) {
+    // Each records whether git connected to it, then hangs up.
+    let listen = || {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = connected.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        (port, connected)
+    };
+    let ((checked, checked_hit), (other, other_hit)) = (listen(), listen());
+
+    // The checked parse ends the host at the `\`; curl ends the user info at `\@`.
+    let url = format!("https://127.0.0.1:{checked}\\@127.0.0.1:{other}/owner/name");
+    assert!(git::clone_shallow(&url, None).await.is_err());
+    assert!(checked_hit.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!other_hit.load(std::sync::atomic::Ordering::SeqCst));
+}

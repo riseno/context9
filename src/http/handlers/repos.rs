@@ -40,19 +40,23 @@ pub async fn store(Params(provider): Params<String>, request: Request) -> larave
     let body: AddRepo = request
         .json()
         .map_err(|_| invalid("the body must be JSON with a `url` string"))?;
-    if !body.url.starts_with("https://") || net::check_url(&body.url).await.is_err() {
+    if !body.url.starts_with("https://") {
         return Err(invalid("url must be a public https:// URL"));
     }
-    if host.is_some_and(|host| Host::from_url(&body.url) != host) {
+    // Everything below reads the URL built from this one parse, as git will.
+    let repo = register::parse_repo(&body.url).map_err(|_| invalid("url must look like https://host/owner/name"))?;
+    if net::check_url(&repo.url).await.is_err() {
+        return Err(invalid("url must be a public https:// URL"));
+    }
+    if host.is_some_and(|host| Host::from_url(&repo.url) != host) {
         return Err(invalid("url is not on the provider's host"));
     }
     if body.git_ref.as_deref().is_some_and(|name| !is_ref_name(name)) {
         return Err(invalid("ref must be a branch or tag name"));
     }
-    let slug = register::slug_for(LibraryKind::Git, &body.url)
-        .map_err(|_| invalid("url must look like https://host/owner/name"))?;
+    let slug = repo.slug;
 
-    let registered = match register::register(LibraryKind::Git, &body.url, body.git_ref.as_deref(), None).await {
+    let registered = match register::register(LibraryKind::Git, &repo.url, body.git_ref.as_deref(), None).await {
         Ok(registered) => registered,
         Err(RegisterError::Exists(_)) => return Err(ApiError::Conflict(format!("{slug} is already added")).into()),
         // The URL parsed above, so the slug belongs to another repository.

@@ -12,7 +12,7 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | --- | --- | --- |
 | `GET /v2/libs/search` | `libraryName`, `query` (both required) | `200` JSON `{results, searchFilterApplied}` |
 | `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
-| `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}`; ours, see below |
+| `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}` (`/{host}/{owner}~{name}` off GitHub); ours, see below |
 | `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
@@ -147,7 +147,7 @@ Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (deriv
 | --- | --- | --- |
 | 404 | `not_found` | `INGEST_ADMIN_TOKEN` is unset (the route is off) |
 | 401 | `unauthorized` | the bearer token is missing or wrong (compared as SHA-256 digests) |
-| 400 | `invalid_request` | unknown provider, a body without a `url` string, a URL that is not public https, not on the provider's host or not `https://host/owner/name`, or a `ref` that is not a branch or tag name |
+| 400 | `invalid_request` | unknown provider, a body without a `url` string, a URL that is not public https, not on the provider's host or not `https://host/owner/name` (user info, a query, a fragment or a `\` included), or a `ref` that is not a branch or tag name |
 | 409 | `conflict` | the library is already added, or its ID belongs to another repository |
 | 429 | `rate_limited` | throttled |
 

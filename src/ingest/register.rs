@@ -5,7 +5,11 @@ use laravel::http::client::reqwest::Url;
 use laravel::model::create;
 use laravel::workflow::Started;
 
+use crate::ingest::host::Host;
 use crate::models::{Library, LibraryKind, LibraryVersion};
+
+/// The longest clone URL a library row holds.
+const MAX_URL_CHARS: usize = 255;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -29,6 +33,16 @@ pub struct Registered {
     pub version: LibraryVersion,
 }
 
+/// A git repository named by `owner/name` on GitHub or by an https URL.
+pub struct Repo {
+    /// `/owner/name` on GitHub; elsewhere `/{host}/{owner}~{name}`, so no host can take a GitHub
+    /// repository's ID. Lowercase.
+    pub slug: String,
+    pub name: String,
+    /// The https URL to clone, built from the parsed host and path.
+    pub url: String,
+}
+
 /// Creates the library (queued) and its default version `latest`. `target` is `owner/name` or an
 /// https repository URL for `Git`, and an https URL for the other kinds; `git_ref` and
 /// `clone_url` apply to `Git` only.
@@ -46,8 +60,8 @@ pub async fn register(
     let slug = slug_for(kind, target)?;
     let (title, repo_url) = match kind {
         LibraryKind::Git => {
-            let (_, name, url) = parse_repo(target)?;
-            (name, clone_url.map_or(url, str::to_owned))
+            let repo = parse_repo(target)?;
+            (repo.name, clone_url.map_or(repo.url, str::to_owned))
         }
         _ => (
             https_url(target)?.host_str().unwrap_or_default().to_owned(),
@@ -78,11 +92,11 @@ pub async fn register(
     Ok(Registered { library, version })
 }
 
-/// Git: `/{owner}/{name}`. Otherwise a prefix for the kind and the URL's host and path, without a
+/// Git: [`Repo::slug`]. Otherwise a prefix for the kind and the URL's host and path, without a
 /// trailing `/llms.txt`, as lowercase letters, digits, dots and single dashes, at most 100 long.
 pub fn slug_for(kind: LibraryKind, target: &str) -> Result<String, RegisterError> {
     let prefix = match kind {
-        LibraryKind::Git => return Ok(parse_repo(target)?.0),
+        LibraryKind::Git => return Ok(parse_repo(target)?.slug),
         LibraryKind::Llmstxt => "llmstxt",
         LibraryKind::Openapi => "openapi",
         LibraryKind::Website => "websites",
@@ -124,29 +138,62 @@ pub fn ensure_started(started: Started, sync: bool) -> laravel::Result<()> {
     }
 }
 
-/// The library ID, display name and clone URL for `owner/name` or an https repository URL.
-fn parse_repo(repo: &str) -> Result<(String, String, String), RegisterError> {
-    let (host, path) = match repo.strip_prefix("https://") {
-        Some(rest) => rest.split_once('/').unwrap_or((rest, "")),
-        None => ("github.com", repo),
+/// `owner/name` (on GitHub) or `https://host/owner/name`, parsed once: the clone URL is built from
+/// the parsed host and path, so git connects to the host that was checked. User info, a query, a
+/// fragment and `\`, which git and WHATWG read differently, are refused.
+pub fn parse_repo(repo: &str) -> Result<Repo, RegisterError> {
+    let invalid = || {
+        RegisterError::Invalid(format!(
+            "expected `owner/name` or https://host/owner/name, got `{repo}`"
+        ))
     };
-    let path = path.trim_end_matches('/').trim_end_matches(".git");
+    let url = match repo.starts_with("https://") {
+        true => repo.to_owned(),
+        false => format!("https://github.com/{repo}"),
+    };
+    let url = Url::parse(&url).map_err(|_| invalid())?;
+    if repo.contains('\\')
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid());
+    }
+    let host = url.host_str().ok_or_else(invalid)?;
+    let path = url.path().trim_matches('/').trim_end_matches(".git");
     let valid = |part: &str| {
         !part.is_empty()
             && part
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     };
-    match path.split('/').collect::<Vec<_>>().as_slice() {
-        [owner, name] if valid(owner) && valid(name) && !host.is_empty() => Ok((
-            format!("/{owner}/{name}").to_lowercase(),
-            (*name).to_owned(),
-            format!("https://{host}/{owner}/{name}"),
-        )),
-        _ => Err(RegisterError::Invalid(format!(
-            "expected `owner/name` or https://host/owner/name, got `{repo}`"
-        ))),
+    let [owner, name] = path.split('/').collect::<Vec<_>>()[..] else {
+        return Err(invalid());
+    };
+    if !valid(owner) || !valid(name) {
+        return Err(invalid());
     }
+    let authority = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    };
+    let clone_url = format!("https://{authority}/{owner}/{name}");
+    if clone_url.len() > MAX_URL_CHARS {
+        return Err(invalid());
+    }
+    let slug = match Host::from_url(&clone_url) {
+        Host::GitHub => format!("/{owner}/{name}"),
+        _ => format!(
+            "/{}/{owner}~{name}",
+            authority.strip_prefix("www.").unwrap_or(&authority)
+        ),
+    };
+    Ok(Repo {
+        slug: slug.to_lowercase(),
+        name: name.to_owned(),
+        url: clone_url,
+    })
 }
 
 fn https_url(target: &str) -> Result<Url, RegisterError> {

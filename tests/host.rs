@@ -296,26 +296,30 @@ async fn register_accepts_gitlab_and_bitbucket_and_rejects_subgroups_and_clashes
     let gitlab = register::register(LibraryKind::Git, "https://gitlab.com/Acme/Demo", None, None)
         .await
         .expect("gitlab");
-    assert_eq!(gitlab.library.slug, "/acme/demo");
+    assert_eq!(gitlab.library.slug, "/gitlab.com/acme~demo");
     assert_eq!(gitlab.library.repo_url, "https://gitlab.com/Acme/Demo");
 
     let bitbucket = register::register(LibraryKind::Git, "https://bitbucket.org/team/tool.git", None, None)
         .await
         .expect("bitbucket");
-    assert_eq!(bitbucket.library.slug, "/team/tool");
+    assert_eq!(bitbucket.library.slug, "/bitbucket.org/team~tool");
     let other = register::register(LibraryKind::Git, "https://git.example.com/org/lib", None, None)
         .await
         .expect("other host");
     assert_eq!(other.library.repo_url, "https://git.example.com/org/lib");
+    let github = register::register(LibraryKind::Git, "https://github.com/acme/demo", None, None)
+        .await
+        .expect("github has its own namespace");
+    assert_eq!(github.library.slug, "/acme/demo");
 
     assert!(matches!(
         register::register(LibraryKind::Git, "https://gitlab.com/group/sub/project", None, None).await,
         Err(RegisterError::Invalid(_))
     ));
-    match register::register(LibraryKind::Git, "https://github.com/acme/demo", None, None).await {
+    match register::register(LibraryKind::Git, "https://www.gitlab.com/acme/demo", None, None).await {
         Err(RegisterError::Invalid(message)) => {
             assert!(
-                message.contains("/acme/demo is taken by https://gitlab.com/Acme/Demo"),
+                message.contains("/gitlab.com/acme~demo is taken by https://gitlab.com/Acme/Demo"),
                 "{message}"
             );
         }
@@ -326,7 +330,7 @@ async fn register_accepts_gitlab_and_bitbucket_and_rejects_subgroups_and_clashes
     }
     assert!(matches!(
         register::register(LibraryKind::Git, "https://gitlab.com/Acme/Demo", None, None).await,
-        Err(RegisterError::Exists(slug)) if slug == "/acme/demo"
+        Err(RegisterError::Exists(slug)) if slug == "/gitlab.com/acme~demo"
     ));
     Ok(())
 }

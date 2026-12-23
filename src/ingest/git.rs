@@ -73,7 +73,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
 /// the ref's name. A tag names the commit it points at, not the tag object.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
     let config = Ingest::current();
-    check_url(url, &config).await?;
+    let url = &check_url(url, &config).await?;
     // In order of preference.
     let wanted: Vec<String> = match git_ref {
         Some(name) => vec![
@@ -113,7 +113,7 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
 /// ingestion reads are checked out.
 pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<Checkout> {
     let config = Ingest::current();
-    check_url(url, &config).await?;
+    let url = &check_url(url, &config).await?;
     let dir = work_dir(&config).join(laravel::str::ulid().to_string().to_lowercase());
     let mut checkout = Checkout {
         dir,
@@ -330,10 +330,12 @@ async fn check_out(config: &Ingest, dir: &str, paths: &[String], bytes: u64) -> 
     Ok(())
 }
 
-async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
+/// The URL to give git: a local one as it is (`INGEST_ALLOW_LOCAL`), else the https URL as
+/// [`net::check_url`] parsed it, so git connects to the host that was checked.
+async fn check_url(url: &str, config: &Ingest) -> laravel::Result<String> {
     let local = url.starts_with("file://") || url.starts_with('/');
     if config.allow_local && local {
-        return Ok(());
+        return Ok(url.to_owned());
     }
     if !url.starts_with("https://") {
         return Err(laravel::Error::msg(format!(
@@ -342,8 +344,8 @@ async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
     }
     // ponytail: git resolves the host again, so DNS rebinding can slip past this check; pin the
     // address with `http.curloptResolve` before public submissions open.
-    net::check_url(url).await?;
-    Ok(())
+    let (parsed, _) = net::check_url(url).await?;
+    Ok(parsed.into())
 }
 
 /// Runs the clone, stopping it once `dir` holds more than `INGEST_MAX_CLONE_BYTES`.

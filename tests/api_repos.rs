@@ -76,7 +76,10 @@ async fn adds_and_queues(app: Application) -> laravel::Result<()> {
     .await;
 
     response.assert_status(202);
-    assert_eq!(response.json(), json!({ "id": "/acme/demo", "state": "queued" }));
+    assert_eq!(
+        response.json(),
+        json!({ "id": "/gitlab.com/acme~demo", "state": "queued" })
+    );
     let library = Library::query().first_or_fail().await?;
     assert_eq!(library.repo_url, "https://gitlab.com/Acme/Demo");
     let version = LibraryVersion::query().first_or_fail().await?;
@@ -90,15 +93,36 @@ async fn adds_and_queues(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test(app = admin)]
-async fn duplicate_is_409(app: Application) {
+async fn duplicate_is_409_and_hosts_do_not_share_ids(app: Application) {
     let _workflows = workflow::fake();
     add(&app, "github", json!({ "url": "https://github.com/acme/demo" }))
         .await
         .assert_status(202);
     let again = add(&app, "github", json!({ "url": "https://github.com/acme/demo" })).await;
     assert_error(&again, 409, "conflict");
-    let clash = add(&app, "gitlab", json!({ "url": "https://gitlab.com/acme/demo" })).await;
-    assert_error(&clash, 409, "conflict");
+    let gitlab = add(&app, "gitlab", json!({ "url": "https://gitlab.com/acme/demo" })).await;
+    gitlab.assert_status(202);
+    assert_eq!(gitlab.json()["id"], "/gitlab.com/acme~demo");
+    let squat = add(&app, "git", json!({ "url": "https://git.example.com/acme/demo" })).await;
+    assert_eq!(squat.json()["id"], "/git.example.com/acme~demo");
+}
+
+#[laravel::test(app = admin)]
+async fn urls_git_would_read_differently_are_400(app: Application) {
+    let workflows = workflow::fake();
+    for url in [
+        // WHATWG reads the `\` as a `/`, so the host checked is github.com; git and curl end
+        // the user info at `\@` and connect to 127.0.0.1.
+        "https://github.com\\@127.0.0.1:9/owner/name",
+        "https://github.com\\owner/name",
+        "https://user@github.com/owner/name",
+        "https://github.com/owner/name?x=1",
+    ] {
+        let response = add(&app, "github", json!({ "url": url })).await;
+        assert_error(&response, 400, "invalid_request");
+    }
+    app.assert_database_empty("libraries").await;
+    workflows.assert_nothing_started();
 }
 
 #[laravel::test(app = admin)]

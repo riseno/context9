@@ -55,7 +55,8 @@ impl LibraryKind {
 #[model]
 pub struct Library {
     pub id: u64,
-    /// `/owner/repo`, lowercase.
+    /// The library ID, lowercase: `/owner/repo` on GitHub, `/{host}/{owner}~{repo}` on other git
+    /// hosts, and `/{kind}/{host and path}` for the other kinds.
     pub slug: String,
     #[default]
     pub kind: LibraryKind,

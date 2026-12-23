@@ -2,6 +2,7 @@ mod support;
 
 use app::ingest::register::{self, RegisterError};
 use app::models::{Library, LibraryKind, LibraryVersion, VersionState};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::workflow::{RunId, Started};
 use support::fake_embeddings;
@@ -13,6 +14,18 @@ fn slugs_for_every_kind() {
 
     assert_eq!(slug(LibraryKind::Git, "Acme/Demo"), "/acme/demo");
     assert_eq!(slug(LibraryKind::Git, "https://github.com/Acme/Demo.git"), "/acme/demo");
+    assert_eq!(
+        slug(LibraryKind::Git, "https://www.GitHub.com/acme/demo/"),
+        "/acme/demo"
+    );
+    assert_eq!(
+        slug(LibraryKind::Git, "https://gitlab.com/Acme/Demo"),
+        "/gitlab.com/acme~demo"
+    );
+    assert_eq!(
+        slug(LibraryKind::Git, "https://Git.Example.com:8443/org/lib.git"),
+        "/git.example.com:8443/org~lib"
+    );
     assert_eq!(
         slug(LibraryKind::Llmstxt, "https://Docs.Example.com/llms.txt"),
         "/llmstxt/docs.example.com"
@@ -35,6 +48,13 @@ fn slugs_for_every_kind() {
         (LibraryKind::Website, "docs.example.com"),
         (LibraryKind::Openapi, "https://"),
         (LibraryKind::Git, "nonsense"),
+        (LibraryKind::Git, "https://github.com\\@127.0.0.1/acme/demo"),
+        (LibraryKind::Git, "https://user:pw@github.com/acme/demo"),
+        (LibraryKind::Git, "https://github.com/acme/demo#readme"),
+        (
+            LibraryKind::Git,
+            &format!("https://github.com/acme/{}", "x".repeat(300)),
+        ),
     ] {
         assert!(
             matches!(register::slug_for(kind, target), Err(RegisterError::Invalid(_))),
@@ -48,6 +68,10 @@ fn normalize_slug_accepts_case_and_a_missing_slash() {
     for input in ["Acme/Demo", "/Acme/Demo", "/acme/demo"] {
         assert_eq!(register::normalize_slug(input).expect(input), "/acme/demo");
     }
+    assert_eq!(
+        register::normalize_slug("/GitLab.com/Acme~Demo").expect("host slug"),
+        "/gitlab.com/acme~demo"
+    );
     for input in ["nonsense", "/acme/demo/v1", ""] {
         assert!(
             matches!(register::normalize_slug(input), Err(RegisterError::Invalid(_))),
@@ -133,4 +157,43 @@ async fn add_takes_a_kind_and_rejects_git_options_for_other_kinds(app: Applicati
     app.command("library:add --kind nonsense https://docs.example.com/")
         .await
         .assert_failed();
+}
+
+#[path = "../database/migrations/2026_12_25_100000_reslug_git_libraries_off_github.rs"]
+mod reslug;
+
+#[laravel::test]
+async fn git_libraries_off_github_are_reslugged(_app: Application) -> laravel::Result<()> {
+    let library = async |slug: &str, repo_url: &str| {
+        create!(Library::factory() {
+            slug,
+            kind: LibraryKind::Git,
+            repo_url,
+        })
+        .await
+    };
+    let gitlab = library("/acme/demo", "https://www.gitlab.com/Acme/Demo").await?;
+    let github = library("/acme/tool", "https://github.com/acme/tool").await?;
+    let mirror = library("/acme/mirror", "https://git.example.com/other/thing").await?;
+    let moved = create!(Library::factory() {
+        slug: "/acme/old",
+        kind: LibraryKind::Git,
+        repo_url: "https://github.com/acme/old",
+        redirect_to: "/acme/demo",
+    })
+    .await?;
+
+    laravel::db::transaction(async |tx| reslug::migrate(tx).await).await?;
+
+    let slug = async |library: &Library| Library::find_or_fail(library.id).await.map(|library| library.slug);
+    assert_eq!(slug(&gitlab).await?, "/gitlab.com/acme~demo");
+    assert_eq!(slug(&github).await?, "/acme/tool");
+    assert_eq!(
+        slug(&mirror).await?,
+        "/acme/mirror",
+        "a clone URL of its own keeps its slug"
+    );
+    let moved = Library::find_or_fail(moved.id).await?;
+    assert_eq!(moved.redirect_to.as_deref(), Some("/gitlab.com/acme~demo"));
+    Ok(())
 }
