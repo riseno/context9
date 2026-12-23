@@ -20,3 +20,73 @@ claude mcp add context9-stdio -- "$PWD/target/release/context9" mcp
 The `docs` command prints the snippets that `query-docs` returns; `target/release/context9 search pino` prints what `resolve-library-id` returns. Add the server to Claude Code over HTTP (`/mcp`), or over stdio through the `context9` binary, which forwards to the API at `CONTEXT9_API_URL` (default `http://127.0.0.1:8000/api`). Then ask Claude Code something like "use context9 to show me how to create a child logger in pino".
 
 Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; `library:reindex` and `library:remove` take the library ID, such as `/pinojs/pino`. The upstream Context7 MCP server also works against context9: start it with `CONTEXT7_API_URL=http://127.0.0.1:8000/api` (see [CONTRACT.md](CONTRACT.md#conformance-check)).
+
+## Sources
+
+```shell
+cargo run -- library:add pinojs/pino --sync                          # GitHub: owner/name or its URL
+cargo run -- library:add https://gitlab.com/owner/name --sync        # GitLab, Bitbucket or any https git host
+cargo run -- library:add owner/name --ref v2.0 --sync                # a branch or tag instead of the default branch
+cargo run -- library:add --kind llmstxt https://docs.astral.sh/ruff/llms.txt --sync
+cargo run -- library:add --kind openapi https://petstore3.swagger.io/api/v3/openapi.json --sync
+cargo run -- library:add --kind website https://htmx.org/docs/ --sync
+```
+
+A git library's ID is `/owner/name`. The others are named after their URL: `/llmstxt/docs.astral.sh-ruff`, `/openapi/petstore3.swagger.io-api-v3-openapi.json`, `/websites/htmx.org-docs`. Without `--sync` the run is queued for `laravel queue:work --queue=indexing`. Each run's warnings (skipped pages, config problems, limits reached) are in `index_runs.stats`.
+
+- **Repositories**: Markdown (`.md`, `.markdown`), MDX (imports, exports and JSX tags removed; prose and code kept), Jupyter notebooks (Markdown and code cells), reStructuredText as Sphinx writes it (sections, code blocks, admonitions; build directives dropped) and HTML (only under a `folders` entry, as it is usually build output; the main content without navigation, footers or sidebars). Snippets link to the file on the host at the indexed commit. Stars, the default branch, and a description and license the repository doesn't state come from the GitHub, GitLab or Bitbucket API.
+- **No docs**: a repository whose only docs are its root README indexes the README and up to 100 files of at most 64 KB under `examples/` or `example/`; `resolve-library-id` adds "(README and examples only)" to its description.
+- **llms.txt**: the file (or an `llms-full.txt`) and the Markdown, text and HTML pages it links on its own host.
+- **OpenAPI** 3.0 and 3.1, JSON or YAML: for each operation, a snippet with its parameters, request body and responses, a `curl` call and up to two JSON examples. Only `$ref`s inside the spec are followed, and YAML anchors and aliases are refused.
+- **Websites**: crawled from the start URL, see below.
+
+### `context9.json`
+
+An owner controls how a repository is indexed with a `context9.json` at its root; a `context7.json` is read when there is none. A bad file or field is a warning, never a failed run.
+
+| Field | Effect |
+| --- | --- |
+| `projectTitle`, `description` | the library's title and description |
+| `folders` | index only these folders or globs (and HTML only there) |
+| `excludeFolders`, `excludeFiles` | leave these out; they win over `folders`. `.git`, `.github`, `node_modules`, `vendor`, `target`, `dist` and `__pycache__` are always left out |
+| `disallow: true` | the library's documents are deleted and it is no longer served |
+| `redirect: "/owner/name"` | queries are answered from that library, with a note that it moved |
+| `rules` | stored (at most 20, each at most 500 characters, control characters removed); not yet shown to agents |
+| `branch`, `previousVersions` | read and warned about; applied when versions land (M3) |
+
+### Limits
+
+| Setting | Default | Limits |
+| --- | --- | --- |
+| `INGEST_CLONE_TIMEOUT_SECONDS` | `120` | each git command |
+| `INGEST_MAX_CLONE_BYTES` | `200000000` | what a clone may transfer and write |
+| `INGEST_MAX_FILES` | `2000` | documentation files in a repository |
+| `INGEST_MAX_FILE_BYTES` | `1000000` | one file or page (bigger files are skipped) |
+| `INGEST_MAX_TOTAL_BYTES` | `50000000` | all of a library's files or pages |
+| `INGEST_MAX_SPEC_BYTES` | `5000000` | an OpenAPI spec |
+| `INGEST_HTTP_TIMEOUT_SECONDS` | `15` | each HTTP request, per redirect hop |
+| `INGEST_MAX_REDIRECTS` | `5` | redirects per request |
+| `INGEST_CRAWL_MAX_PAGES` | `200` | pages per llms.txt or website run |
+| `INGEST_CRAWL_MAX_DEPTH` | `3` | links followed from a website's start page |
+| `INGEST_CRAWL_MAX_SECONDS` | `300` | a crawl, checked before each request |
+| `INGEST_CRAWL_DELAY_MS` | `500` | the pause between two requests to a site |
+
+Every HTTP fetch is https only, to public addresses only (checked again on every redirect, and the checked address is the one connected to), with its body cut off at the cap. Snippets are cut to about 4000 tokens. `INGEST_ALLOW_LOCAL=true` permits `file://` repositories and private hosts for tests and demos.
+
+### Crawling
+
+A website is crawled breadth first from its start URL, as `context9bot`. Its `robots.txt` is honored (the group for `context9bot`, else `*`; the longest matching rule wins, `Allow` on a tie; `*` and `$` patterns). A `robots.txt` that is missing (any 4xx) allows everything; a 5xx or no answer stops the crawl. A `Crawl-delay` is honored up to 10 seconds. The start URL is crawled along with the sitemaps its `robots.txt` lists on the same host (else `/sitemap.xml`, one level of sitemap index). Only pages in the start URL's directory are visited: same scheme, host and port, no query string, no images, archives, scripts or styles. A page that redirects off the site is skipped. HTML and Markdown pages are kept.
+
+### Adding repositories over HTTP
+
+With `INGEST_ADMIN_TOKEN` set, `POST /api/v2/add/repo/{github,gitlab,bitbucket,git}` adds a repository and queues it for the operator holding the token; see [CONTRACT.md](CONTRACT.md#adding-a-repository-ours).
+
+### Known limits
+
+- DNS rebinding is closed for HTTP fetches (the checked address is pinned) but not for git clones, as git resolves the host again; it is to be pinned with `http.curloptResolve` before public submissions open.
+- Git doesn't follow redirects (`http.followRedirects=false`), so a renamed GitHub repository must be added by its current URL.
+- The clone byte cap is polled every 200 ms and checked again after the clone, so a very fast transfer can overshoot the cap before git is stopped, but the clone then still fails.
+- Crawls are sequential, stay on one origin and skip URLs with query strings; sites rendered by JavaScript are not supported.
+- `context9.json`'s `branch` and `previousVersions` are only stored and warned about until versions land (M3), and `rules` are stored but not shown to agents yet.
+- Nested GitLab subgroups, AsciiDoc and docs extracted from code comments are not supported.
+- The language boost's size and one `UPDATE` per embedded snippet (review #17) are left for M4.

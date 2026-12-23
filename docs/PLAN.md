@@ -2,7 +2,7 @@
 
 Free, MIT, self-hostable alternative to [Context7](https://github.com/upstash/context7): up-to-date library docs for AI coding agents, served over MCP. Stack: **Laravel for Rust** (Laravel Rust).
 
-Status: plan only. Nothing is implemented. No GitHub remote exists; the repo stays private/local until M5 is done (see [Decisions](#7-decisions-owner-resolved)).
+Status: M1 and M2 are done (local tags `m1` and `m2`). No GitHub remote exists; the repo stays private/local until M5 is done (see [Decisions](#7-decisions-owner-resolved)).
 
 ## 0. Findings this plan rests on
 
@@ -128,8 +128,8 @@ Sizing rule of thumb (to be measured in T37): ~7 KB per snippet at 768-d float4 
 
 | M | Outcome | Tasks |
 | --- | --- | --- |
-| **M1** smallest usable | Index one GitHub repo (Markdown docs, local embeddings) and answer `query-docs` / `resolve-library-id` over MCP on a laptop. Upstream Context7 MCP also works against it | T01–T14 |
-| **M2** more sources | MDX, RST, HTML, ipynb, `context9.json`, llms.txt, OpenAPI, websites, GitLab/Bitbucket, README fallback | T15–T21 |
+| **M1** smallest usable (done) | Index one GitHub repo (Markdown docs, local embeddings) and answer `query-docs` / `resolve-library-id` over MCP on a laptop. Upstream Context7 MCP also works against it | T01–T14 |
+| **M2** more sources (done) | MDX, RST, HTML, ipynb, `context9.json`, llms.txt, OpenAPI, websites, GitLab/Bitbucket, README fallback | T15–T21 |
 | **M3** versions and freshness | Tags/branches as versions, version resolution, embedding cache, scheduled refresh, optional LLM enrichment | T22–T25 |
 | **M4** ranking quality | Eval harness first, then reranker, library trust score, tuning, HNSW, feedback | T26–T30 |
 | **M5** hosting | Accounts and free keys, web UI, community submission and moderation, caching and rate limits, observability, deploy, capacity report | T31–T37 |
