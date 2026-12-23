@@ -319,7 +319,7 @@ async fn add(kind: LibraryKind, target: &str, min_stars: i64, config: &OnDemand)
         if let Some(lookup) = existing(&slug, config).await? {
             return Ok(lookup);
         }
-        // Registry votes were host-checked in `source`; an ID or a GitHub search hit was not.
+        // Registry answers were host-checked in `source`; an ID or a GitHub search hit was not.
         if !policy::slug_allowed(&slug, config) || (kind == LibraryKind::Git && !policy::host_allowed(target, config)) {
             return Ok(rejected(&slug, "it is not allowed on this server"));
         }
