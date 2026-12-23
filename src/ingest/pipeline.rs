@@ -66,16 +66,17 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         .delete()
         .await?;
 
-    // Found anew each run: the license file's, else the host's.
-    library.license = None;
-    let metadata_warning = match library.kind {
-        LibraryKind::Git => {
-            let metadata = host::metadata(&library.repo_url).await;
-            apply_metadata(&mut library, metadata)
-        }
+    // Worked out on a copy, as `update!` writes only the fields that differ from `library`. The
+    // license is found anew each run: the license file's, else the host's.
+    let mut fresh = Library {
+        license: None,
+        ..library.clone()
+    };
+    let metadata_warning = match fresh.kind {
+        LibraryKind::Git => apply_metadata(&mut fresh, host::metadata(&library.repo_url).await),
         _ => None,
     };
-    let mut fetch = source::fetch(&library, &version).await?;
+    let mut fetch = source::fetch(&fresh, &version).await?;
     fetch.warnings.extend(metadata_warning);
     if let Some(config) = &fetch.config
         && let Some(warning) = apply_owner_state(&mut library, config).await?
@@ -87,7 +88,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
     }
     let default_branch = match version.git_ref {
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
-        _ => library.default_branch.clone(),
+        _ => fresh.default_branch,
     };
     let (config, rules) = match &fetch.config {
         Some(config) => (
@@ -97,10 +98,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         None => (library.config.clone(), library.rules.clone()),
     };
     update!(library {
-        title: fetch.title.clone().unwrap_or_else(|| library.title.clone()),
-        description: fetch.description.clone().unwrap_or_else(|| library.description.clone()),
-        license: fetch.license.clone().or_else(|| library.license.clone()),
-        stars: library.stars,
+        title: fetch.title.clone().unwrap_or(fresh.title),
+        description: fetch.description.clone().unwrap_or(fresh.description),
+        license: fetch.license.clone().or(fresh.license),
+        stars: fresh.stars,
         default_branch,
         config,
         rules

@@ -722,3 +722,33 @@ async fn fallback_examples_are_capped_and_filtered(app: Application) -> laravel:
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn a_license_no_longer_in_the_repo_is_cleared(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[(
+        "docs/a.md",
+        "# A\n\nThe demo library routes requests to handlers in your app.\n",
+    )]);
+    let library = create!(Library {
+        slug: "/acme/demo",
+        title: "demo",
+        description: "",
+        repo_url: repo.url(),
+        license: "MIT",
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+    index_from(&app, &version, &repo).await?;
+    assert_eq!(
+        LibraryVersion::find_or_fail(version.id).await?.state,
+        VersionState::Finalized
+    );
+    assert_eq!(Library::find_or_fail(library.id).await?.license, None);
+    Ok(())
+}
