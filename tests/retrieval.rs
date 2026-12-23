@@ -155,6 +155,10 @@ async fn requested_version_falls_back_with_a_note(app: Application) -> laravel::
     let mut exact = request("/acme/demo", "routing");
     exact.version = Some("1".to_owned());
     assert_eq!(answer(&app, &exact).await?.note, None);
+
+    let mut blank = request("/acme/demo/v9", "routing");
+    blank.version = Some(" ".to_owned());
+    assert_eq!(answer(&app, &blank).await?.requested.as_deref(), Some("v9"));
     Ok(())
 }
 
@@ -163,8 +167,9 @@ async fn unknown_library_is_not_found(app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
     let embedder = app.resolve::<Embedder>().await;
     create!(Library::factory() { slug: "/acme/unindexed", state: LibraryState::Active }).await?;
+    served("/acme/empty", "Empty", "latest", true).await?;
 
-    for id in ["/acme/missing", "/acme/unindexed"] {
+    for id in ["/acme/missing", "/acme/unindexed", "/acme/empty"] {
         let outcome = retrieval::query_context(&request(id, "routing"), &embedder, DEFAULT_TOKEN_BUDGET).await?;
         assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
     }
@@ -220,6 +225,11 @@ fn pack_respects_budget_and_keeps_one() {
     assert_eq!(contents(retrieval::pack(three(), 250)), ["one", "two"]);
     let duplicates = vec![ranked(10, "one"), ranked(10, "one"), ranked(10, "two")];
     assert_eq!(contents(retrieval::pack(duplicates, 100)), ["one", "two"]);
+
+    let huge = retrieval::pack(vec![ranked(250_000, &"x".repeat(1_000_000)), ranked(10, "two")], 5000);
+    assert_eq!(huge.len(), 1);
+    assert_eq!(huge[0].content.len(), 20_000);
+    assert_eq!(huge[0].token_count, 5000);
 }
 
 #[laravel::test]
@@ -279,7 +289,11 @@ async fn odd_characters_in_query_do_not_error(app: Application) -> laravel::Resu
     )
     .await?;
 
-    for query in ["{}'\";--".to_owned(), "routing ".repeat(250)] {
+    for query in [
+        "{}'\";--".to_owned(),
+        "routing ".repeat(250),
+        "routing ".repeat(300_000),
+    ] {
         let answer = answer(&app, &request("/acme/demo", &query)).await?;
         assert_eq!(titles(&answer), ["Routing"]);
     }

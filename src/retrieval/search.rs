@@ -7,6 +7,9 @@ use super::pack;
 use crate::models::{Library, LibraryState, LibraryVersion};
 
 pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
+/// Longer queries are cut, which bounds the embedding request and the tsquery (Postgres rejects
+/// one over 1 MB).
+const MAX_QUERY_CHARS: usize = 1000;
 
 #[derive(Debug, Clone)]
 pub struct ContextRequest {
@@ -37,13 +40,13 @@ pub enum ContextOutcome {
 
 /// The served generation's snippets that best answer the query, fused from vector and full-text
 /// rankings, within `token_budget`. A requested version that is not indexed falls back to the
-/// default version with a note.
+/// default version with a note; a served version with no snippets is not found.
 pub async fn query_context(
     request: &ContextRequest,
     embedder: &Embedder,
     token_budget: u32,
 ) -> laravel::Result<ContextOutcome> {
-    let query = request.query.trim();
+    let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
         return Err(laravel::Error::msg("query must not be empty"));
     }
@@ -56,12 +59,11 @@ pub async fn query_context(
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::generation.gt(0))
         .get()
         .await?;
-    let requested = request
-        .version
-        .as_deref()
-        .or(request.library_id.version.as_deref())
+    let requested = [request.version.as_deref(), request.library_id.version.as_deref()]
+        .into_iter()
+        .flatten()
         .map(str::trim)
-        .filter(|version| !version.is_empty());
+        .find(|version| !version.is_empty());
     let exact = requested.and_then(|requested| versions.iter().find(|version| same_version(&version.label, requested)));
     let Some(served) = exact.or_else(|| versions.iter().find(|version| version.is_default)) else {
         return Ok(ContextOutcome::NotFound);
@@ -73,26 +75,30 @@ pub async fn query_context(
 
     let query_vec = Vector::from(
         embedder
-            .embed(&[query.to_owned()], Input::Query)
+            .embed(std::slice::from_ref(&query), Input::Query)
             .await?
             .pop()
             .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?,
     );
-    let (version_id, generation, language) = (served.id, served.generation, request.language.clone());
+    let (version_id, language) = (served.id, request.language.clone());
+    // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
+    // embedding call, may have been replaced and deleted by a re-index since.
     // ponytail: exact vector scan of the version (no ANN index), ~250 ms at 100k snippets (docs/spikes/retrieval-latency.md); add HNSW past ~50k.
     let rows = db::query!(
         "WITH vec AS (
              SELECT id, rank() OVER (ORDER BY distance) AS r FROM (
                  SELECT id, embedding <=> {query_vec} AS distance
                  FROM snippets
-                 WHERE library_version_id = {version_id} AND generation = {generation} AND embedding IS NOT NULL
+                 WHERE library_version_id = {version_id} AND embedding IS NOT NULL
+                   AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
                  ORDER BY distance LIMIT 50
              ) nearest
          ), fts AS (
              SELECT id, rank() OVER (ORDER BY score DESC) AS r FROM (
                  SELECT id, ts_rank_cd(tsv, terms) AS score
                  FROM snippets, websearch_to_tsquery('english', {query}) AS terms
-                 WHERE library_version_id = {version_id} AND generation = {generation} AND tsv @@ terms
+                 WHERE library_version_id = {version_id} AND tsv @@ terms
+                   AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
                  ORDER BY score DESC LIMIT 50
              ) matched
          ), fused AS (
@@ -126,6 +132,9 @@ pub async fn query_context(
             })
         })
         .collect::<laravel::Result<Vec<_>>>()?;
+    if ranked.is_empty() {
+        return Ok(ContextOutcome::NotFound);
+    }
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
