@@ -12,9 +12,14 @@ pub struct SearchResult {
     pub state: String,
     pub total_tokens: i64,
     pub total_snippets: i64,
+    // Absent rather than null: upstream's client labels a null trust score "Low", not "Unknown".
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub stars: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub trust_score: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub benchmark_score: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// Indexed version labels besides the default one.
     #[serde(default)]

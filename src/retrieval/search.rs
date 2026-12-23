@@ -1,5 +1,6 @@
 use context9_core::{ContextSnippet, LibraryId};
 use laravel::db::{self, Vector};
+use laravel::time::Timestamp;
 use laravel_ai::{Embedder, Input};
 
 use super::pack;
@@ -21,6 +22,11 @@ pub struct ContextAnswer {
     pub snippets: Vec<ContextSnippet>,
     /// Set when the requested version is not indexed and another one was served.
     pub note: Option<String>,
+    /// The version the request asked for, if any.
+    pub requested: Option<String>,
+    /// The label of the version served.
+    pub served: String,
+    pub indexed_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +129,9 @@ pub async fn query_context(
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
+        requested: requested.map(str::to_owned),
+        served: served.label.clone(),
+        indexed_at: served.indexed_at,
     }))
 }
 

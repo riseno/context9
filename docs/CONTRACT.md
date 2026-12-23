@@ -42,7 +42,7 @@ A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<versio
 }
 ```
 
-`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
+`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). context9 leaves them out when it has no value rather than sending `null`, because the client labels a `null` trust score `Low` instead of `Unknown`; it has no benchmark scores, so `benchmarkScore` is never sent. `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
 
 ## Context JSON
 
@@ -180,4 +180,14 @@ Upstream description facts context9 keeps, in its own words: call `resolve-libra
 
 ## Conformance check
 
-Filled in by Task 10.
+2026-12-23, Task 10: the published `@upstash/context7-mcp@4.9.19` (the same version as the reference clone, installed unmodified from npm) over stdio, with `CONTEXT7_API_URL=http://127.0.0.1:8091/api`, against context9 serving `/pinojs/pino` (457 snippets, real `nomic-embed-text` embeddings). The driver sent `initialize`, `tools/list` and four `tools/call` requests.
+
+| Call | Result |
+| --- | --- |
+| `tools/list` | `resolve-library-id` (required `query`, `libraryName`) and `query-docs` (required `libraryId`, `query`) |
+| `resolve-library-id` `{libraryName: "pino", query: "structured JSON logging"}` | `isError: false`; one result block: `- Title: pino`, `- Context7-compatible library ID: /pinojs/pino`, `- Code Snippets: 457`, `- Source Reputation: Unknown` (no trust score yet) |
+| `query-docs` `{libraryId: "/pinojs/pino", query: "How do I redact sensitive fields from logs?"}` | `isError: false`; our text as is: `### Redaction`, `Source:` a commit-pinned GitHub URL, the description, a `js` fence, 32-dash separators |
+| `query-docs` `{libraryId: "/pinojs/pino/v9", query: "child loggers"}` | `isError: false`; starts with `Note: version v9 is not indexed; showing latest.` |
+| `query-docs` `{libraryId: "/acme/missing", query: "anything"}` | `isError: true` with our 404 `message` (the client turns API errors into tool errors) |
+
+The server log showed `GET /api/v2/libs/search` and `GET /api/v2/context` (359 ms warm, 1.14 s with a cold model), plus one `GET /api/v2/mcp/experimental-tools` at startup, which context9 does not serve: the client logs `Could not read your experimental tools choice: … HTTP 404` and lists only the two tools above. Nothing else differed.
