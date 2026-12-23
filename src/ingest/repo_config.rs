@@ -27,7 +27,7 @@ const DEFAULT_EXCLUDES: [&str; 7] = [
 ];
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct RepoConfig {
     pub project_title: Option<String>,
     pub description: Option<String>,
@@ -47,20 +47,31 @@ pub struct PreviousVersion {
     pub title: Option<String>,
 }
 
-/// `context9.json` if present, else `context7.json`, read with a 64 KB cap. Never fails: a bad
-/// file gives `RepoConfig::default()` and a warning.
-pub fn load(dir: &Path) -> (RepoConfig, Vec<String>) {
-    let Some(name) = FILES.into_iter().find(|name| dir.join(name).symlink_metadata().is_ok()) else {
-        return (RepoConfig::default(), Vec::new());
+/// `context9.json` if the tree has one, else `context7.json`, read with a 64 KB cap; the default
+/// when there is neither. `None` with a warning when that file is unusable: `left_out` of the
+/// checkout (a symlink, or over the size cap), unreadable, over 64 KB, or not a JSON object.
+pub fn load(dir: &Path, left_out: &[String]) -> (Option<RepoConfig>, Vec<String>) {
+    let left_out = |name: &str| left_out.iter().any(|path| path == name);
+    let Some(name) = FILES
+        .into_iter()
+        .find(|name| left_out(name) || dir.join(name).symlink_metadata().is_ok())
+    else {
+        return (Some(RepoConfig::default()), Vec::new());
     };
-    let ignored = |problem: &str| (RepoConfig::default(), vec![format!("{name} {problem}; ignored")]);
+    let ignored = |problem: &str| (None, vec![format!("{name} {problem}; ignored")]);
+    if left_out(name) {
+        return ignored("is not a regular file within the size cap");
+    }
     let bytes = match files::read_bounded(&dir.join(name), MAX_BYTES) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => return ignored("is larger than 64 KB"),
         Err(_) => return ignored("could not be read"),
     };
     match serde_json::from_slice::<Value>(&bytes) {
-        Ok(Value::Object(fields)) => parse(name, &fields),
+        Ok(Value::Object(fields)) => {
+            let (config, warnings) = parse(name, &fields);
+            (Some(config), warnings)
+        }
         Ok(_) => ignored("is not a JSON object"),
         Err(_) => ignored("is not valid JSON"),
     }

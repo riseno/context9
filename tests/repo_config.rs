@@ -24,9 +24,15 @@ impl Drop for Dir {
     }
 }
 
-fn load(json: &str) -> (RepoConfig, Vec<String>) {
+fn load(json: &str) -> (Option<RepoConfig>, Vec<String>) {
     let dir = Dir::with(&[("context9.json", json)]);
-    repo_config::load(&dir.0)
+    repo_config::load(&dir.0, &[])
+}
+
+/// A file that is valid enough to apply.
+fn applied(json: &str) -> (RepoConfig, Vec<String>) {
+    let (config, warnings) = load(json);
+    (config.expect("applied"), warnings)
 }
 
 #[test]
@@ -78,10 +84,10 @@ fn precedence() {
 #[test]
 fn bad_input_warns_and_falls_back() {
     let (config, warnings) = load("{ not json");
-    assert_eq!(config, RepoConfig::default());
+    assert_eq!(config, None);
     assert_eq!(warnings.len(), 1, "{warnings:?}");
 
-    let (config, warnings) = load(r#"{"folders": "docs", "projectTitle": "Kept"}"#);
+    let (config, warnings) = applied(r#"{"folders": "docs", "projectTitle": "Kept"}"#);
     assert!(config.folders.is_empty());
     assert_eq!(config.project_title.as_deref(), Some("Kept"));
     assert!(
@@ -91,7 +97,7 @@ fn bad_input_warns_and_falls_back() {
         "{warnings:?}"
     );
 
-    let (config, warnings) = load(r#"{"folders": ["[", "docs"]}"#);
+    let (config, warnings) = applied(r#"{"folders": ["[", "docs"]}"#);
     let (filter, glob_warnings) = DocFilter::new(&config);
     assert!(warnings.is_empty());
     assert_eq!(glob_warnings.len(), 1, "{glob_warnings:?}");
@@ -101,16 +107,16 @@ fn bad_input_warns_and_falls_back() {
     assert_eq!(warnings, ["unknown field `mystery` ignored"]);
 
     let (config, warnings) = load(&format!(r#"{{"description": "{}"}}"#, "x".repeat(70_000)));
-    assert_eq!(config, RepoConfig::default());
+    assert_eq!(config, None);
     assert!(warnings[0].contains("larger than"), "{warnings:?}");
 
     // Short entries, so 10,000 of them fit the 64 KB cap.
     let many = vec!["\"x\""; 10_000].join(",");
-    let (config, warnings) = load(&format!(r#"{{"excludeFiles": [{many}]}}"#));
+    let (config, warnings) = applied(&format!(r#"{{"excludeFiles": [{many}]}}"#));
     assert_eq!(config.exclude_files.len(), 200);
     assert!(warnings.iter().any(|w| w.contains("200")), "{warnings:?}");
 
-    let (config, warnings) = load(&format!(
+    let (config, warnings) = applied(&format!(
         r#"{{"rules": ["{}"], "disallow": "yes", "previousVersions": [{{"tag": "v1", "title": "One"}}, {{"title": "no tag"}}, 3]}}"#,
         "r".repeat(600)
     ));
@@ -127,9 +133,25 @@ fn bad_input_warns_and_falls_back() {
 
     for json in ["[]", "null", "3", "\"x\""] {
         let (config, warnings) = load(json);
-        assert_eq!(config, RepoConfig::default(), "{json}");
+        assert_eq!(config, None, "{json}");
         assert_eq!(warnings.len(), 1, "{json}");
     }
+}
+
+#[test]
+fn a_config_file_left_out_of_the_checkout_is_unusable() {
+    let dir = Dir::with(&[("context7.json", r#"{"projectTitle": "Seven"}"#)]);
+
+    let (config, warnings) = repo_config::load(&dir.0, &["context9.json".to_owned()]);
+
+    assert_eq!(
+        config, None,
+        "context7.json does not stand in for a context9.json left out"
+    );
+    assert_eq!(
+        warnings,
+        ["context9.json is not a regular file within the size cap; ignored"]
+    );
 }
 
 #[test]
@@ -138,17 +160,19 @@ fn context9_json_wins_over_context7_json() {
         ("context9.json", r#"{"projectTitle": "Nine"}"#),
         ("context7.json", r#"{"projectTitle": "Seven"}"#),
     ]);
-    assert_eq!(repo_config::load(&dir.0).0.project_title.as_deref(), Some("Nine"));
+    let config = repo_config::load(&dir.0, &[]).0.expect("applied");
+    assert_eq!(config.project_title.as_deref(), Some("Nine"));
 }
 
 #[test]
 fn context7_json_is_read_when_alone() {
     let dir = Dir::with(&[("context7.json", r#"{"projectTitle": "Seven", "folders": ["docs"]}"#)]);
-    let (config, warnings) = repo_config::load(&dir.0);
+    let (config, warnings) = repo_config::load(&dir.0, &[]);
+    let config = config.expect("applied");
     assert_eq!(config.project_title.as_deref(), Some("Seven"));
     assert_eq!(config.folders, ["docs"]);
     assert!(warnings.is_empty());
 
     let none = Dir::with(&[]);
-    assert_eq!(repo_config::load(&none.0), (RepoConfig::default(), vec![]));
+    assert_eq!(repo_config::load(&none.0, &[]), (Some(RepoConfig::default()), vec![]));
 }

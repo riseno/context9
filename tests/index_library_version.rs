@@ -458,6 +458,22 @@ async fn disallow_removes_content_and_survives_reindex(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn a_broken_config_keeps_a_disallow(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let version = version_for("unused").await?;
+    index_from(&app, &version, &repo_with_config(r#"{"disallow": true}"#)).await?;
+
+    index_from(&app, &version, &repo_with_config("{ not json")).await?;
+
+    assert_eq!(
+        Library::find_or_fail(version.library_id).await?.state,
+        LibraryState::Disallowed
+    );
+    app.assert_database_empty("documents").await;
+    Ok(())
+}
+
+#[laravel::test]
 async fn disallow_removed_brings_the_library_back(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let version = version_for("unused").await?;

@@ -153,13 +153,13 @@ async fn a_new_version_reuses_the_default_versions_vectors(app: Application) -> 
     repo.tag("v1");
     repo.advance(&[("docs/c.md", "# Gamma\n\nGamma explains caching for a day.\n")]);
     let (library, latest) = library_for(&repo).await?;
-    let v1 = versions::add(&library, "v1", VersionSource::Operator)
-        .await
-        .expect("v1");
     {
         let _http = embeddings();
         index(&app, latest.id).await;
     }
+    let v1 = versions::add(&library, "v1", VersionSource::Operator)
+        .await
+        .expect("v1");
 
     let http = embeddings();
     index(&app, v1.id).await;

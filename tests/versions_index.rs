@@ -210,6 +210,41 @@ async fn removing_a_tag_from_the_config_removes_its_version(app: Application) ->
 }
 
 #[laravel::test]
+async fn a_broken_config_keeps_the_last_good_one(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        ("docs/guide.md", OLD),
+        ("context9.json", r#"{"previousVersions":[{"tag":"v1"}]}"#),
+    ]);
+    repo.tag("v1");
+    repo.advance(&[("docs/guide.md", NEW)]);
+    let (library, latest) = library_for(&repo).await?;
+    index(&app, latest.id).await;
+    let v1 = version_labelled(&library, "v1").await?.expect("v1 created");
+    let served = documents(v1.id, 1).await?;
+    let oversized = format!(
+        r#"{{"previousVersions":[{{"tag":"v1"}}],"description":"{}"}}"#,
+        "x".repeat(70_000)
+    );
+
+    for broken in [r#"{"previousVersions":[{"tag":"v1"},]}"#, oversized.as_str()] {
+        repo.advance(&[("context9.json", broken)]);
+        index(&app, latest.id).await;
+
+        assert_eq!(documents(v1.id, 1).await?, served, "{broken:.40}");
+        assert_eq!(answer(Some("v1")).await?.served, "v1");
+        let config = Library::find_or_fail(library.id).await?.config.expect("config");
+        assert_eq!(config["previousVersions"][0]["tag"], "v1");
+        let warnings = warnings_of(latest.id).await?;
+        assert!(
+            warnings.iter().any(|warning| warning.contains("context9.json")),
+            "{warnings:?}"
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_tag_config_cannot_disallow_or_redirect_the_library(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let repo = Repo::new(&[
@@ -267,6 +302,37 @@ async fn a_disallowed_library_indexes_no_other_version(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn allowing_a_library_again_indexes_its_other_versions(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[("docs/guide.md", OLD)]);
+    repo.tag("v1");
+    repo.advance(&[("docs/guide.md", NEW)]);
+    let (library, latest) = library_for(&repo).await?;
+    let v1 = versions::add(&library, "v1", VersionSource::Operator)
+        .await
+        .expect("v1");
+    index(&app, latest.id).await;
+    index(&app, v1.id).await;
+
+    repo.advance(&[("context9.json", r#"{"disallow": true}"#)]);
+    app.workflow(IndexLibraryVersion::new(latest.id)).await.assert_failed();
+    assert_eq!(
+        LibraryVersion::find_or_fail(v1.id).await?.generation,
+        0,
+        "v1 serves nothing"
+    );
+    repo.advance(&[("context9.json", "{}")]);
+    index(&app, latest.id).await;
+
+    let tag = answer(Some("v1")).await?;
+    assert_eq!(tag.served, "v1");
+    assert!(says(&tag, "old guide"), "{:?}", tag.snippets);
+    let results = retrieval::resolve_libraries("demo", "guide", 10).await?;
+    assert_eq!(results[0].versions, ["v1"]);
+    Ok(())
+}
+
+#[laravel::test]
 async fn reindexing_one_version_leaves_the_others_serving(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let repo = Repo::new(&[("docs/guide.md", OLD)]);
@@ -306,10 +372,10 @@ async fn unfinalized_version_is_never_served(app: Application) -> laravel::Resul
     repo.tag("v1");
     repo.advance(&[("docs/guide.md", NEW)]);
     let (library, latest) = library_for(&repo).await?;
+    index(&app, latest.id).await;
     let v1 = versions::add(&library, "v1", VersionSource::Operator)
         .await
         .expect("v1");
-    index(&app, latest.id).await;
 
     let staged = pipeline::fetch_and_stage(v1.id, "by-hand", false).await?;
     embedding::embed_pending(v1.id, staged.generation).await?;

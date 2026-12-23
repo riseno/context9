@@ -115,8 +115,9 @@ pub async fn discover(library: &Library, limit: usize) -> laravel::Result<Vec<St
 /// What [`sync_config`] changed.
 #[derive(Debug, Default)]
 pub struct Synced {
-    /// `Config` versions the config lists that were never indexed, to start runs for.
-    pub created: Vec<u64>,
+    /// Versions besides the default that are queued and were never indexed, such as the ones the
+    /// config just added, to start runs for.
+    pub queued: Vec<u64>,
     pub removed: usize,
     pub warnings: Vec<String>,
 }
@@ -158,15 +159,10 @@ pub async fn sync_config(library: &Library, config: &RepoConfig) -> laravel::Res
     if !missing.is_empty() {
         add_listed(library, &missing, &mut synced.warnings).await;
     }
-    synced.created = of(library)
+    synced.queued = of(library)
         .await?
         .into_iter()
-        .filter(|version| {
-            version.source == VersionSource::Config
-                && version.generation == 0
-                && version.state == VersionState::Queued
-                && listed(&version.label)
-        })
+        .filter(|version| !version.is_default && version.generation == 0 && version.state == VersionState::Queued)
         .map(|version| version.id)
         .collect();
     Ok(synced)

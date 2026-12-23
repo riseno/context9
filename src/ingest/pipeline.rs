@@ -35,7 +35,8 @@ pub struct Staged {
     /// Only the README and examples were staged.
     #[serde(default)]
     pub fallback: bool,
-    /// Versions `previousVersions` added, indexed once this run finalizes.
+    /// Versions never indexed, such as the ones `previousVersions` added, indexed once this run
+    /// finalizes.
     #[serde(default)]
     pub new_versions: Vec<u64>,
     /// Filled in after the enrich and embed steps, for the run's stats.
@@ -156,7 +157,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         true => unchanged_run(&version, fetch),
         false => stage(&library, version_id, &fetch, generation).await?,
     };
-    staged.new_versions = synced.created;
+    staged.new_versions = synced.queued;
     Ok(staged)
 }
 
@@ -194,20 +195,28 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
 }
 
 /// Applies the owner's `disallow` and `redirect`, ending the run when either holds, and brings the
-/// library back when neither does any more. Returns a warning for a `redirect` that can't apply.
+/// library back when neither does any more. Either is saved with the config, so a later broken
+/// file keeps it. Returns a warning for a `redirect` that can't apply.
 async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> laravel::Result<Option<String>> {
     if config.disallow {
-        let versions = LibraryVersion::query()
-            .filter(LibraryVersion::library_id.eq(library.id))
-            .select_column(LibraryVersion::id);
+        let versions = LibraryVersion::query().filter(LibraryVersion::library_id.eq(library.id));
         // Snippets cascade with their documents.
         Document::query()
-            .filter(Document::library_version_id.is_in(versions))
+            .filter(Document::library_version_id.is_in(versions.clone().select_column(LibraryVersion::id)))
             .delete()
             .await?;
+        // Nothing is served any more: once the owner allows the library again, its default run
+        // starts every other version afresh.
+        update!(versions {
+            generation: 0,
+            commit_sha: None::<String>,
+            state: VersionState::Queued,
+        })
+        .await?;
         update!(library {
             state: LibraryState::Disallowed,
-            redirect_to: None::<String>
+            redirect_to: None::<String>,
+            config: Some(serde_json::to_value(config)?),
         })
         .await?;
         return Err(workflow::fatal(laravel::Error::msg("library disallowed by its owner")));
@@ -217,7 +226,8 @@ async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> larave
         Some(Ok(target)) if target != library.slug => {
             update!(library {
                 state: LibraryState::Redirect,
-                redirect_to: target.as_str()
+                redirect_to: target.as_str(),
+                config: Some(serde_json::to_value(config)?),
             })
             .await?;
             return Err(workflow::fatal(laravel::Error::msg(format!(

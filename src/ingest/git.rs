@@ -11,7 +11,7 @@ use laravel::task;
 use laravel::time::ToSpan;
 
 use crate::config::ingest::Ingest;
-use crate::ingest::repo_config::{self, DocFilter};
+use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::source::{DocFile, Fetch};
 use crate::ingest::{files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
@@ -22,8 +22,8 @@ pub struct Checkout {
     pub dir: PathBuf,
     pub commit_sha: String,
     pub ref_name: String,
-    /// What the checkout left out that the owner may want to know about.
-    pub warnings: Vec<String>,
+    /// The owner config files the checkout left out: symlinks, or over the size cap.
+    pub left_out_config: Vec<String>,
     /// Only the root README and examples were checked out, as the repository has no other docs.
     pub fallback: bool,
 }
@@ -49,7 +49,17 @@ impl Drop for Checkout {
 /// README's summary, when the library has no description yet) and the license.
 pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {
     let mut checkout = clone_shallow(&library.repo_url, version.git_ref.as_deref()).await?;
-    let (config, config_warnings) = repo_config::load(&checkout.dir);
+    let (loaded, config_warnings) = repo_config::load(&checkout.dir, &checkout.left_out_config);
+    // A broken file on the default branch keeps the last good config, so a typo neither drops the
+    // `previousVersions` versions nor lifts a `disallow`.
+    let config = loaded.unwrap_or_else(|| match version.is_default {
+        true => library
+            .config
+            .clone()
+            .and_then(|stored| serde_json::from_value(stored).ok())
+            .unwrap_or_default(),
+        false => RepoConfig::default(),
+    });
     let (filter, filter_warnings) = DocFilter::new(&config);
     let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
     if version.is_default
@@ -150,7 +160,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         dir,
         commit_sha: String::new(),
         ref_name: String::new(),
-        warnings: Vec::new(),
+        left_out_config: Vec::new(),
         fallback: false,
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
@@ -163,7 +173,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     }
     args.extend(["--", url, &dir]);
     clone_within_cap(&config, git_remote(&config, &remote, args)?, &checkout.dir).await?;
-    checkout.warnings = check_out_docs(&config, &dir).await?;
+    checkout.left_out_config = check_out_docs(&config, &dir).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
         .await?
@@ -268,9 +278,9 @@ async fn list_tree(config: &Ingest, dir: &str) -> laravel::Result<Vec<Blob>> {
 
 /// Checks out the regular files ingestion reads, documentation and the root license and config
 /// files, that are within the size cap. Symlinks stay out, and blobs over the cap were never
-/// fetched. Returns a warning for each config file left out.
+/// fetched. Returns the config files left out.
 async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<String>> {
-    let mut warnings = Vec::new();
+    let mut left_out = Vec::new();
     let mut paths = Vec::new();
     let mut bytes = 0;
     for blob in list_tree(config, dir).await? {
@@ -278,7 +288,7 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<Strin
         let path = blob.path.as_str();
         let owner_config = repo_config::FILES.contains(&path);
         if owner_config && !fits {
-            warnings.push(format!("{path} is not a regular file within the size cap; ignored"));
+            left_out.push(blob.path.clone());
         }
         if fits && (Format::from_path(path).is_some() || license::FILES.contains(&path) || owner_config) {
             bytes += blob.size.unwrap_or_default();
@@ -286,7 +296,7 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<Vec<Strin
         }
     }
     check_out(config, dir, &paths, bytes).await?;
-    Ok(warnings)
+    Ok(left_out)
 }
 
 /// For a repository without docs besides its README: the root README files, in any of their
