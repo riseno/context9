@@ -1,4 +1,4 @@
-use context9_core::SearchResult;
+use context9_core::{SearchResult, version};
 use laravel::db::{self, Json};
 
 pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
@@ -13,7 +13,7 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
                   v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score,
-                  COALESCE((SELECT json_agg(o.label ORDER BY o.label) FROM library_versions o
+                  COALESCE((SELECT json_agg(o.label) FROM library_versions o
                             WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions,
                   GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) AS score
            FROM libraries l
@@ -46,7 +46,11 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
                 trust_score: row.try_get("trust_score")?,
                 benchmark_score: None,
                 source: None,
-                versions: row.try_get::<Json<Vec<String>>>("versions")?.0,
+                versions: {
+                    let mut versions = row.try_get::<Json<Vec<String>>>("versions")?.0;
+                    version::sort_newest(&mut versions);
+                    versions
+                },
             })
         })
         .collect()

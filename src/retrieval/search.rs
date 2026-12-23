@@ -1,3 +1,4 @@
+use context9_core::version::{self, Candidate, MAX_REQUEST_CHARS, Resolution};
 use context9_core::{ContextSnippet, LibraryId};
 use laravel::db;
 use laravel::time::Timestamp;
@@ -23,13 +24,25 @@ pub struct ContextRequest {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContextAnswer {
     pub snippets: Vec<ContextSnippet>,
-    /// Set when the requested version is not indexed and another one was served.
+    /// Says which version was served when it is not the one requested, and that a library moved.
     pub note: Option<String>,
-    /// The version the request asked for, if any.
+    /// The version the request asked for, if any, without control characters and cut to 100.
     pub requested: Option<String>,
     /// The label of the version served.
     pub served: String,
+    pub status: VersionStatus,
     pub indexed_at: Option<Timestamp>,
+}
+
+/// How the served version relates to the requested one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionStatus {
+    /// The requested version, or the default when none was requested.
+    Verified,
+    /// The version a range or a version close to the request picked.
+    Resolved,
+    /// The default, as nothing indexed matches the request.
+    Fallback,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,8 +52,9 @@ pub enum ContextOutcome {
 }
 
 /// The served generation's snippets that best answer the query, fused from vector and full-text
-/// rankings, within `token_budget`. A requested version that is not indexed falls back to the
-/// default version with a note; a served version with no snippets is not found.
+/// rankings, within `token_budget`. The requested version is resolved among the finalized ones
+/// (see [`version::resolve`]), with a note naming the version served unless it matched exactly;
+/// a served version with no snippets is not found.
 pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
     let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
@@ -59,18 +73,41 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         .flatten()
         .map(str::trim)
         .find(|version| !version.is_empty());
-    let exact = requested.and_then(|requested| versions.iter().find(|version| same_version(&version.label, requested)));
-    let Some(served) = exact.or_else(|| versions.iter().find(|version| version.is_default)) else {
+    let candidates: Vec<Candidate> = versions
+        .iter()
+        .map(|version| Candidate {
+            label: &version.label,
+            is_default: version.is_default,
+        })
+        .collect();
+    let resolution = match requested {
+        Some(requested) => version::resolve(requested, &candidates),
+        None => candidates
+            .iter()
+            .position(|candidate| candidate.is_default)
+            .map(Resolution::Exact),
+    };
+    let Some(resolution) = resolution else {
         return Ok(ContextOutcome::NotFound);
     };
-    let fallback = match (requested, exact) {
-        (Some(requested), None) => Some(format!("version {requested} is not indexed; showing {}", served.label)),
+    let shown = requested.map(shown);
+    let (index, status) = match resolution {
+        Resolution::Exact(index) => (index, VersionStatus::Verified),
+        Resolution::Resolved(index) => (index, VersionStatus::Resolved),
+        Resolution::Fallback(index) => (index, VersionStatus::Fallback),
+    };
+    let served = &versions[index];
+    let version_note = match (&shown, status) {
+        (Some(requested), VersionStatus::Resolved) => Some(format!("version {requested} resolved to {}", served.label)),
+        (Some(requested), VersionStatus::Fallback) => {
+            Some(format!("version {requested} is not indexed; showing {}", served.label))
+        }
         _ => None,
     };
-    let note = [moved, fallback]
+    let note = [moved, version_note]
         .into_iter()
         .flatten()
-        .reduce(|moved, fallback| format!("{moved}; {fallback}"));
+        .reduce(|moved, version| format!("{moved}; {version}"));
 
     let query_vec = ai::embed(std::slice::from_ref(&query), Input::Query)
         .await?
@@ -134,8 +171,9 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
-        requested: requested.map(str::to_owned),
+        requested: shown,
         served: served.label.clone(),
+        status,
         indexed_at: served.indexed_at,
     }))
 }
@@ -160,8 +198,11 @@ async fn served_library(slug: &str) -> laravel::Result<Option<(Library, Option<S
     }
 }
 
-/// Labels match ignoring case and a leading `v`: `v1.2` serves a request for `1.2`.
-fn same_version(label: &str, requested: &str) -> bool {
-    let bare = |version: &str| version.strip_prefix(['v', 'V']).unwrap_or(version).to_lowercase();
-    bare(label) == bare(requested)
+/// A requested version fit to repeat in an answer: no control characters, at most 100 long.
+fn shown(requested: &str) -> String {
+    requested
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_REQUEST_CHARS)
+        .collect()
 }

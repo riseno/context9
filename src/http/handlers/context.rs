@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::{ApiError, required};
-use crate::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
+use crate::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 
 #[laravel::query]
 #[serde(rename_all = "camelCase")]
@@ -72,7 +72,11 @@ fn context_json(slug: &str, answer: &ContextAnswer) -> Value {
     }
     let mut body = json!({ "libraryId": slug, "codeSnippets": code_snippets, "infoSnippets": info_snippets });
     if let Some(requested) = &answer.requested {
-        let status = if answer.note.is_some() { "fallback" } else { "verified" };
+        let status = match answer.status {
+            VersionStatus::Verified => "verified",
+            VersionStatus::Resolved => "resolved",
+            VersionStatus::Fallback => "fallback",
+        };
         body["version"] =
             json!({ "libraryId": slug, "requested": requested, "served": answer.served, "status": status });
     }

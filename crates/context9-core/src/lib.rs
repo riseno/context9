@@ -4,6 +4,7 @@ mod dto;
 mod format;
 mod library_id;
 pub mod tools;
+pub mod version;
 
 pub use dto::{ContextSnippet, SearchResponse, SearchResult};
 pub use format::{NOT_FOUND_TEXT, format_context, format_search_results};

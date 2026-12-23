@@ -625,6 +625,7 @@ name = "context9-core"
 version = "0.1.0"
 dependencies = [
  "laravel-mcp",
+ "semver",
  "serde",
  "serde_json",
  "thiserror",

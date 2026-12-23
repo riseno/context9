@@ -79,7 +79,7 @@ A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<versio
 }
 ```
 
-When a version was requested, upstream adds `"version": {"libraryId", "requested", "served", "status"}`; context9 adds the same object, with `status` `"verified"` when the requested version is served and `"fallback"` otherwise. `rank` is the 1-based position in the fused ranking across both lists. context9 puts exactly one entry in `codeList`.
+When a version was requested, upstream adds `"version": {"libraryId", "requested", "served", "status"}`; context9 adds the same object. `served` is the label of the version that answered. `status` is `"verified"` when the requested label is indexed (case and a leading `v` ignored), `"resolved"` when a range or a nearby version picked it, and `"fallback"` when nothing indexed matches and the default version answered. The version is resolved in this order: an exact label; the highest indexed version a semver requirement matches (`^15.4.3`, `~1.2`, `>=1, <2`, `15`, and a bare `15.4.3` read as `^15.4.3`; prereleases only when the requirement names one); for a bare or caret requirement, the highest indexed version of the same major below it (same major and minor when the major is 0); else the default. A request longer than 100 characters, or holding a control character, falls back. `requested` repeats the request without control characters. `rank` is the 1-based position in the fused ranking across both lists. context9 puts exactly one entry in `codeList`.
 
 ## Context text format
 
@@ -109,7 +109,7 @@ Source: {source_url}
 {content}
 ```
 
-Snippets are joined with `\n\n--------------------------------\n\n`. When the served version differs from the requested one, the text starts with `Note: version {requested} is not indexed; showing {served}.\n\n` (upstream writes its own sentence, `Version note: …`, in the same place). A library whose owner moved it (`redirect` in `context9.json`) answers with the target's snippets and the note `{slug} has moved to {target}` (one hop; a chain, a self-redirect or an inactive target is not found; both notes are joined with `; `). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
+Snippets are joined with `\n\n--------------------------------\n\n`. When the served version is not the requested label, the text starts with `Note: version {requested} resolved to {served}.\n\n` (a range or a nearby version) or `Note: version {requested} is not indexed; showing {served}.\n\n` (the default) (upstream writes its own sentence, `Version note: …`, in the same place). A library whose owner moved it (`redirect` in `context9.json`) answers with the target's snippets and the note `{slug} has moved to {target}` (one hop; a chain, a self-redirect or an inactive target is not found; both notes are joined with `; `). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
 
 ## Search result text (MCP `resolve-library-id`)
 
