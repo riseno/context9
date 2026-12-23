@@ -1,12 +1,15 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
 use std::ffi::OsString;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
+use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
 use laravel::time::ToSpan;
 
 use crate::config::ingest::Ingest;
+use crate::ingest::license;
 
 /// A shallow clone that is deleted when dropped.
 #[derive(Debug)]
@@ -35,7 +38,7 @@ const SKIPPED_DIRS: [&str; 5] = [".git", "node_modules", "vendor", "target", "di
 /// The commit `git_ref` (a branch or tag; `None` for the default branch) points at, and the ref's name.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
     let config = ingest_config();
-    check_url(url, &config)?;
+    check_url(url, &config).await?;
     let mut args = vec!["ls-remote", "--symref", "--", url];
     args.extend(git_ref.map_or(vec!["HEAD"], |name| vec![name]));
     let output = run_git(&config, args).await?;
@@ -62,10 +65,11 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
 }
 
 /// A depth-1 clone of `git_ref` (`None` for the default branch) with hooks, submodules and
-/// credential prompts off.
+/// credential prompts off. Only blobs within the file size cap are fetched, and only the files
+/// ingestion reads are checked out.
 pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<Checkout> {
     let config = ingest_config();
-    check_url(url, &config)?;
+    check_url(url, &config).await?;
     let dir = work_dir(&config).join(laravel::str::ulid().to_string().to_lowercase());
     let mut checkout = Checkout {
         dir,
@@ -74,13 +78,15 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
 
+    let blob_limit = format!("--filter=blob:limit={}", config.max_file_bytes);
     let mut args = vec!["clone", "--quiet", "--depth", "1", "--single-branch", "--no-tags"];
-    args.extend(["--no-recurse-submodules", "--template="]);
+    args.extend(["--no-recurse-submodules", "--template=", "--no-checkout", &blob_limit]);
     if let Some(name) = git_ref {
         args.extend(["--branch", name]);
     }
     args.extend(["--", url, &dir]);
     run_git(&config, args).await?;
+    check_out_docs(&config, &dir).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
         .await?
@@ -148,24 +154,80 @@ fn work_dir(config: &Ingest) -> PathBuf {
     laravel::config().app.base_path.join(&config.work_dir)
 }
 
-fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
-    let local = url.starts_with("file://") || url.starts_with('/');
-    if url.starts_with("https://") || (config.allow_local && local) {
+/// Checks out the regular files ingestion reads, Markdown and root license files, that are
+/// within the size cap. Symlinks stay out, and blobs over the cap were never fetched.
+async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<()> {
+    let tree = run_git(config, vec!["-C", dir, "ls-tree", "-r", "-l", "-z", "HEAD"]).await?;
+    let paths: Vec<&str> = tree
+        .split('\0')
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            let [mode, "blob", _, size] = meta.split_whitespace().collect::<Vec<_>>()[..] else {
+                return None;
+            };
+            let regular = matches!(mode, "100644" | "100755");
+            // An unfetched blob's size is listed as `BAD`.
+            let fits = size.parse::<u64>().is_ok_and(|bytes| bytes <= config.max_file_bytes);
+            let wanted = is_markdown(Path::new(path)) || license::FILES.contains(&path);
+            (regular && fits && wanted).then_some(path)
+        })
+        .collect();
+    if paths.is_empty() {
         return Ok(());
     }
-    Err(laravel::Error::msg(format!(
-        "repository URLs must start with https://, got `{url}`"
-    )))
+    let list = Path::new(dir).join(".git/context9-paths");
+    std::fs::write(&list, paths.join("\0"))?;
+    let from_file = format!("--pathspec-from-file={}", list.display());
+    let args = vec!["-C", dir, "checkout", "-q", "HEAD", "--pathspec-file-nul", &from_file];
+    run_git(config, args).await?;
+    Ok(())
+}
+
+async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
+    let local = url.starts_with("file://") || url.starts_with('/');
+    if config.allow_local && (local || url.starts_with("https://")) {
+        return Ok(());
+    }
+    if !url.starts_with("https://") {
+        return Err(laravel::Error::msg(format!(
+            "repository URLs must start with https://, got `{url}`"
+        )));
+    }
+    let parsed =
+        Url::parse(url).map_err(|error| laravel::Error::msg(format!("invalid repository URL `{url}`: {error}")))?;
+    let host = parsed.host_str().unwrap_or_default();
+    let port = parsed.port_or_known_default().unwrap_or(443);
+    // ponytail: git resolves the host again, so DNS rebinding can slip past this check; pin the
+    // address with `http.curloptResolve` before public submissions open.
+    let mut addresses = tokio::net::lookup_host((host.trim_start_matches('[').trim_end_matches(']'), port)).await?;
+    if addresses.any(|address| is_private(address.ip())) {
+        return Err(laravel::Error::msg(format!(
+            "repository host `{host}` is a private or local address"
+        )));
+    }
+    Ok(())
+}
+
+fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified(),
+        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
+            Some(ip) => is_private(IpAddr::V4(ip)),
+            None => ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local(),
+        },
+    }
 }
 
 /// Runs `git` with the system and global config ignored, an empty `HOME`, no inherited
-/// environment, and only the https (and, when allowed, file) transports. Returns stdout.
+/// environment, only the https (and, when allowed, file) transports, no redirects, no symlinks
+/// and no lazy fetches of blobs a filtered clone left out. Returns stdout.
 async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
     let home = work_dir(config).join("home");
     std::fs::create_dir_all(&home)?;
     let mut command: Vec<OsString> = ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"]
         .into_iter()
         .chain(["-c", "protocol.https.allow=always", "-c", "credential.helper="])
+        .chain(["-c", "http.followRedirects=false", "-c", "core.symlinks=false"])
         .map(OsString::from)
         .collect();
     if config.allow_local {
@@ -181,6 +243,8 @@ async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .timeout(timeout.seconds())
         .run()
         .await?

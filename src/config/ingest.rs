@@ -6,7 +6,7 @@ pub struct Ingest {
     /// Scratch directory for checkouts, relative to the base path unless absolute.
     #[env("INGEST_WORK_DIR", default = "storage/app/ingest")]
     pub work_dir: String,
-    /// Permits `file://` URLs and local paths (tests and demos).
+    /// Permits `file://` URLs, local paths and private hosts (tests and demos).
     #[env("INGEST_ALLOW_LOCAL", default = false)]
     pub allow_local: bool,
     #[env("INGEST_CLONE_TIMEOUT_SECONDS", default = 120)]

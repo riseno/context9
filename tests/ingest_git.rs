@@ -2,6 +2,7 @@ mod support;
 
 use std::io::Read;
 use std::net::TcpListener;
+use std::process::Command;
 
 use app::ingest::{git, license};
 use laravel::testing::prelude::*;
@@ -69,6 +70,44 @@ async fn doc_files_filters_and_sorts(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+#[laravel::test(app = small_caps)]
+async fn clone_fetches_and_checks_out_only_doc_files_within_the_cap(_app: Application) -> laravel::Result<()> {
+    let repo = repo();
+    let checkout = git::clone_shallow(&repo.url(), None).await?;
+
+    assert!(checkout.dir.join("docs/a.md").exists());
+    assert!(!checkout.dir.join("docs/notes.txt").exists());
+    assert!(!checkout.dir.join("docs/big.md").exists());
+    let objects = Command::new("git")
+        .args(["rev-list", "--objects", "--missing=print", "HEAD"])
+        .current_dir(&checkout.dir)
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .output()?;
+    let missing = String::from_utf8_lossy(&objects.stdout)
+        .lines()
+        .filter(|line| line.starts_with('?'))
+        .count();
+    assert_eq!(missing, 1, "only docs/big.md's blob is over the cap");
+    Ok(())
+}
+
+#[laravel::test]
+async fn symlinks_are_not_checked_out(_app: Application) -> laravel::Result<()> {
+    let repo = Repo::with_symlinks(
+        &[("README.md", "# Demo\n\nA demo repository.")],
+        &[("LICENSE", "/dev/zero"), ("docs.md", "/etc/passwd")],
+    );
+    let checkout = git::clone_shallow(&repo.url(), None).await?;
+
+    for link in ["LICENSE", "docs.md"] {
+        assert!(!checkout.dir.join(link).is_symlink(), "{link}");
+    }
+    assert_eq!(license::detect(&checkout.dir), None);
+    let paths: Vec<String> = git::doc_files(&checkout)?.into_iter().map(|file| file.path).collect();
+    assert_eq!(paths, ["README.md"]);
+    Ok(())
+}
+
 #[laravel::test(app = one_file_cap)]
 async fn doc_files_enforces_the_file_cap(_app: Application) -> laravel::Result<()> {
     let repo = repo();
@@ -89,6 +128,24 @@ async fn https_only_unless_local_allowed(_app: Application) {
     ] {
         let error = git::clone_shallow(&url, None).await.expect_err("rejected");
         assert!(error.to_string().contains("https://"), "{error}");
+        assert!(git::resolve_ref(&url, None).await.is_err());
+    }
+}
+
+#[laravel::test(app = remote_only)]
+async fn private_hosts_are_rejected(_app: Application) {
+    for host in [
+        "127.0.0.1",
+        "localhost",
+        "10.1.2.3",
+        "169.254.169.254",
+        "[::1]",
+        "[fe80::1]",
+        "[::ffff:192.168.0.1]",
+    ] {
+        let url = format!("https://{host}/acme/docs.git");
+        let error = git::clone_shallow(&url, None).await.expect_err(&url);
+        assert!(error.to_string().contains("private or local address"), "{url}: {error}");
         assert!(git::resolve_ref(&url, None).await.is_err());
     }
 }
@@ -135,6 +192,9 @@ fn license_detects_mit_and_returns_none_for_unknown() {
     std::fs::write(dir.join("LICENSE.md"), MIT).unwrap();
     assert_eq!(license::detect(&dir).as_deref(), Some("MIT"));
     std::fs::write(dir.join("LICENSE.md"), "All rights reserved.").unwrap();
+    assert_eq!(license::detect(&dir), None);
+    // Only the head of the file is read.
+    std::fs::write(dir.join("LICENSE.md"), format!("{}\n{MIT}", " ".repeat(100_000))).unwrap();
     assert_eq!(license::detect(&dir), None);
 
     std::fs::remove_dir_all(&dir).unwrap();
