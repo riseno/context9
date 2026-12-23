@@ -6,6 +6,7 @@
 use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
 use laravel::db::Vector;
+use laravel::http::client::PendingRequest;
 use laravel::time::ToSpan;
 
 use crate::config::embeddings::Embeddings;
@@ -42,6 +43,22 @@ pub fn register(ai: &mut Ai, env: &Env) {
                 .api_key(enrichment.api_key)
                 .default_model(enrichment.model),
         );
+    }
+}
+
+/// Lifts the HTTP client's limit per request (30 seconds by default) off requests to the
+/// embeddings and enrichment servers. The framework bounds an AI call with a total timeout only,
+/// and a CPU server can take longer than 30 seconds for one batch.
+pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
+    let Ok(url) = request.url() else {
+        return request;
+    };
+    let ours = [Embeddings::current().url, Enrichment::current().url]
+        .iter()
+        .any(|base| url.as_str().starts_with(&format!("{}/", base.trim_end_matches('/'))));
+    match ours {
+        true => request.timeout(0.seconds()),
+        false => request,
     }
 }
 

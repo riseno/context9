@@ -1,5 +1,6 @@
 use laravel::config::ai::Ai;
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::client::Client;
 use laravel::prelude::Json;
 use laravel::rate_limit::TooManyAttempts;
 use laravel::{Application, inertia, model};
@@ -17,6 +18,9 @@ pub fn configure() -> ApplicationBuilder {
             let mut ai = Ai::from_env(env);
             crate::ai::register(&mut ai, env);
             config.set(ai);
+        })
+        .with_services(|app| {
+            app.instance(Client::new().before_sending(crate::ai::lift_request_timeout));
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

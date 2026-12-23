@@ -117,3 +117,19 @@ async fn live_embedding_has_768_dimensions(_app: Application) -> laravel::Result
     assert_ne!(vectors[0], vectors[1]);
     Ok(())
 }
+
+/// The HTTP client's default 30-second limit per request would end a slow CPU batch before the
+/// embed call's own deadline (`EMBEDDINGS_TIMEOUT_SECONDS`), which the framework only sets as a
+/// total timeout.
+#[laravel::test]
+fn model_requests_wait_for_the_calls_own_deadline(_app: Application) {
+    let lifted = |url: &str| format!("{:?}", ai::lift_request_timeout(client::post(url)));
+    assert!(
+        lifted("http://127.0.0.1:11434/v1/embeddings").contains("timeout: Some(0ns)"),
+        "{}",
+        lifted("http://127.0.0.1:11434/v1/embeddings")
+    );
+    assert!(lifted("http://127.0.0.1:11434/v1/chat/completions").contains("timeout: Some(0ns)"));
+    assert!(lifted("https://docs.example/llms.txt").contains("timeout: None"));
+    assert!(lifted("http://127.0.0.1:11434/v1-other/embeddings").contains("timeout: None"));
+}
