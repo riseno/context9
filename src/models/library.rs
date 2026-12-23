@@ -23,6 +23,22 @@ pub enum LibraryKind {
     Website,
 }
 
+impl std::str::FromStr for LibraryKind {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        [
+            LibraryKind::Git,
+            LibraryKind::Llmstxt,
+            LibraryKind::Openapi,
+            LibraryKind::Website,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == text)
+        .ok_or_else(|| "expected git, llmstxt, openapi or website".to_owned())
+    }
+}
+
 impl LibraryKind {
     pub fn as_str(self) -> &'static str {
         match self {

@@ -1,14 +1,18 @@
 use laravel::console::{Console, command};
-use laravel::model::create;
 
-use crate::models::{Library, LibraryVersion, VersionState};
+use crate::ingest::register::{self, RegisterError, Registered};
+use crate::models::{Library, LibraryKind, LibraryVersion, VersionState};
 use crate::workflows::IndexLibraryVersion;
 
-/// Add a GitHub repository as a library and index its Markdown docs.
+/// Add a library and index its documentation.
 #[command("library:add")]
 pub async fn add(
-    /// `owner/name` on GitHub, or an https URL of the repository.
-    repo: String,
+    /// For git, `owner/name` on GitHub or an https URL of the repository; otherwise the https URL
+    /// of the llms.txt, the OpenAPI spec or the website's start page.
+    target: String,
+    /// Where the documentation comes from: git, llmstxt, openapi or website.
+    #[arg(long, default_value = "git")]
+    kind: LibraryKind,
     /// The branch or tag to index (default: the repository's default branch).
     #[arg(long = "ref")]
     git_ref: Option<String>,
@@ -20,27 +24,18 @@ pub async fn add(
     sync: bool,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let (slug, name, repo_url) = parse_repo(&repo)?;
-    if Library::first_where(Library::slug.eq(&slug)).await?.is_some() {
-        return Err(laravel::Error::msg(format!(
-            "{slug} is already added; run library:reindex {slug}"
-        )));
-    }
-    let library = create!(Library {
-        slug: &slug,
-        title: name,
-        description: "",
-        repo_url: url.unwrap_or(repo_url),
-    })
-    .await?;
-    let version = create!(LibraryVersion {
-        library: &library,
-        label: "latest",
-        git_ref,
-        is_default: true,
-    })
-    .await?;
-    console.info(format!("Added {slug}."));
+    let Registered { library, version } =
+        match register::register(kind, &target, git_ref.as_deref(), url.as_deref()).await {
+            Ok(registered) => registered,
+            Err(RegisterError::Exists(slug)) => {
+                return Err(laravel::Error::msg(format!(
+                    "{slug} is already added; run library:reindex {slug}"
+                )));
+            }
+            Err(RegisterError::Other(error)) => return Err(error),
+            Err(invalid) => return Err(laravel::Error::msg(invalid.to_string())),
+        };
+    console.info(format!("Added {}.", library.slug));
     index(version.id, sync, console).await
 }
 
@@ -54,7 +49,7 @@ pub async fn reindex(
     sync: bool,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    let library = Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await?;
+    let library = find(&slug).await?;
     let version = LibraryVersion::query()
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
         .first_or_fail()
@@ -69,14 +64,16 @@ pub async fn remove(
     slug: String,
     console: &mut Console,
 ) -> laravel::Result<()> {
-    Library::query()
-        .filter(Library::slug.eq(&slug))
-        .first_or_fail()
-        .await?
-        .delete()
-        .await?;
+    let library = find(&slug).await?;
+    let slug = library.slug.clone();
+    library.delete().await?;
     console.success(format!("Removed {slug}."));
     Ok(())
+}
+
+async fn find(slug: &str) -> laravel::Result<Library> {
+    let slug = register::normalize_slug(slug).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await
 }
 
 async fn index(version_id: u64, sync: bool, console: &mut Console) -> laravel::Result<()> {
@@ -85,7 +82,7 @@ async fn index(version_id: u64, sync: bool, console: &mut Console) -> laravel::R
     }
     .start();
     let start = if sync { start.on_connection("sync") } else { start };
-    start.unique(format!("index.{version_id}")).await?;
+    register::ensure_started(start.unique(format!("index.{version_id}")).await?, sync)?;
     if !sync {
         console.info("Indexing is queued; run `laravel queue:work --queue=indexing` to process it.");
         return Ok(());
@@ -105,29 +102,4 @@ async fn index(version_id: u64, sync: bool, console: &mut Console) -> laravel::R
         version.commit_sha.as_deref().unwrap_or("?")
     ));
     Ok(())
-}
-
-/// The library ID, display name and clone URL for `owner/name` or an https repository URL.
-fn parse_repo(repo: &str) -> laravel::Result<(String, String, String)> {
-    let (host, path) = match repo.strip_prefix("https://") {
-        Some(rest) => rest.split_once('/').unwrap_or((rest, "")),
-        None => ("github.com", repo),
-    };
-    let path = path.trim_end_matches('/').trim_end_matches(".git");
-    let valid = |part: &str| {
-        !part.is_empty()
-            && part
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    };
-    match path.split('/').collect::<Vec<_>>().as_slice() {
-        [owner, name] if valid(owner) && valid(name) && !host.is_empty() => Ok((
-            format!("/{owner}/{name}").to_lowercase(),
-            (*name).to_owned(),
-            format!("https://{host}/{owner}/{name}"),
-        )),
-        _ => Err(laravel::Error::msg(format!(
-            "expected `owner/name` or https://host/owner/name, got `{repo}`"
-        ))),
-    }
 }
