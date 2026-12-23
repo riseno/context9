@@ -8,7 +8,7 @@ use super::ApiError;
 use crate::config::ingest::Ingest;
 use crate::ingest::refresh::{self, RunSummary};
 use crate::ingest::register;
-use crate::models::{Library, LibraryVersion};
+use crate::models::Library;
 
 /// GitHub's deliveries stay well under this; a larger body gets a `413` before it is hashed.
 pub const MAX_BODY_BYTES: usize = 256 * 1024;
@@ -65,16 +65,9 @@ async fn push(body: &[u8]) -> laravel::Result<RunSummary> {
     let invalid = || ApiError::InvalidRequest("a push payload names its repository's `html_url`");
     let push: Push = serde_json::from_slice(body).map_err(|_| invalid())?;
     let repo = register::parse_repo(&push.repository.html_url).map_err(|_| invalid())?;
-    let mut summary = RunSummary::default();
     let Some(library) = Library::first_where(Library::slug.eq(repo.slug)).await? else {
-        return Ok(summary);
+        return Ok(RunSummary::default());
     };
-    let versions = LibraryVersion::query()
-        .filter(LibraryVersion::library_id.eq(library.id))
-        .get()
-        .await?;
-    for version in &versions {
-        summary.add(refresh::check(version, &library, false).await?);
-    }
-    Ok(summary)
+    let versions = library.versions().get().await?;
+    refresh::check_versions(&library, &versions, false).await
 }

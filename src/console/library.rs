@@ -1,6 +1,5 @@
 use laravel::console::{Console, command};
 
-use crate::ingest::refresh::RunSummary;
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
 use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
@@ -70,10 +69,8 @@ pub async fn refresh(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let library = find(&slug).await?;
-    let mut summary = RunSummary::default();
-    for version in library.versions().get().await? {
-        summary.add(crate::ingest::refresh::check(&version, &library, force).await?);
-    }
+    let versions = library.versions().get().await?;
+    let summary = crate::ingest::refresh::check_versions(&library, &versions, force).await?;
     console.success(format!(
         "Checked {} versions: {} started, {} failed.",
         summary.checked, summary.started, summary.failed

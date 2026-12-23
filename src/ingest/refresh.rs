@@ -100,6 +100,19 @@ pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> 
     Ok(checked)
 }
 
+/// `check` for each of `versions`, in order.
+pub async fn check_versions(
+    library: &Library,
+    versions: &[LibraryVersion],
+    force: bool,
+) -> laravel::Result<RunSummary> {
+    let mut summary = RunSummary::default();
+    for version in versions {
+        summary.add(check(version, library, force).await?);
+    }
+    Ok(summary)
+}
+
 async fn start(version_id: u64, force: bool) -> laravel::Result<Checked> {
     let run = match force {
         true => IndexLibraryVersion::forced(version_id),

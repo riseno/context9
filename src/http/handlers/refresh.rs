@@ -36,10 +36,6 @@ pub async fn store(request: Request) -> laravel::Result<(StatusCode, Json<RunSum
     if versions.is_empty() {
         return Err(ApiError::VersionNotFound.into());
     }
-
-    let mut summary = RunSummary::default();
-    for version in &versions {
-        summary.add(refresh::check(version, &library, body.force).await?);
-    }
+    let summary = refresh::check_versions(&library, &versions, body.force).await?;
     Ok((StatusCode::ACCEPTED, Json(summary)))
 }
