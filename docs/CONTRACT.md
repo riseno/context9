@@ -1,0 +1,183 @@
+# Compatibility contract
+
+context9 serves the read API and the two MCP tools of Context7 so that existing clients work unchanged, including the upstream MCP server pointed at us with `CONTEXT7_API_URL=http://<host>/api`. This file is the target Tasks 9, 10, 12 and 13 test against.
+
+Sources, 2026-12-23: anonymous calls to the hosted API (`scripts/capture-contract.sh`, which also writes the fixtures), and the upstream clients at commit `58bb4de` of `upstash/context7` (`packages/mcp/src/index.ts`, `lib/api.ts`, `lib/types.ts`, `lib/utils.ts`, `lib/tool-args.ts`, `docs/api-guide.mdx`). The 429 body was not captured (it would need hammering the hosted API); it is derived from the client code. Fixtures in `tests/fixtures/contract/` keep keys, nesting, types and layout; every value is a placeholder.
+
+## Routes and parameters
+
+All routes are under `/api`. M1 serves the first two.
+
+| Route | Parameters | Response |
+| --- | --- | --- |
+| `GET /v2/libs/search` | `libraryName`, `query` (both required) | `200` JSON `{results, searchFilterApplied}` |
+| `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
+| `POST /v2/add/repo/{github,gitlab,bitbucket,git}`, `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
+
+A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
+
+## Search response
+
+`tests/fixtures/contract/libs_search.json`:
+
+```json
+{
+  "results": [
+    {
+      "id": "/owner/repo",
+      "title": "Repo",
+      "description": "One line about the library.",
+      "branch": "main",
+      "lastUpdateDate": "2026-12-22T09:30:13.782Z",
+      "state": "finalized",
+      "totalTokens": 1054464,
+      "totalSnippets": 9083,
+      "stars": 131745,
+      "trustScore": 9.7,
+      "benchmarkScore": 79.04,
+      "versions": ["v1.2.3"]
+    }
+  ],
+  "searchFilterApplied": false
+}
+```
+
+`stars`, `trustScore`, `benchmarkScore` and `source` are optional in the client's type (`stars` is `-1` upstream for sources without stars). `state` is one of `initial|finalized|error|delete`; context9 only returns `finalized` libraries. Upstream returns `200` with results even when `query` or `libraryName` is missing; context9 answers `400` (see Errors), which the upstream client never triggers because it always sends both.
+
+## Context JSON
+
+`tests/fixtures/contract/context.json`:
+
+```json
+{
+  "libraryId": "/owner/repo",
+  "codeSnippets": [
+    {
+      "codeTitle": "Title",
+      "codeDescription": "Prose before the code.",
+      "codeLanguage": "rust",
+      "codeTokens": 120,
+      "codeId": "https://github.com/owner/repo/blob/<sha>/docs/page.md#anchor",
+      "pageTitle": "Page title",
+      "codeList": [{ "language": "rust", "code": "fn main() {}" }],
+      "generationDate": "2026-12-22T09:30:13.782Z",
+      "isDynamic": false,
+      "sourceFile": "docs/page.md",
+      "rank": 1
+    }
+  ],
+  "infoSnippets": [
+    {
+      "pageId": "https://github.com/owner/repo/blob/<sha>/docs/page.md#anchor",
+      "breadcrumb": "Title",
+      "content": "A prose section.",
+      "contentTokens": 80,
+      "rank": 2
+    }
+  ]
+}
+```
+
+When a version was requested, upstream adds `"version": {"libraryId", "requested", "served", "status"}`; context9 adds the same object, with `status` `"verified"` when the requested version is served and `"fallback"` otherwise. `rank` is the 1-based position in the fused ranking across both lists. context9 puts exactly one entry in `codeList`.
+
+## Context text format
+
+`tests/fixtures/contract/context.txt` shows the layout. It differs from the draft in the M1 plan in two places, and this section wins: a blank line follows the `###` title line, and the separator is 32 dashes.
+
+Code snippet:
+
+````
+### {title}
+
+Source: {source_url}
+
+{description}
+
+```{language}
+{code}
+```
+````
+
+The `{description}` paragraph and its blank line are left out when the description is empty; with no language the fence is a bare ```` ``` ````. Info snippet:
+
+```
+### {title}
+
+Source: {source_url}
+
+{content}
+```
+
+Snippets are joined with `\n\n--------------------------------\n\n`. When the served version differs from the requested one, the text starts with `Note: version {requested} is not indexed; showing {served}.\n\n` (upstream writes its own sentence, `Version note: …`, in the same place). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
+
+## Search result text (MCP `resolve-library-id`)
+
+Each result:
+
+```
+- Title: {title}
+- Library ID: {id}
+- Description: {description}
+- Code Snippets: {totalSnippets}
+- Source Reputation: High|Medium|Low|Unknown
+- Benchmark Score: {benchmarkScore}
+```
+
+Source reputation comes from `trustScore`: `>= 7` High, `>= 4` Medium, `>= 0` Low, none or negative Unknown. `Benchmark Score` appears only when it is above 0. Results are joined with `\n----------\n`. No results: `No documentation libraries found matching your query.` (Upstream labels the ID line `Context7-compatible library ID`; ours carries no brand.)
+
+## Errors
+
+Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream client shows `message` when present, otherwise a fixed text per status.
+
+| Status | `error` | When | context9 `message` |
+| --- | --- | --- | --- |
+| 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
+| 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
+| 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
+| 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
+
+Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a normal answer for an unknown library.
+
+## MCP tools
+
+Upstream (MIT, Copyright (c) 2021 Upstash, Inc.) registers two tools; context9 keeps the names, argument names, types, required lists and annotations, and writes its own descriptions.
+
+`resolve-library-id`, title "Resolve Context7 Library ID":
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "query": { "type": "string", "description": "What to look up in the library's documentation. This is used to rank library results by relevance to what the user is trying to accomplish. The query is sent to the Context7 API for processing. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query." },
+    "libraryName": { "type": "string", "description": "Library name to search for and retrieve a Context7-compatible library ID. Use the official library name with proper punctuation — e.g., 'Next.js' instead of 'nextjs', 'Customer.io' instead of 'customerio', 'Three.js' instead of 'threejs'." }
+  },
+  "required": ["query", "libraryName"]
+}
+```
+
+`query-docs`, title "Query Documentation":
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "libraryId": { "type": "string", "description": "Exact Context7-compatible library ID (e.g., '/mongodb/docs', '/vercel/next.js', '/supabase/supabase') retrieved from 'resolve-library-id' or directly from user query in the format '/org/project' or '/org/project/version'." },
+    "query": { "type": "string", "description": "What to look up in the library's documentation, scoped to a single concept. Be specific and include relevant details, but keep each query to one topic — if the user's question spans multiple distinct concepts, make a separate call per concept instead of combining them, unless the question is about how the concepts interact. Good: 'How to set up authentication with JWT in Express.js' or 'React useEffect cleanup function examples'. Bad (too vague): 'auth' or 'hooks'. Bad (too broad): 'routing and auth and caching in Next.js'. The query is sent to the Context7 API for processing. Do not include any sensitive or confidential information such as API keys, passwords, credentials, personal data, or proprietary code in your query." },
+    "language": { "type": "string", "description": "Programming language the user is writing code in, such as 'Python', 'TypeScript', 'Go', or 'C#'. Ranks code examples in that language first. Leave it out when the language is unknown or does not apply." },
+    "version": { "type": "string", "description": "Version of the library the user's project uses or the question names, as written there, such as '15.4.3', '^15.4.3' or '14'. Pass it here, not as a suffix of libraryId. Leave it out for the latest documentation." }
+  },
+  "required": ["libraryId", "query"]
+}
+```
+
+Both tools: `annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true}`.
+
+Argument aliases the upstream server rewrites before validation (`lib/tool-args.ts`): on both tools `query` ← `userQuery`, `question`; on `query-docs` `libraryId` ← `context7CompatibleLibraryID`, `libraryID`, `libraryName`.
+
+Upstream description facts context9 keeps, in its own words: call `resolve-library-id` before `query-docs` unless the user gave an ID in the form `/org/project` or `/org/project/version`; each result lists ID, name, description, snippet count, source reputation and benchmark score; choose by name match, reputation, snippet coverage and relevance; call each tool at most 3 times per question; pass `language` when known and `version` when the project names one; the answer says which version it served.
+
+`tools/call` results are `{content: [{type: "text", text}], isError}`; `query-docs` returns the API text as is.
+
+## Conformance check
+
+Filled in by Task 10.

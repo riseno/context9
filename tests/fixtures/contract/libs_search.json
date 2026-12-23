@@ -1,0 +1,21 @@
+{
+  "results": [
+    {
+      "id": "example",
+      "title": "example",
+      "description": "example",
+      "branch": "example",
+      "lastUpdateDate": "example",
+      "state": "example",
+      "totalTokens": 1,
+      "totalSnippets": 1,
+      "stars": 1,
+      "trustScore": 1.5,
+      "benchmarkScore": 1.5,
+      "versions": [
+        "example"
+      ]
+    }
+  ],
+  "searchFilterApplied": false
+}

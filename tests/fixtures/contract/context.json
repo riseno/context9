@@ -1,0 +1,32 @@
+{
+  "libraryId": "example",
+  "codeSnippets": [
+    {
+      "codeTitle": "example",
+      "codeDescription": "example",
+      "codeLanguage": "example",
+      "codeTokens": 1,
+      "codeId": "example",
+      "pageTitle": "example",
+      "codeList": [
+        {
+          "language": "example",
+          "code": "example"
+        }
+      ],
+      "generationDate": "example",
+      "isDynamic": true,
+      "sourceFile": "example",
+      "rank": 1
+    }
+  ],
+  "infoSnippets": [
+    {
+      "pageId": "example",
+      "breadcrumb": "example",
+      "content": "example",
+      "contentTokens": 1,
+      "rank": 1
+    }
+  ]
+}
