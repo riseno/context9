@@ -15,7 +15,7 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}` (`/{host}/{owner}~{name}` off GitHub); ours, see below |
 | `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
 
-A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
+A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. A GitHub owner named `llmstxt`, `openapi` or `websites` gets the host-qualified ID `/github.com/{owner}~{name}`, as repositories on other hosts do, so it never shares an ID with an llms.txt, OpenAPI or website library. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
 
 ## Search response
 

@@ -94,6 +94,16 @@ async fn adds_and_queues(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test(app = admin)]
+async fn a_github_owner_named_websites_gets_a_host_qualified_id(app: Application) {
+    let _workflows = workflow::fake();
+
+    let response = add(&app, "github", json!({ "url": "https://github.com/websites/docs" })).await;
+
+    response.assert_status(202);
+    assert_eq!(response.json()["id"], "/github.com/websites~docs");
+}
+
+#[laravel::test(app = admin)]
 async fn duplicate_is_409_and_hosts_do_not_share_ids(app: Application) {
     let _workflows = workflow::fake();
     add(&app, "github", json!({ "url": "https://github.com/acme/demo" }))

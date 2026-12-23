@@ -391,10 +391,7 @@ async fn redirect_chain_self_and_missing_target_are_not_found(_app: Application)
         let outcome = retrieval::query_context(&request(id, "routing"), DEFAULT_TOKEN_BUDGET).await?;
         assert!(matches!(outcome, ContextOutcome::NotFound), "{id}");
     }
-    assert_eq!(
-        titles(&answer(&request("/acme/middle", "routing")).await?),
-        ["Routing"]
-    );
+    assert_eq!(titles(&answer(&request("/acme/middle", "routing")).await?), ["Routing"]);
     Ok(())
 }
 

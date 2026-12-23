@@ -197,3 +197,76 @@ async fn git_libraries_off_github_are_reslugged(_app: Application) -> laravel::R
     assert_eq!(moved.redirect_to.as_deref(), Some("/gitlab.com/acme~demo"));
     Ok(())
 }
+
+#[test]
+fn reserved_github_owners_get_host_qualified_ids() {
+    let slug = |target| register::slug_for(LibraryKind::Git, target).expect(target);
+
+    assert_eq!(slug("Websites/Docs"), "/github.com/websites~docs");
+    assert_eq!(slug("LlmsTxt/x"), "/github.com/llmstxt~x");
+    assert_eq!(slug("openapi/y"), "/github.com/openapi~y");
+    assert_eq!(slug("acme/websites"), "/acme/websites");
+    assert_eq!(slug("https://github.com/websites/docs"), "/github.com/websites~docs");
+    assert_eq!(
+        slug("https://www.github.com/websites/docs"),
+        "/github.com/websites~docs"
+    );
+    assert_eq!(slug("https://gitlab.com/websites/docs"), "/gitlab.com/websites~docs");
+}
+
+#[laravel::test]
+async fn a_website_and_a_github_owner_named_websites_coexist(_app: Application) -> laravel::Result<()> {
+    let website = register::register(LibraryKind::Website, "https://docs.example.com/", None, None)
+        .await
+        .expect("website");
+    let git = register::register(LibraryKind::Git, "websites/docs.example.com", None, None)
+        .await
+        .expect("git");
+
+    assert_eq!(website.library.slug, "/websites/docs.example.com");
+    assert_eq!(git.library.slug, "/github.com/websites~docs.example.com");
+    Ok(())
+}
+
+#[path = "../database/migrations/2026_12_26_100000_reslug_reserved_github_owners.rs"]
+mod reslug_reserved;
+
+#[laravel::test]
+async fn reserved_github_owners_are_reslugged(_app: Application) -> laravel::Result<()> {
+    let library = async |slug: &str, kind: LibraryKind, repo_url: &str| {
+        create!(Library::factory() { slug, kind, repo_url }).await
+    };
+    let github = library("/websites/docs", LibraryKind::Git, "https://github.com/Websites/Docs").await?;
+    let www = library("/openapi/spec", LibraryKind::Git, "https://www.github.com/openapi/spec").await?;
+    let mirror = library(
+        "/llmstxt/mirror",
+        LibraryKind::Git,
+        "https://git.example.com/other/thing",
+    )
+    .await?;
+    let site = library("/websites/x", LibraryKind::Website, "https://github.com/websites/x").await?;
+    let plain = library("/acme/websites", LibraryKind::Git, "https://github.com/acme/websites").await?;
+    let moved = create!(Library::factory() {
+        slug: "/acme/old",
+        kind: LibraryKind::Git,
+        repo_url: "https://github.com/acme/old",
+        redirect_to: "/websites/docs",
+    })
+    .await?;
+
+    laravel::db::transaction(async |tx| reslug_reserved::migrate(tx).await).await?;
+
+    let slug = async |library: &Library| Library::find_or_fail(library.id).await.map(|library| library.slug);
+    assert_eq!(slug(&github).await?, "/github.com/websites~docs");
+    assert_eq!(slug(&www).await?, "/github.com/openapi~spec");
+    assert_eq!(
+        slug(&mirror).await?,
+        "/llmstxt/mirror",
+        "a clone URL of its own keeps its slug"
+    );
+    assert_eq!(slug(&site).await?, "/websites/x", "a website keeps its slug");
+    assert_eq!(slug(&plain).await?, "/acme/websites");
+    let moved = Library::find_or_fail(moved.id).await?;
+    assert_eq!(moved.redirect_to.as_deref(), Some("/github.com/websites~docs"));
+    Ok(())
+}

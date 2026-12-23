@@ -10,6 +10,9 @@ use crate::models::{Library, LibraryKind, LibraryVersion};
 
 /// The longest text a `string` column holds, as a slug or a clone URL.
 pub(crate) const MAX_COLUMN_CHARS: usize = 255;
+/// The first part of the IDs of libraries that are not git repositories. A GitHub owner of one of
+/// these names gets a host-qualified ID, so the two kinds never share an ID.
+pub const NON_GIT_PREFIXES: [&str; 3] = ["llmstxt", "openapi", "websites"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum RegisterError {
@@ -35,8 +38,9 @@ pub struct Registered {
 
 /// A git repository named by `owner/name` on GitHub or by an https URL.
 pub struct Repo {
-    /// `/owner/name` on GitHub; elsewhere `/{host}/{owner}~{name}`, so no host can take a GitHub
-    /// repository's ID. Lowercase.
+    /// `/owner/name` on GitHub; elsewhere, and on GitHub for an owner named like one of the
+    /// [`NON_GIT_PREFIXES`], `/{host}/{owner}~{name}`, so no host can take a GitHub repository's
+    /// ID. Lowercase.
     pub slug: String,
     pub name: String,
     /// The https URL to clone, built from the parsed host and path.
@@ -95,11 +99,12 @@ pub async fn register(
 /// Git: [`Repo::slug`]. Otherwise a prefix for the kind and the URL's host and path, without a
 /// trailing `/llms.txt`, as lowercase letters, digits, dots and single dashes, at most 100 long.
 pub fn slug_for(kind: LibraryKind, target: &str) -> Result<String, RegisterError> {
+    let [llmstxt, openapi, websites] = NON_GIT_PREFIXES;
     let prefix = match kind {
         LibraryKind::Git => return Ok(parse_repo(target)?.slug),
-        LibraryKind::Llmstxt => "llmstxt",
-        LibraryKind::Openapi => "openapi",
-        LibraryKind::Website => "websites",
+        LibraryKind::Llmstxt => llmstxt,
+        LibraryKind::Openapi => openapi,
+        LibraryKind::Website => websites,
     };
     let url = https_url(target)?;
     let place = format!("{}{}", url.host_str().unwrap_or_default(), url.path()).to_lowercase();
@@ -182,8 +187,9 @@ pub fn parse_repo(repo: &str) -> Result<Repo, RegisterError> {
     if clone_url.len() > MAX_COLUMN_CHARS {
         return Err(invalid());
     }
+    let reserved = NON_GIT_PREFIXES.contains(&owner.to_lowercase().as_str());
     let slug = match Host::from_url(&clone_url) {
-        Host::GitHub => format!("/{owner}/{name}"),
+        Host::GitHub if !reserved => format!("/{owner}/{name}"),
         _ => format!(
             "/{}/{owner}~{name}",
             authority.strip_prefix("www.").unwrap_or(&authority)
