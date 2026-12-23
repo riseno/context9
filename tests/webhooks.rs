@@ -166,10 +166,10 @@ async fn other_events_are_ignored(app: Application) {
 
 #[laravel::test(app = hooked)]
 async fn oversized_body_is_413_before_hashing(app: Application) {
-    let body = vec![b' '; 256 * 1024 + 1];
+    let body = vec![b' '; webhooks::MAX_BODY_BYTES + 1];
     let response = deliver(&app, "push", &body, Some(&sign(&body))).await;
     response.assert_status(413);
-    let body = vec![b' '; 256 * 1024];
+    let body = vec![b' '; webhooks::MAX_BODY_BYTES];
     let response = deliver(&app, "push", &body, Some(&sign(&body))).await;
     assert_ne!(response.status(), 413);
 }

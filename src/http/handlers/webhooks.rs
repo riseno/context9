@@ -10,8 +10,9 @@ use crate::ingest::refresh::{self, RunSummary};
 use crate::ingest::register;
 use crate::models::Library;
 
-/// GitHub's deliveries stay well under this; a larger body gets a `413` before it is hashed.
-pub const MAX_BODY_BYTES: usize = 256 * 1024;
+/// Nearly every GitHub delivery fits (a large push can pass 256 KB); a larger body gets a `413`
+/// before it is hashed.
+pub const MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct Push {
