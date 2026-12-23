@@ -443,9 +443,13 @@ fn inline(text: &str) -> String {
 
 /// `:name:`content`` at the start of `text`: the role name, its content and the length.
 fn role_at(text: &str) -> Option<(&str, &str, usize)> {
-    let name_len = text[1..]
-        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_' | '.' | '+')))
-        .map(|len| len + 1)?;
+    // Only as far as the longest name, or a line of `a:a:…` scans its rest at every `:`.
+    let name_len = text
+        .bytes()
+        .skip(1)
+        .take(40)
+        .position(|c| !(c.is_ascii_alphanumeric() || matches!(c, b':' | b'-' | b'_' | b'.' | b'+')))?
+        + 1;
     if !(3..=40).contains(&name_len) || !text[..name_len].ends_with(':') || !text[name_len..].starts_with('`') {
         return None;
     }

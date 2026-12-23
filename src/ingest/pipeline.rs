@@ -4,7 +4,7 @@
 use context9_parser::{ParseOptions, SnippetKind};
 use laravel::db::{self, Vector, values};
 use laravel::model::{create, update};
-use laravel::workflow;
+use laravel::{task, workflow};
 use laravel_ai::{Embedder, Input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -195,16 +195,22 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         };
         for file in &fetch.files {
             // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
-            let bytes = files::read_bounded(&file.abs, file.bytes.max(max_file_bytes))?;
-            // ponytail: parses on the worker's async thread; move to spawn_blocking if large docs stall it.
-            let text = String::from_utf8_lossy(&bytes);
-            let parsed = context9_parser::parse(file.format, &file.path, &text, &ParseOptions::default());
+            let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
+            let (format, path) = (file.format, file.path.clone());
+            // Reading and parsing hostile input is blocking work, kept off the worker's async thread.
+            let (content_hash, parsed) = task::spawn_blocking(move || -> laravel::Result<_> {
+                let bytes = files::read_bounded(&abs, max_bytes)?;
+                let text = String::from_utf8_lossy(&bytes);
+                let parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
+                Ok((sha256(&bytes), parsed))
+            })
+            .await??;
             let document = create!(Document {
                 library_version_id: version_id,
                 generation,
                 path: &file.path,
                 kind: file.format.as_str(),
-                content_hash: sha256(&bytes),
+                content_hash,
                 bytes: i64::try_from(file.bytes).unwrap_or(i64::MAX),
                 title: parsed.title.clone(),
             })

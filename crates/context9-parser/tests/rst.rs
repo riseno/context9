@@ -162,3 +162,18 @@ fn huge_and_deep_inputs_are_fast() {
     assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
     assert_eq!(doc.snippets.len(), 1);
 }
+
+#[test]
+fn a_line_of_colons_is_linear() {
+    // Every `:` starts a role candidate whose name runs to the end of the line.
+    let line = "a:".repeat(50_000);
+    let started = Instant::now();
+    let doc = parse_rst(&format!("Title\n=====\n\n{line}\n"), &ParseOptions::default());
+    assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    assert!(!doc.snippets.is_empty());
+    let role = parse_rst(
+        "Call :py:func:`run` to start the server and serve requests.\n",
+        &ParseOptions::default(),
+    );
+    assert!(all_text(&role).contains("`run`"), "{}", all_text(&role));
+}
