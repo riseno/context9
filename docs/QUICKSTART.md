@@ -138,7 +138,7 @@ Set `GITHUB_TOKEN` (a token without scopes is enough) to raise the GitHub API fr
 - The clone byte cap is polled every 200 ms and checked again after the clone, so a very fast transfer can overshoot the cap before git is stopped, but the clone then still fails.
 - Crawls are sequential, stay on one origin and skip URLs with query strings; sites rendered by JavaScript are not supported.
 - `context9.json`'s `branch` is warned about and not applied, and `rules` are stored but not shown to agents yet.
-- Nested GitLab subgroups, AsciiDoc and docs extracted from code comments are not supported.
+- Nested GitLab subgroups, AsciiDoc, reStructuredText kept in `.txt` files (as Django's docs are, so `/django/django` indexes only its few `.md` and `.rst` files) and docs extracted from code comments are not supported.
 - The language boost's size and one `UPDATE` per embedded snippet (review #17) are left for M4.
 - Refresh checks run one at a time, and a tag version is checked weekly although tags rarely move.
 - Only the names in `ECOSYSTEMS` (`src/ondemand/source.rs`) are asked of their own registry. Any other name that several registries know as different repositories goes to the most starred; a tie, a host without stars or a GitHub API out of requests answers nothing, so ask for the library by ID instead. Package downloads are not compared: the registries count them differently and PyPI gives none.
