@@ -69,3 +69,18 @@ pub async fn seed_demo() -> laravel::Result<()> {
     }
     Ok(())
 }
+
+/// `len` deterministic pseudo-random characters from a 64-character alphabet, which zlib can't
+/// shrink much, so a repository of them transfers about as many bytes as it holds.
+pub fn noise(len: usize) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            char::from(alphabet[(state >> 58) as usize])
+        })
+        .collect()
+}

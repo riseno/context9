@@ -1,15 +1,14 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
 use std::ffi::OsString;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
+use laravel::task;
 use laravel::time::ToSpan;
 
 use crate::config::ingest::Ingest;
-use crate::ingest::license;
+use crate::ingest::{files, license, net};
 
 /// A shallow clone that is deleted when dropped.
 #[derive(Debug)]
@@ -37,7 +36,7 @@ const SKIPPED_DIRS: [&str; 5] = [".git", "node_modules", "vendor", "target", "di
 
 /// The commit `git_ref` (a branch or tag; `None` for the default branch) points at, and the ref's name.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
-    let config = ingest_config();
+    let config = Ingest::current();
     check_url(url, &config).await?;
     let mut args = vec!["ls-remote", "--symref", "--", url];
     args.extend(git_ref.map_or(vec!["HEAD"], |name| vec![name]));
@@ -68,7 +67,7 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
 /// credential prompts off. Only blobs within the file size cap are fetched, and only the files
 /// ingestion reads are checked out.
 pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<Checkout> {
-    let config = ingest_config();
+    let config = Ingest::current();
     check_url(url, &config).await?;
     let dir = work_dir(&config).join(laravel::str::ulid().to_string().to_lowercase());
     let mut checkout = Checkout {
@@ -85,7 +84,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         args.extend(["--branch", name]);
     }
     args.extend(["--", url, &dir]);
-    run_git(&config, args).await?;
+    clone_within_cap(&config, args, &checkout.dir).await?;
     check_out_docs(&config, &dir).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
@@ -105,7 +104,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
 /// The checkout's Markdown files, sorted by path. Skips vendored directories, symlinks and files
 /// over the size cap; fails when the file count or total size is over its cap.
 pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
-    let config = ingest_config();
+    let config = Ingest::current();
     let mut files = Vec::new();
     let mut total = 0;
     let mut pending = vec![checkout.dir.clone()];
@@ -146,10 +145,6 @@ pub fn doc_files(checkout: &Checkout) -> laravel::Result<Vec<DocFile>> {
     Ok(files)
 }
 
-fn ingest_config() -> Ingest {
-    laravel::config().section::<Ingest>().clone()
-}
-
 fn work_dir(config: &Ingest) -> PathBuf {
     laravel::config().app.base_path.join(&config.work_dir)
 }
@@ -185,7 +180,7 @@ async fn check_out_docs(config: &Ingest, dir: &str) -> laravel::Result<()> {
 
 async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
     let local = url.starts_with("file://") || url.starts_with('/');
-    if config.allow_local && (local || url.starts_with("https://")) {
+    if config.allow_local && local {
         return Ok(());
     }
     if !url.starts_with("https://") {
@@ -193,35 +188,47 @@ async fn check_url(url: &str, config: &Ingest) -> laravel::Result<()> {
             "repository URLs must start with https://, got `{url}`"
         )));
     }
-    let parsed =
-        Url::parse(url).map_err(|error| laravel::Error::msg(format!("invalid repository URL `{url}`: {error}")))?;
-    let host = parsed.host_str().unwrap_or_default();
-    let port = parsed.port_or_known_default().unwrap_or(443);
     // ponytail: git resolves the host again, so DNS rebinding can slip past this check; pin the
     // address with `http.curloptResolve` before public submissions open.
-    let mut addresses = tokio::net::lookup_host((host.trim_start_matches('[').trim_end_matches(']'), port)).await?;
-    if addresses.any(|address| is_private(address.ip())) {
-        return Err(laravel::Error::msg(format!(
-            "repository host `{host}` is a private or local address"
-        )));
+    net::check_url(url).await?;
+    Ok(())
+}
+
+/// Runs the clone, stopping it once `dir` holds more than `INGEST_MAX_CLONE_BYTES`.
+// ponytail: the size is polled every 200 ms, so a fast transfer can pass the cap before the kill;
+// the check after git exits still fails the clone. Measure the pack stream instead if that matters.
+async fn clone_within_cap(config: &Ingest, args: Vec<&str>, dir: &Path) -> laravel::Result<()> {
+    let exceeds = || laravel::Error::msg(format!("repository transfer exceeds {} bytes", config.max_clone_bytes));
+    let clone = git(config, args)?.start()?;
+    while clone.running() {
+        task::sleep(200.milliseconds()).await;
+        // Git renames files as it writes; a failed measurement is retried on the next poll.
+        if size_of(dir).await.unwrap_or(0) > config.max_clone_bytes {
+            clone.stop(1.seconds()).await?;
+            return Err(exceeds());
+        }
+    }
+    clone.wait().await?.ensure_successful()?;
+    if size_of(dir).await? > config.max_clone_bytes {
+        return Err(exceeds());
     }
     Ok(())
 }
 
-fn is_private(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified(),
-        IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
-            Some(ip) => is_private(IpAddr::V4(ip)),
-            None => ip.is_loopback() || ip.is_unspecified() || ip.is_unique_local() || ip.is_unicast_link_local(),
-        },
-    }
+async fn size_of(dir: &Path) -> laravel::Result<u64> {
+    let dir = dir.to_path_buf();
+    Ok(task::spawn_blocking(move || files::dir_size(&dir)).await??)
 }
 
-/// Runs `git` with the system and global config ignored, an empty `HOME`, no inherited
-/// environment, only the https (and, when allowed, file) transports, no redirects, no symlinks
-/// and no lazy fetches of blobs a filtered clone left out. Returns stdout.
 async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
+    let result = git(config, args)?.run().await?.ensure_successful()?;
+    Ok(result.output().into_owned())
+}
+
+/// `git` with the system and global config ignored, an empty `HOME`, no inherited environment,
+/// only the https (and, when allowed, file) transports, no redirects, no symlinks and no lazy
+/// fetches of blobs a filtered clone left out.
+fn git(config: &Ingest, args: Vec<&str>) -> laravel::Result<Process> {
     let home = work_dir(config).join("home");
     std::fs::create_dir_all(&home)?;
     let mut command: Vec<OsString> = ["git", "-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never"]
@@ -236,7 +243,7 @@ async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
     command.extend(args.into_iter().map(OsString::from));
 
     let timeout = i64::try_from(config.clone_timeout_seconds).unwrap_or(i64::MAX);
-    let result = Process::new(command)
+    Ok(Process::new(command)
         .without_inheriting_env()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", home)
@@ -245,11 +252,7 @@ async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_LITERAL_PATHSPECS", "1")
-        .timeout(timeout.seconds())
-        .run()
-        .await?
-        .ensure_successful()?;
-    Ok(result.output().into_owned())
+        .timeout(timeout.seconds()))
 }
 
 fn is_markdown(path: &Path) -> bool {

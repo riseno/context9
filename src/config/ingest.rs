@@ -17,4 +17,18 @@ pub struct Ingest {
     pub max_file_bytes: u64,
     #[env("INGEST_MAX_TOTAL_BYTES", default = 50_000_000)]
     pub max_total_bytes: u64,
+    /// The most a clone may transfer and write to disk.
+    #[env("INGEST_MAX_CLONE_BYTES", default = 200_000_000)]
+    pub max_clone_bytes: u64,
+    /// Per HTTP request, redirect hops counted separately.
+    #[env("INGEST_HTTP_TIMEOUT_SECONDS", default = 15)]
+    pub http_timeout_seconds: u64,
+    #[env("INGEST_MAX_REDIRECTS", default = 5)]
+    pub max_redirects: usize,
+}
+
+impl Ingest {
+    pub fn current() -> Ingest {
+        laravel::config().section::<Ingest>().clone()
+    }
 }

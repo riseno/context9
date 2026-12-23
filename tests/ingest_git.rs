@@ -6,8 +6,8 @@ use std::process::Command;
 
 use app::ingest::{git, license};
 use laravel::testing::prelude::*;
-use support::MIT;
 use support::git::Repo;
+use support::{MIT, noise};
 
 fn repo() -> Repo {
     Repo::new(&[
@@ -34,6 +34,17 @@ fn remote_only() -> Application {
     app::testing::configure()
         .with_env("INGEST_ALLOW_LOCAL", "false")
         .create()
+}
+
+fn small_transfer_cap() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_MAX_CLONE_BYTES", "100000")
+        .with_env("INGEST_WORK_DIR", scratch_dir().to_string_lossy())
+        .create()
+}
+
+fn scratch_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("context9-transfer-cap")
 }
 
 fn one_second_timeout() -> Application {
@@ -198,4 +209,22 @@ fn license_detects_mit_and_returns_none_for_unknown() {
     assert_eq!(license::detect(&dir), None);
 
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[laravel::test(app = small_transfer_cap)]
+async fn clone_over_the_transfer_cap_errors_and_cleans_up(_app: Application) {
+    // Three different 400 KB blobs, each under the blob cap, so git can't delta them away.
+    let text = noise(1_200_000);
+    let (a, rest) = text.split_at(400_000);
+    let (b, c) = rest.split_at(400_000);
+    let repo = Repo::new(&[("docs/a.md", a), ("docs/b.md", b), ("docs/c.md", c)]);
+
+    let error = git::clone_shallow(&repo.url(), None).await.expect_err("over the cap");
+    assert!(error.to_string().contains("exceeds"), "{error}");
+    let left: Vec<_> = std::fs::read_dir(scratch_dir())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name != "home")
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
 }

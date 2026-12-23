@@ -11,8 +11,9 @@ use laravel_ai::{Embedder, Input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::config::ingest::Ingest;
 use crate::ingest::git::{self, Checkout, DocFile};
-use crate::ingest::license;
+use crate::ingest::{files, license};
 use crate::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -93,6 +94,7 @@ pub async fn stage(
     generation: i32,
 ) -> laravel::Result<Staged> {
     let base = library.repo_url.trim_end_matches('/').trim_end_matches(".git");
+    let max_file_bytes = Ingest::current().max_file_bytes;
     db::transaction(async |_| {
         let mut staged = Staged {
             generation,
@@ -100,7 +102,7 @@ pub async fn stage(
             ..Staged::default()
         };
         for file in files {
-            let bytes = std::fs::read(&file.abs)?;
+            let bytes = files::read_bounded(&file.abs, max_file_bytes)?;
             // ponytail: parses on the worker's async thread; move to spawn_blocking if large docs stall it.
             let parsed = parse_markdown(&String::from_utf8_lossy(&bytes), &ParseOptions::default());
             let document = create!(Document {
@@ -256,8 +258,9 @@ fn embedding_text(snippet: &Snippet) -> String {
 
 /// The README's first prose paragraph, skipping badges, images, HTML, lists, tables and quotes.
 fn readme_summary(path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(path).ok()?;
-    let doc = parse_markdown(&text, &ParseOptions::default());
+    let max_file_bytes = Ingest::current().max_file_bytes;
+    let text = files::read_bounded(path, max_file_bytes).ok()?;
+    let doc = parse_markdown(&String::from_utf8_lossy(&text), &ParseOptions::default());
     let paragraph = doc
         .snippets
         .iter()
