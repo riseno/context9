@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "serde",
+    "max_version": "1.0.230",
+    "repository": "https://github.com/serde-rs/serde",
+    "homepage": "https://serde.rs",
+    "documentation": "https://docs.rs/serde"
+  }
+}

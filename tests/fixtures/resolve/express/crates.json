@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "express",
+    "max_version": "0.0.2",
+    "repository": "https://github.com/express-rs/express",
+    "homepage": null,
+    "documentation": null
+  }
+}

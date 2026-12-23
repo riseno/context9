@@ -1,0 +1,9 @@
+{
+  "name": "ripgrep",
+  "version": "0.3.1",
+  "repository": {
+    "url": "git+https://github.com/pithings/ripgrep-node.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/pithings/ripgrep-node#readme"
+}

@@ -1,0 +1,10 @@
+{
+  "info": {
+    "name": "nokogiri",
+    "version": "0.2.2",
+    "home_page": "https://github.com/nat-chan/nokogiri",
+    "project_urls": {
+      "Homepage": "https://github.com/nat-chan/nokogiri"
+    }
+  }
+}

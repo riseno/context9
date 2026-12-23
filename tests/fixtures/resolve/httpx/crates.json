@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "httpx",
+    "max_version": "0.0.1",
+    "repository": "https://github.com/httpx-rs/httpx-rs",
+    "homepage": "https://github.com/httpx-rs/",
+    "documentation": null
+  }
+}

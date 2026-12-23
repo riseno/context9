@@ -1,0 +1,9 @@
+{
+  "name": "devise",
+  "version": "1.0.9",
+  "repository": {
+    "url": "git+https://github.com/saan1984/devise.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/saan1984/devise#readme"
+}

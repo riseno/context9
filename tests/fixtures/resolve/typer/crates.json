@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "typer",
+    "max_version": "0.1.1",
+    "repository": "https://github.com/curiosus-stefan/typer",
+    "homepage": null,
+    "documentation": null
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "httpx",
+  "version": "1.10.0",
+  "homepage_uri": "https://honeyryderchuck.gitlab.io/httpx/",
+  "source_code_uri": "https://gitlab.com/os85/httpx",
+  "bug_tracker_uri": "https://gitlab.com/os85/httpx/issues",
+  "documentation_uri": "https://honeyryderchuck.gitlab.io/httpx/rdoc/"
+}

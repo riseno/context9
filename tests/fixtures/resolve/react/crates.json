@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "react",
+    "max_version": "0.1.0",
+    "repository": "https://github.com/camjackson/react-rs",
+    "homepage": null,
+    "documentation": null
+  }
+}

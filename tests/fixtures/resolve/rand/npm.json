@@ -1,0 +1,9 @@
+{
+  "name": "rand",
+  "version": "0.0.4",
+  "repository": {
+    "url": "git://github.com/kaleb/js-rand.git",
+    "type": "git"
+  },
+  "homepage": null
+}

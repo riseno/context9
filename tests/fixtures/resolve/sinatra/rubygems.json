@@ -1,0 +1,8 @@
+{
+  "name": "sinatra",
+  "version": "4.2.2",
+  "homepage_uri": "http://sinatrarb.com/",
+  "source_code_uri": "https://github.com/sinatra/sinatra",
+  "bug_tracker_uri": "https://github.com/sinatra/sinatra/issues",
+  "documentation_uri": "https://www.rubydoc.info/gems/sinatra"
+}

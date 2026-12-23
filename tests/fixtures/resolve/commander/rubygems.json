@@ -1,0 +1,8 @@
+{
+  "name": "commander",
+  "version": "6.0.0",
+  "homepage_uri": "https://github.com/commander-rb/commander",
+  "source_code_uri": "https://github.com/commander-rb/commander/tree/v6.0.0",
+  "bug_tracker_uri": "https://github.com/commander-rb/commander/issues",
+  "documentation_uri": "https://www.rubydoc.info/gems/commander/6.0.0"
+}

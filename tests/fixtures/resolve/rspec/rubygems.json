@@ -1,0 +1,8 @@
+{
+  "name": "rspec",
+  "version": "3.13.2",
+  "homepage_uri": "https://rspec.info",
+  "source_code_uri": "https://github.com/rspec/rspec/tree/rspec-v3.13.2/rspec",
+  "bug_tracker_uri": "https://github.com/rspec/rspec/issues",
+  "documentation_uri": "https://rspec.info/documentation/"
+}

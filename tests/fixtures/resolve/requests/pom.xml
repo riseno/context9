@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns="http://maven.apache.org/POM/4.0.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.byteshaft.requests</groupId>
+  <artifactId>requests</artifactId>
+  <version>0.5.2</version>
+  <packaging>aar</packaging>
+  <name>Requests</name>
+  <description>XmlHttpRequest for Android</description>
+  <url>https://github.com/byteShaft/requests</url>
+  <licenses>
+    <license>
+      <name>The GNU General Public License, Version 3.0</name>
+      <url>https://www.gnu.org/licenses/gpl-3.0.txt</url>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>byteShaft</id>
+      <name>byteShaft Services</name>
+      <email>byteshaft@gmail.com</email>
+    </developer>
+  </developers>
+  <scm>
+    <connection>https://github.com/byteShaft/requests.git</connection>
+    <developerConnection>https://github.com/byteShaft/requests.git</developerConnection>
+    <url>https://github.com/byteShaft/requests</url>
+  </scm>

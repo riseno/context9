@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "fastapi",
+    "max_version": "0.1.1",
+    "repository": "https://github.com/nxpkg/fastapi",
+    "homepage": null,
+    "documentation": null
+  }
+}

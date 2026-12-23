@@ -1,0 +1,9 @@
+{
+  "name": "flask",
+  "version": "0.2.10",
+  "repository": {
+    "url": "git+https://github.com/jaradlight/flask.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/jaradlight/flask"
+}

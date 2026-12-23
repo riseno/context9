@@ -1,0 +1,8 @@
+{
+  "name": "nokogiri",
+  "version": "1.19.7",
+  "homepage_uri": "https://nokogiri.org",
+  "source_code_uri": "https://github.com/sparklemotion/nokogiri",
+  "bug_tracker_uri": "https://github.com/sparklemotion/nokogiri/issues",
+  "documentation_uri": "https://nokogiri.org/rdoc/index.html"
+}

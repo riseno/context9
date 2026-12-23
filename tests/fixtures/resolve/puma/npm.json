@@ -1,0 +1,9 @@
+{
+  "name": "puma",
+  "version": "4.0.0",
+  "repository": {
+    "url": "git+https://github.com/lyfeyaj/puma.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/lyfeyaj/puma#readme"
+}

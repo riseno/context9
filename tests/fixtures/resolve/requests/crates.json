@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "requests",
+    "max_version": "0.0.30",
+    "repository": "https://gitlab.com/imp/requests-rs.git",
+    "homepage": "https://gitlab.com/imp/requests-rs",
+    "documentation": "https://docs.rs/requests"
+  }
+}

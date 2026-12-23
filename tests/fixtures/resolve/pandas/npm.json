@@ -1,0 +1,9 @@
+{
+  "name": "pandas",
+  "version": "0.0.3",
+  "repository": {
+    "url": "git://github.com/fivetanley/pandas.git",
+    "type": "git"
+  },
+  "homepage": null
+}

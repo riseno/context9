@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "pillow",
+    "max_version": "0.4.3",
+    "repository": "https://github.com/SummaryPuppet/pillow_framework",
+    "homepage": "https://github.com/SummaryPuppet/pillow_framework",
+    "documentation": "https://github.com/SummaryPuppet/pillow_framework"
+  }
+}

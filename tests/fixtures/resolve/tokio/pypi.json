@@ -1,0 +1,10 @@
+{
+  "info": {
+    "name": "tokio",
+    "version": "0.2.0",
+    "home_page": "https://github.com/PyO3/tokio/",
+    "project_urls": {
+      "Homepage": "https://github.com/PyO3/tokio/"
+    }
+  }
+}

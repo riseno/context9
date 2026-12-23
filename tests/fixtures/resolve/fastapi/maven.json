@@ -1,0 +1,18 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "cn.wekture:fastapi",
+        "g": "cn.wekture",
+        "a": "fastapi",
+        "latestVersion": "0.0.1"
+      },
+      {
+        "id": "com.souher:fastapi",
+        "g": "com.souher",
+        "a": "fastapi",
+        "latestVersion": "1.2.22"
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "commander",
+    "max_version": "0.1.5",
+    "repository": "https://github.com/tickbh/Commander",
+    "homepage": "https://github.com/tickbh/Commander",
+    "documentation": null
+  }
+}

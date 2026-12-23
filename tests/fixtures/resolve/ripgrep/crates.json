@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "ripgrep",
+    "max_version": "16.0.0",
+    "repository": "https://github.com/BurntSushi/ripgrep",
+    "homepage": null,
+    "documentation": "https://github.com/BurntSushi/ripgrep"
+  }
+}

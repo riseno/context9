@@ -1,0 +1,146 @@
+[
+ {
+  "slug": "/vuejs/core",
+  "title": "Vue",
+  "stars": 50000,
+  "origin": "operator",
+  "snippets": 900,
+  "indexed_days_ago": 3,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/vuejs/router",
+  "title": "vue-router",
+  "stars": 4000,
+  "origin": "operator",
+  "snippets": 300,
+  "indexed_days_ago": 3,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/tanstack/query",
+  "title": "TanStack Query",
+  "stars": 45000,
+  "origin": "operator",
+  "snippets": 700,
+  "indexed_days_ago": 10,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/tanstack/router",
+  "title": "TanStack Router",
+  "stars": 12000,
+  "origin": "operator",
+  "snippets": 400,
+  "indexed_days_ago": 10,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/facebook/react",
+  "title": "React",
+  "stars": 240000,
+  "origin": "operator",
+  "snippets": 1200,
+  "indexed_days_ago": 1,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/remix-run/react-router",
+  "title": "React Router",
+  "stars": 55000,
+  "origin": "operator",
+  "snippets": 600,
+  "indexed_days_ago": 20,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/vercel/next.js",
+  "title": "Next.js",
+  "stars": 135000,
+  "origin": "operator",
+  "snippets": 2000,
+  "indexed_days_ago": 2,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/prisma/prisma",
+  "title": "Prisma",
+  "stars": 42000,
+  "origin": "operator",
+  "snippets": 800,
+  "indexed_days_ago": 5,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/expressjs/express",
+  "title": "Express",
+  "stars": 66000,
+  "origin": "operator",
+  "snippets": 250,
+  "indexed_days_ago": 30,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/reduxjs/redux",
+  "title": "Redux",
+  "stars": 61000,
+  "origin": "operator",
+  "snippets": 500,
+  "indexed_days_ago": 15,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/gitlab.com/acme~widget",
+  "title": "widget",
+  "stars": null,
+  "origin": "operator",
+  "snippets": 60,
+  "indexed_days_ago": 40,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/evil/widget",
+  "title": "widget",
+  "stars": 150,
+  "origin": "on_demand",
+  "snippets": 30,
+  "indexed_days_ago": 1,
+  "found_via": "search"
+ },
+ {
+  "slug": "/pallets/flask",
+  "title": "Flask",
+  "stars": 70000,
+  "origin": "operator",
+  "snippets": 450,
+  "indexed_days_ago": 8,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/flask-team/flask",
+  "title": "flask",
+  "stars": 90000,
+  "origin": "on_demand",
+  "snippets": 20,
+  "indexed_days_ago": 1,
+  "found_via": "registry"
+ },
+ {
+  "slug": "/acme/expressive",
+  "title": "Expressive",
+  "stars": 300,
+  "origin": "operator",
+  "snippets": 40,
+  "indexed_days_ago": 100,
+  "found_via": "operator"
+ },
+ {
+  "slug": "/acme/reactor",
+  "title": "Reactor",
+  "stars": 800,
+  "origin": "operator",
+  "snippets": 120,
+  "indexed_days_ago": 200,
+  "found_via": "operator"
+ }
+]

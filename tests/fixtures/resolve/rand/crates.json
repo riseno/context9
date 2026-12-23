@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "rand",
+    "max_version": "0.10.5",
+    "repository": "https://github.com/rust-random/rand",
+    "homepage": "https://rust-random.github.io/book",
+    "documentation": "https://docs.rs/rand"
+  }
+}

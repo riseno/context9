@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "puma",
+    "max_version": "0.0.3",
+    "repository": null,
+    "homepage": null,
+    "documentation": null
+  }
+}

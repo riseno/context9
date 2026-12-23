@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "reqwest",
+    "max_version": "0.13.5",
+    "repository": "https://github.com/seanmonstar/reqwest",
+    "homepage": null,
+    "documentation": "https://docs.rs/reqwest"
+  }
+}

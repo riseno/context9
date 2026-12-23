@@ -1,0 +1,12 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.webjars.npm:reqwest",
+        "g": "org.webjars.npm",
+        "a": "reqwest",
+        "latestVersion": "2.0.5"
+      }
+    ]
+  }
+}

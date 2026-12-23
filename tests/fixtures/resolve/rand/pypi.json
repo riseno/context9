@@ -1,0 +1,11 @@
+{
+  "info": {
+    "name": "rand",
+    "version": "0.3.0",
+    "home_page": "https://github.com/kororo/rand",
+    "project_urls": {
+      "Homepage": "https://github.com/kororo/rand",
+      "Repository": "https://github.com/kororo/rand"
+    }
+  }
+}

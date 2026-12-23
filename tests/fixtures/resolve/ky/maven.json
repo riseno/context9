@@ -1,0 +1,18 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.mvnpm:ky",
+        "g": "org.mvnpm",
+        "a": "ky",
+        "latestVersion": "1.8.0"
+      },
+      {
+        "id": "org.webjars.npm:ky",
+        "g": "org.webjars.npm",
+        "a": "ky",
+        "latestVersion": "0.33.3"
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "pillow",
+  "version": "0.0.9",
+  "repository": {
+    "url": "git://github.com/hugowindisch/pillow.git",
+    "type": "git"
+  },
+  "homepage": null
+}

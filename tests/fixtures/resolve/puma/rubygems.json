@@ -1,0 +1,8 @@
+{
+  "name": "puma",
+  "version": "8.2.1",
+  "homepage_uri": "https://puma.io",
+  "source_code_uri": "https://github.com/puma/puma",
+  "bug_tracker_uri": "https://github.com/puma/puma/issues",
+  "documentation_uri": null
+}

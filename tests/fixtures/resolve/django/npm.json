@@ -1,0 +1,9 @@
+{
+  "name": "django",
+  "version": "1.0.0",
+  "repository": {
+    "url": "git+https://github.com/npm/security-holder.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/npm/security-holder#readme"
+}

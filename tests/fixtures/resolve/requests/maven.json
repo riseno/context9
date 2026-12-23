@@ -1,0 +1,24 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "net.dongliu:requests",
+        "g": "net.dongliu",
+        "a": "requests",
+        "latestVersion": "5.0.8"
+      },
+      {
+        "id": "com.byteshaft.requests:requests",
+        "g": "com.byteshaft.requests",
+        "a": "requests",
+        "latestVersion": "0.5.2"
+      },
+      {
+        "id": "cn.networklab:requests",
+        "g": "cn.networklab",
+        "a": "requests",
+        "latestVersion": "1.0.1"
+      }
+    ]
+  }
+}

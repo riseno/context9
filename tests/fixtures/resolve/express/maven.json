@@ -1,0 +1,30 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.webjars.npm:express",
+        "g": "org.webjars.npm",
+        "a": "express",
+        "latestVersion": "5.1.0"
+      },
+      {
+        "id": "org.mvnpm:express",
+        "g": "org.mvnpm",
+        "a": "express",
+        "latestVersion": "5.1.0"
+      },
+      {
+        "id": "org.mvnpm.at.types:express",
+        "g": "org.mvnpm.at.types",
+        "a": "express",
+        "latestVersion": "5.0.1"
+      },
+      {
+        "id": "com.contedevel:express",
+        "g": "com.contedevel",
+        "a": "express",
+        "latestVersion": "1.0.2"
+      }
+    ]
+  }
+}

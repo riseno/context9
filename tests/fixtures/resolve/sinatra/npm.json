@@ -1,0 +1,9 @@
+{
+  "name": "sinatra",
+  "version": "0.0.5",
+  "repository": {
+    "url": "git+https://github.com/websperts/sinatra.js.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/websperts/sinatra.js"
+}

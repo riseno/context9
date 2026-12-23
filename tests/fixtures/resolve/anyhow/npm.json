@@ -1,0 +1,9 @@
+{
+  "name": "anyhow",
+  "version": "4.0.2",
+  "repository": {
+    "url": "git+https://github.com/igoramadas/anyhow.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/igoramadas/anyhow#readme"
+}

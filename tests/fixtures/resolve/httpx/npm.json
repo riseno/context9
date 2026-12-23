@@ -1,0 +1,9 @@
+{
+  "name": "httpx",
+  "version": "3.0.1",
+  "repository": {
+    "url": "git+https://github.com/JacksonTian/httpx.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/JacksonTian/httpx"
+}

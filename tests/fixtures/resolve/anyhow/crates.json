@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "anyhow",
+    "max_version": "1.0.105",
+    "repository": "https://github.com/dtolnay/anyhow",
+    "homepage": null,
+    "documentation": "https://docs.rs/anyhow"
+  }
+}

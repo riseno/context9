@@ -1,0 +1,9 @@
+{
+  "name": "click",
+  "version": "0.1.0",
+  "repository": {
+    "url": "git://github.com/uggedal/click.git",
+    "type": "git"
+  },
+  "homepage": null
+}

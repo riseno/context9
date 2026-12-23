@@ -1,0 +1,9 @@
+{
+  "name": "tokio",
+  "version": "0.1.2",
+  "repository": {
+    "url": "https://github.com/egoist/tokio.git",
+    "type": "git"
+  },
+  "homepage": null
+}

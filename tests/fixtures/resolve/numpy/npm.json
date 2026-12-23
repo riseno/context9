@@ -1,0 +1,9 @@
+{
+  "name": "numpy",
+  "version": "0.0.1",
+  "repository": {
+    "url": "git+https://github.com/tensjs/numpy.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/tensjs/numpy#readme"
+}

@@ -1,0 +1,12 @@
+{
+  "info": {
+    "name": "ripgrep",
+    "version": "15.1.0",
+    "home_page": "https://github.com/BurntSushi/ripgrep",
+    "project_urls": {
+      "Documentation": "https://github.com/BurntSushi/ripgrep",
+      "Homepage": "https://github.com/BurntSushi/ripgrep",
+      "Repository": "https://github.com/BurntSushi/ripgrep"
+    }
+  }
+}

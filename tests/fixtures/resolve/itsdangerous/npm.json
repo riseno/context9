@@ -1,0 +1,9 @@
+{
+  "name": "itsdangerous",
+  "version": "0.0.1",
+  "repository": {
+    "url": "git+https://github.com/hbrls/itsdangerous.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/hbrls/itsdangerous#readme"
+}

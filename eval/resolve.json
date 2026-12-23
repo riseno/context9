@@ -1,0 +1,308 @@
+[
+ {
+  "name": "vue-router",
+  "query": "how do I get started",
+  "expect": "/vuejs/router",
+  "group": "ranking"
+ },
+ {
+  "name": "vue",
+  "query": "how do I get started",
+  "expect": "/vuejs/core",
+  "group": "ranking"
+ },
+ {
+  "name": "react",
+  "query": "how do I get started",
+  "expect": "/facebook/react",
+  "group": "ranking"
+ },
+ {
+  "name": "react-router",
+  "query": "how do I get started",
+  "expect": "/remix-run/react-router",
+  "group": "ranking"
+ },
+ {
+  "name": "next.js",
+  "query": "how do I get started",
+  "expect": "/vercel/next.js",
+  "group": "ranking"
+ },
+ {
+  "name": "tanstack query",
+  "query": "how do I get started",
+  "expect": "/tanstack/query",
+  "group": "ranking"
+ },
+ {
+  "name": "tanstack router",
+  "query": "how do I get started",
+  "expect": "/tanstack/router",
+  "group": "ranking"
+ },
+ {
+  "name": "prisma",
+  "query": "how do I get started",
+  "expect": "/prisma/prisma",
+  "group": "ranking"
+ },
+ {
+  "name": "express",
+  "query": "how do I get started",
+  "expect": "/expressjs/express",
+  "group": "ranking"
+ },
+ {
+  "name": "redux",
+  "query": "how do I get started",
+  "expect": "/reduxjs/redux",
+  "group": "ranking"
+ },
+ {
+  "name": "widget",
+  "query": "how do I get started",
+  "expect": "/gitlab.com/acme~widget",
+  "group": "operator-vs-ondemand"
+ },
+ {
+  "name": "flask",
+  "query": "how do I get started",
+  "expect": "/pallets/flask",
+  "group": "operator-vs-ondemand"
+ },
+ {
+  "name": "attrs",
+  "query": "how do I get started",
+  "expect": "/python-attrs/attrs",
+  "group": "source"
+ },
+ {
+  "name": "black",
+  "query": "how do I get started",
+  "expect": "/psf/black",
+  "group": "source"
+ },
+ {
+  "name": "click",
+  "query": "how do I get started",
+  "expect": "/pallets/click",
+  "group": "source"
+ },
+ {
+  "name": "django",
+  "query": "how do I get started",
+  "expect": "/django/django",
+  "group": "source"
+ },
+ {
+  "name": "express",
+  "query": "how do I get started",
+  "expect": "/expressjs/express",
+  "group": "source"
+ },
+ {
+  "name": "fastapi",
+  "query": "how do I get started",
+  "expect": "/fastapi/fastapi",
+  "group": "source"
+ },
+ {
+  "name": "flask",
+  "query": "how do I get started",
+  "expect": "/pallets/flask",
+  "group": "source"
+ },
+ {
+  "name": "httpx",
+  "query": "how do I get started",
+  "expect": "/encode/httpx",
+  "group": "source"
+ },
+ {
+  "name": "markupsafe",
+  "query": "how do I get started",
+  "expect": "/pallets/markupsafe",
+  "group": "source"
+ },
+ {
+  "name": "numpy",
+  "query": "how do I get started",
+  "expect": "/numpy/numpy",
+  "group": "source"
+ },
+ {
+  "name": "pandas",
+  "query": "how do I get started",
+  "expect": "/pandas-dev/pandas",
+  "group": "source"
+ },
+ {
+  "name": "picocolors",
+  "query": "how do I get started",
+  "expect": "/alexeyraspopov/picocolors",
+  "group": "source"
+ },
+ {
+  "name": "pydantic",
+  "query": "how do I get started",
+  "expect": "/pydantic/pydantic",
+  "group": "source"
+ },
+ {
+  "name": "requests",
+  "query": "how do I get started",
+  "expect": "/psf/requests",
+  "group": "source"
+ },
+ {
+  "name": "serde",
+  "query": "how do I get started",
+  "expect": "/serde-rs/serde",
+  "group": "source"
+ },
+ {
+  "name": "sinatra",
+  "query": "how do I get started",
+  "expect": "/sinatra/sinatra",
+  "group": "source"
+ },
+ {
+  "name": "tokio",
+  "query": "how do I get started",
+  "expect": "/tokio-rs/tokio",
+  "group": "source"
+ },
+ {
+  "name": "tomli",
+  "query": "how do I get started",
+  "expect": "/hukkin/tomli",
+  "group": "source"
+ },
+ {
+  "name": "scipy",
+  "query": "how do I get started",
+  "expect": "/scipy/scipy",
+  "group": "source"
+ },
+ {
+  "name": "uvicorn",
+  "query": "how do I get started",
+  "expect": "/kludex/uvicorn",
+  "group": "source"
+ },
+ {
+  "name": "pillow",
+  "query": "how do I get started",
+  "expect": "/python-pillow/pillow",
+  "group": "source"
+ },
+ {
+  "name": "puma",
+  "query": "how do I get started",
+  "expect": "/puma/puma",
+  "group": "source"
+ },
+ {
+  "name": "nokogiri",
+  "query": "how do I get started",
+  "expect": "/sparklemotion/nokogiri",
+  "group": "source"
+ },
+ {
+  "name": "devise",
+  "query": "how do I get started",
+  "expect": "/heartcombo/devise",
+  "group": "source"
+ },
+ {
+  "name": "clap",
+  "query": "how do I get started",
+  "expect": "/clap-rs/clap",
+  "group": "source"
+ },
+ {
+  "name": "anyhow",
+  "query": "how do I get started",
+  "expect": "/dtolnay/anyhow",
+  "group": "source"
+ },
+ {
+  "name": "reqwest",
+  "query": "how do I get started",
+  "expect": "/seanmonstar/reqwest",
+  "group": "source"
+ },
+ {
+  "name": "rand",
+  "query": "how do I get started",
+  "expect": "/rust-random/rand",
+  "group": "source"
+ },
+ {
+  "name": "typer",
+  "query": "how do I get started",
+  "expect": "/fastapi/typer",
+  "group": "source"
+ },
+ {
+  "name": "react",
+  "query": "how do I get started",
+  "expect": "/react/react",
+  "group": "source"
+ },
+ {
+  "name": "regex",
+  "query": "how do I get started",
+  "expect": "/rust-lang/regex",
+  "group": "source"
+ },
+ {
+  "name": "rspec",
+  "query": "how do I get started",
+  "expect": null,
+  "group": "source"
+ },
+ {
+  "name": "itsdangerous",
+  "query": "how do I get started",
+  "expect": "/pallets/itsdangerous",
+  "group": "source"
+ },
+ {
+  "name": "ky",
+  "query": "how do I get started",
+  "expect": "/sindresorhus/ky",
+  "group": "source"
+ },
+ {
+  "name": "chalk",
+  "query": "how do I get started",
+  "expect": "/chalk/chalk",
+  "group": "source"
+ },
+ {
+  "name": "commander",
+  "query": "how do I get started",
+  "expect": "/tj/commander.js",
+  "group": "source"
+ },
+ {
+  "name": "ripgrep",
+  "query": "how do I get started",
+  "expect": "/burntsushi/ripgrep",
+  "group": "source"
+ },
+ {
+  "name": "twofold",
+  "query": "how do I get started",
+  "expect": null,
+  "group": "source"
+ },
+ {
+  "name": "widgetry",
+  "query": "how do I get started",
+  "expect": "/acme/widgetry",
+  "group": "source"
+ }
+]

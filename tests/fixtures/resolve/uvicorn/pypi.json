@@ -1,0 +1,13 @@
+{
+  "info": {
+    "name": "uvicorn",
+    "version": "0.58.0",
+    "home_page": null,
+    "project_urls": {
+      "Changelog": "https://github.com/Kludex/uvicorn/releases",
+      "Funding": "https://github.com/sponsors/Kludex",
+      "Homepage": "https://uvicorn.dev/",
+      "Source": "https://github.com/Kludex/uvicorn"
+    }
+  }
+}

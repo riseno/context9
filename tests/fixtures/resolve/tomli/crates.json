@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "tomli",
+    "max_version": "0.5.0",
+    "repository": "https://github.com/blinxen/tomli",
+    "homepage": null,
+    "documentation": null
+  }
+}

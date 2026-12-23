@@ -1,0 +1,10 @@
+{
+  "info": {
+    "name": "puma",
+    "version": "0.0.0rc1",
+    "home_page": "https://github.com/gift-surg/puma",
+    "project_urls": {
+      "Homepage": "https://github.com/gift-surg/puma"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <packaging>jar</packaging>
+    <groupId>org.webjars.bowergithub.chalk</groupId>
+    <artifactId>chalk</artifactId>
+    <version>2.4.1</version>
+    <name>chalk</name>
+    <description>WebJar for chalk</description>
+    <url>http://webjars.org</url>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <scm>
+        <url>https://github.com/chalk/chalk</url>
+        <connection>https://github.com/chalk/chalk.git</connection>
+        <developerConnection>https://github.com/chalk/chalk.git</developerConnection>
+        <tag>v2.4.1</tag>
+    </scm>

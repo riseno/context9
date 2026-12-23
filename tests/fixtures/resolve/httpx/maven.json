@@ -1,0 +1,12 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "io.github.shiweibsw:httpx",
+        "g": "io.github.shiweibsw",
+        "a": "httpx",
+        "latestVersion": "1.0.4"
+      }
+    ]
+  }
+}

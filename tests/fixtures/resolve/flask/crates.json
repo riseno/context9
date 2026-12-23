@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "flask",
+    "max_version": "2.1.1",
+    "repository": "https://github.com/bpmason1/flask-rs",
+    "homepage": null,
+    "documentation": null
+  }
+}

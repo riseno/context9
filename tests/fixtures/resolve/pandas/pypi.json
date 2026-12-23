@@ -1,0 +1,15 @@
+{
+  "info": {
+    "name": "pandas",
+    "version": "3.1.2",
+    "home_page": null,
+    "project_urls": {
+      "changelog": "https://pandas.pydata.org/docs/whatsnew/index.html",
+      "documentation": "https://pandas.pydata.org/docs/",
+      "funding": "https://opencollective.com/pandas",
+      "homepage": "https://pandas.pydata.org",
+      "issues": "https://github.com/pandas-dev/pandas/issues",
+      "source": "https://github.com/pandas-dev/pandas"
+    }
+  }
+}

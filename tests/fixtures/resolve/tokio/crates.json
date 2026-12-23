@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "tokio",
+    "max_version": "1.55.0",
+    "repository": "https://github.com/tokio-rs/tokio",
+    "homepage": "https://tokio.rs",
+    "documentation": null
+  }
+}

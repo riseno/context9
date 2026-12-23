@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "numpy",
+    "max_version": "0.30.0",
+    "repository": "https://github.com/PyO3/rust-numpy",
+    "homepage": null,
+    "documentation": "https://docs.rs/numpy"
+  }
+}

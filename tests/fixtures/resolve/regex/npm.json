@@ -1,0 +1,9 @@
+{
+  "name": "regex",
+  "version": "6.1.0",
+  "repository": {
+    "url": "git+https://github.com/slevithan/regex.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/slevithan/regex#readme"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "regex",
+  "version": "1.1.1",
+  "homepage_uri": null,
+  "source_code_uri": "http://github.com/rubyworks/regex",
+  "bug_tracker_uri": "http://github.com/rubyworks/regex/issues",
+  "documentation_uri": "http://rubyworks.github.com/regex/docs/api"
+}

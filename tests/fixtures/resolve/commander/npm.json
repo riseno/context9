@@ -1,0 +1,9 @@
+{
+  "name": "commander",
+  "version": "15.1.0",
+  "repository": {
+    "url": "git+https://github.com/tj/commander.js.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/tj/commander.js#readme"
+}

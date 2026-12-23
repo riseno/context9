@@ -1,0 +1,12 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "aws.smithy.kotlin:serde",
+        "g": "aws.smithy.kotlin",
+        "a": "serde",
+        "latestVersion": "1.4.16"
+      }
+    ]
+  }
+}

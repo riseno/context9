@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "picocolors",
+    "max_version": "0.1.0",
+    "repository": "https://github.com/SoonIter/picocolors_rs",
+    "homepage": null,
+    "documentation": null
+  }
+}

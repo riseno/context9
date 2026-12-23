@@ -1,0 +1,11 @@
+{
+  "info": {
+    "name": "tomli",
+    "version": "2.5.0",
+    "home_page": null,
+    "project_urls": {
+      "Changelog": "https://github.com/hukkin/tomli/blob/master/CHANGELOG.md",
+      "Homepage": "https://github.com/hukkin/tomli"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.apache.click:click",
+        "g": "org.apache.click",
+        "a": "click",
+        "latestVersion": "2.3.0"
+      },
+      {
+        "id": "net.sf.click:click",
+        "g": "net.sf.click",
+        "a": "click",
+        "latestVersion": "1.5.3"
+      }
+    ]
+  }
+}

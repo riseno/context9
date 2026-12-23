@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "rspec",
+    "max_version": "1.0.0",
+    "repository": "https://github.com/rust-rspec/rspec",
+    "homepage": "https://mackwic.github.io/rspec",
+    "documentation": null
+  }
+}

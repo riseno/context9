@@ -1,0 +1,14 @@
+{
+  "info": {
+    "name": "MarkupSafe",
+    "version": "3.0.4",
+    "home_page": null,
+    "project_urls": {
+      "Changes": "https://markupsafe.palletsprojects.com/page/changes/",
+      "Chat": "https://discord.gg/pallets",
+      "Documentation": "https://markupsafe.palletsprojects.com/",
+      "Donate": "https://palletsprojects.com/donate",
+      "Source": "https://github.com/pallets/markupsafe/"
+    }
+  }
+}

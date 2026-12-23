@@ -1,0 +1,66 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.opendaylight.yangtools:regex",
+        "g": "org.opendaylight.yangtools",
+        "a": "regex",
+        "latestVersion": "15.1.2"
+      },
+      {
+        "id": "org.graalvm.regex:regex",
+        "g": "org.graalvm.regex",
+        "a": "regex",
+        "latestVersion": "24.2.1"
+      },
+      {
+        "id": "org.webjars.npm:regex",
+        "g": "org.webjars.npm",
+        "a": "regex",
+        "latestVersion": "5.1.1"
+      },
+      {
+        "id": "hu.webarticum.holodb:regex",
+        "g": "hu.webarticum.holodb",
+        "a": "regex",
+        "latestVersion": "0.6.0"
+      },
+      {
+        "id": "org.pcre4j:regex",
+        "g": "org.pcre4j",
+        "a": "regex",
+        "latestVersion": "0.4.3"
+      },
+      {
+        "id": "com.github.florianingerl.util:regex",
+        "g": "com.github.florianingerl.util",
+        "a": "regex",
+        "latestVersion": "1.1.11"
+      },
+      {
+        "id": "com.github.houbb:regex",
+        "g": "com.github.houbb",
+        "a": "regex",
+        "latestVersion": "0.0.1"
+      },
+      {
+        "id": "com.github.xmlet:regex",
+        "g": "com.github.xmlet",
+        "a": "regex",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "com.github.florianingerl:regex",
+        "g": "com.github.florianingerl",
+        "a": "regex",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "com.belteshazzar:regex",
+        "g": "com.belteshazzar",
+        "a": "regex",
+        "latestVersion": "0.0.2"
+      }
+    ]
+  }
+}

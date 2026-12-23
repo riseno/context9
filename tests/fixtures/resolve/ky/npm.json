@@ -1,0 +1,9 @@
+{
+  "name": "ky",
+  "version": "2.3.0",
+  "repository": {
+    "url": "git+https://github.com/sindresorhus/ky.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/sindresorhus/ky#readme"
+}

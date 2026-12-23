@@ -1,0 +1,48 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.webjars.npm:chalk",
+        "g": "org.webjars.npm",
+        "a": "chalk",
+        "latestVersion": "5.4.1"
+      },
+      {
+        "id": "org.mvnpm:chalk",
+        "g": "org.mvnpm",
+        "a": "chalk",
+        "latestVersion": "5.4.1"
+      },
+      {
+        "id": "org.webjars.bowergithub.chalk:chalk",
+        "g": "org.webjars.bowergithub.chalk",
+        "a": "chalk",
+        "latestVersion": "2.4.1"
+      },
+      {
+        "id": "org.webjars:chalk",
+        "g": "org.webjars",
+        "a": "chalk",
+        "latestVersion": "1.1.3"
+      },
+      {
+        "id": "com.github.tomas-langer:chalk",
+        "g": "com.github.tomas-langer",
+        "a": "chalk",
+        "latestVersion": "1.0.2"
+      },
+      {
+        "id": "org.scalanlp:chalk",
+        "g": "org.scalanlp",
+        "a": "chalk",
+        "latestVersion": "1.3.0"
+      },
+      {
+        "id": "com.jasonbaldridge:chalk",
+        "g": "com.jasonbaldridge",
+        "a": "chalk",
+        "latestVersion": "1.1.0"
+      }
+    ]
+  }
+}

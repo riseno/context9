@@ -1,0 +1,9 @@
+{
+  "name": "reqwest",
+  "version": "2.0.5",
+  "repository": {
+    "url": "git+https://github.com/ded/reqwest.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/ded/reqwest"
+}

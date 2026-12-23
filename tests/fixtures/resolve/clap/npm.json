@@ -1,0 +1,9 @@
+{
+  "name": "clap",
+  "version": "3.1.1",
+  "repository": {
+    "url": "git+https://github.com/lahmatiy/clap.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/lahmatiy/clap#readme"
+}

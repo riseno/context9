@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "click",
+    "max_version": "0.6.3",
+    "repository": "https://github.com/databricks/click",
+    "homepage": "https://github.com/databricks/click/wiki",
+    "documentation": null
+  }
+}

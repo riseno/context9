@@ -1,0 +1,12 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.bytedeco:scipy",
+        "g": "org.bytedeco",
+        "a": "scipy",
+        "latestVersion": "1.14.1-1.5.11"
+      }
+    ]
+  }
+}

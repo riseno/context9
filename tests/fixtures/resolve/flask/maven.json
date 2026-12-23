@@ -1,0 +1,18 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "net.corda.plugins:flask",
+        "g": "net.corda.plugins",
+        "a": "flask",
+        "latestVersion": "6.0.0-DevPreview"
+      },
+      {
+        "id": "com.figtreelake:flask",
+        "g": "com.figtreelake",
+        "a": "flask",
+        "latestVersion": "1.0.1"
+      }
+    ]
+  }
+}

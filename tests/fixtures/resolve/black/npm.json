@@ -1,0 +1,9 @@
+{
+  "name": "black",
+  "version": "0.3.0",
+  "repository": {
+    "url": "git://github.com/killdream/Black.git",
+    "type": "git"
+  },
+  "homepage": "http://killdream.github.com/Black"
+}

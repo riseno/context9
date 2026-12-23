@@ -6,6 +6,8 @@ Every ranking change appends its rows here, in the commit that makes the change.
 
 | date | task | corpus | split | metric | before | after | command |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | — | 8/12; first is wrong for vue-router (/remix-run/react-router), tanstack router (/remix-run/react-router), widget (/evil/widget), flask (/flask-team/flask) | `cargo test --test eval_resolve_rank -- --nocapture` |
+| 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | — | 36 / 3 / 0; wrong: regex → /oracle/graal, rspec → /rust-rspec/rspec, widgetry → /evil/widgetry-tools | `cargo test --test eval_resolve_source -- --nocapture` |
 
 ## Runs
 

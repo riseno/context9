@@ -1,0 +1,9 @@
+{
+  "name": "requests",
+  "version": "0.3.0",
+  "repository": {
+    "url": "git+https://github.com/unshiftio/requests.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/unshiftio/requests"
+}

@@ -1,0 +1,126 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.webjars.npm:react",
+        "g": "org.webjars.npm",
+        "a": "react",
+        "latestVersion": "19.2.0-canary-ea05b750-20250408"
+      },
+      {
+        "id": "org.mvnpm.at.types:react",
+        "g": "org.mvnpm.at.types",
+        "a": "react",
+        "latestVersion": "19.1.1"
+      },
+      {
+        "id": "org.mvnpm.at.floating-ui:react",
+        "g": "org.mvnpm.at.floating-ui",
+        "a": "react",
+        "latestVersion": "0.27.7"
+      },
+      {
+        "id": "org.mvnpm.at.carbon:react",
+        "g": "org.mvnpm.at.carbon",
+        "a": "react",
+        "latestVersion": "1.80.0"
+      },
+      {
+        "id": "org.mvnpm.at.remix-run:react",
+        "g": "org.mvnpm.at.remix-run",
+        "a": "react",
+        "latestVersion": "2.16.5"
+      },
+      {
+        "id": "org.mvnpm.at.headlessui:react",
+        "g": "org.mvnpm.at.headlessui",
+        "a": "react",
+        "latestVersion": "2.2.1"
+      },
+      {
+        "id": "org.mvnpm.at.compiled:react",
+        "g": "org.mvnpm.at.compiled",
+        "a": "react",
+        "latestVersion": "0.18.3"
+      },
+      {
+        "id": "org.mvnpm:react",
+        "g": "org.mvnpm",
+        "a": "react",
+        "latestVersion": "19.1.0"
+      },
+      {
+        "id": "org.mvnpm.at.material-tailwind:react",
+        "g": "org.mvnpm.at.material-tailwind",
+        "a": "react",
+        "latestVersion": "2.1.10"
+      },
+      {
+        "id": "org.mvnpm.at.mdx-js:react",
+        "g": "org.mvnpm.at.mdx-js",
+        "a": "react",
+        "latestVersion": "3.1.0"
+      },
+      {
+        "id": "org.mvnpm.at.graphiql:react",
+        "g": "org.mvnpm.at.graphiql",
+        "a": "react",
+        "latestVersion": "0.28.2"
+      },
+      {
+        "id": "org.grails.profiles:react",
+        "g": "org.grails.profiles",
+        "a": "react",
+        "latestVersion": "10.0.2"
+      },
+      {
+        "id": "org.mvnpm.at.lit:react",
+        "g": "org.mvnpm.at.lit",
+        "a": "react",
+        "latestVersion": "1.0.7"
+      },
+      {
+        "id": "org.mvnpm.at.inertiajs:react",
+        "g": "org.mvnpm.at.inertiajs",
+        "a": "react",
+        "latestVersion": "2.0.3"
+      },
+      {
+        "id": "org.mvnpm.at.chakra-ui:react",
+        "g": "org.mvnpm.at.chakra-ui",
+        "a": "react",
+        "latestVersion": "3.2.3"
+      },
+      {
+        "id": "org.mvnpm.at.ark-ui:react",
+        "g": "org.mvnpm.at.ark-ui",
+        "a": "react",
+        "latestVersion": "4.4.4"
+      },
+      {
+        "id": "org.mvnpm.at.zag-js:react",
+        "g": "org.mvnpm.at.zag-js",
+        "a": "react",
+        "latestVersion": "0.77.1"
+      },
+      {
+        "id": "org.mvnpm.at.emotion:react",
+        "g": "org.mvnpm.at.emotion",
+        "a": "react",
+        "latestVersion": "11.14.0"
+      },
+      {
+        "id": "org.mvnpm.at.testing-library:react",
+        "g": "org.mvnpm.at.testing-library",
+        "a": "react",
+        "latestVersion": "13.4.0"
+      },
+      {
+        "id": "org.mvnpm.at.mdi:react",
+        "g": "org.mvnpm.at.mdi",
+        "a": "react",
+        "latestVersion": "1.6.1"
+      }
+    ]
+  }
+}

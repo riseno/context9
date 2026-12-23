@@ -1,0 +1,9 @@
+{
+  "name": "scipy",
+  "version": "0.1.4",
+  "repository": {
+    "url": "https://github.com/acjones617/scipy-node.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/acjones617/scipy-node"
+}

@@ -1,0 +1,14 @@
+{
+  "info": {
+    "name": "click",
+    "version": "8.5.1",
+    "home_page": null,
+    "project_urls": {
+      "Changes": "https://click.palletsprojects.com/page/changes/",
+      "Chat": "https://discord.gg/pallets",
+      "Documentation": "https://click.palletsprojects.com/",
+      "Donate": "https://palletsprojects.com/donate",
+      "Source": "https://github.com/pallets/click/"
+    }
+  }
+}

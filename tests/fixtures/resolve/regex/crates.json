@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "regex",
+    "max_version": "1.13.2",
+    "repository": "https://github.com/rust-lang/regex",
+    "homepage": "https://github.com/rust-lang/regex",
+    "documentation": "https://docs.rs/regex"
+  }
+}

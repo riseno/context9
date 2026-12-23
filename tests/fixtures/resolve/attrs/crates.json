@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "attrs",
+    "max_version": "0.2.10",
+    "repository": "https://github.com/aatifsyed/attrs",
+    "homepage": "https://crates.io/crates/attrs",
+    "documentation": "https://docs.rs/attrs"
+  }
+}
