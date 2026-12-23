@@ -33,6 +33,9 @@ pub struct LibraryVersion {
     pub total_snippets: i64,
     #[default]
     pub total_tokens: i64,
+    /// Only the README and examples were indexed, as the repository has no other docs.
+    #[default]
+    pub fallback: bool,
     pub indexed_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

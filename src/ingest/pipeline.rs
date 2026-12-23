@@ -27,6 +27,9 @@ pub struct Staged {
     /// What the source skipped or could not read; the run still finalizes.
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Only the README and examples were staged.
+    #[serde(default)]
+    pub fallback: bool,
 }
 
 const EMBED_BATCH: u64 = 64;
@@ -150,6 +153,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             generation,
             commit_sha: sha.clone(),
             warnings: fetch.warnings.clone(),
+            fallback: fetch.checkout.fallback,
             ..Staged::default()
         };
         for file in &fetch.files {
@@ -254,6 +258,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             error: None::<String>,
             total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
             total_tokens: i64::try_from(staged.tokens).unwrap_or(i64::MAX),
+            fallback: staged.fallback,
             indexed_at: laravel::now(),
         })
         .await?;

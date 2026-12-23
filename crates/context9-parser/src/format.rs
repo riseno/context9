@@ -1,4 +1,7 @@
-use crate::{ParseOptions, ParsedDoc, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_openapi, parse_rst};
+use crate::{
+    ParseOptions, ParsedDoc, parse_example, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_openapi,
+    parse_rst,
+};
 
 /// The kinds of documents the parser reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +15,8 @@ pub enum Format {
     Llms,
     /// An OpenAPI 3.x spec, JSON or YAML; never inferred from a path.
     Openapi,
+    /// A source file indexed whole, for repositories without docs; never inferred from a path.
+    Example,
 }
 
 impl Format {
@@ -37,12 +42,13 @@ impl Format {
             Format::Html => "html",
             Format::Llms => "llms",
             Format::Openapi => "openapi",
+            Format::Example => "example",
         }
     }
 }
 
 /// Parses `source` as `format`; every snippet comes out capped by [`crate::cap_snippets`].
-pub fn parse(format: Format, _path: &str, source: &str, options: &ParseOptions) -> ParsedDoc {
+pub fn parse(format: Format, path: &str, source: &str, options: &ParseOptions) -> ParsedDoc {
     match format {
         Format::Md | Format::Llms => parse_markdown(source, options),
         Format::Mdx => parse_mdx(source, options),
@@ -50,5 +56,6 @@ pub fn parse(format: Format, _path: &str, source: &str, options: &ParseOptions) 
         Format::Rst => parse_rst(source, options),
         Format::Html => parse_html(source, options),
         Format::Openapi => parse_openapi(source, options),
+        Format::Example => parse_example(path, source),
     }
 }

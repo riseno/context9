@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
 use context9_parser::{
-    Format, ParseOptions, ParsedDoc, SnippetKind, llms_summary, markdown_links, parse, parse_ipynb, parse_mdx,
+    Format, ParseOptions, ParsedDoc, SnippetKind, example_language, llms_summary, markdown_links, parse, parse_example,
+    parse_ipynb, parse_mdx,
 };
 
 fn golden(name: &str) -> String {
@@ -187,4 +188,42 @@ fn llms_summary_reads_the_title_and_the_blockquote() {
     let (title, description) = llms_summary(&format!("# {}\n> {}\n", "t".repeat(300), "d".repeat(900)));
     assert_eq!(title.map(|t| t.len()), Some(200));
     assert_eq!(description.map(|d| d.len()), Some(500));
+}
+
+#[test]
+fn parse_example_makes_one_code_snippet() {
+    let code = "fn main() {\n    demo::run();\n}\n";
+    let doc = parse(Format::Example, "examples/basic.rs", code, &options());
+    assert_eq!(Format::Example.as_str(), "example");
+    assert_eq!(Format::from_path("examples/basic.rs"), None);
+    assert_eq!(doc.title.as_deref(), Some("Example: examples/basic.rs"));
+    let [snippet] = &doc.snippets[..] else {
+        panic!("{:?}", doc.snippets);
+    };
+    assert_eq!(snippet.kind, SnippetKind::Code);
+    assert_eq!(snippet.title, "Example: examples/basic.rs");
+    assert_eq!(snippet.description, "Example file from the repository");
+    assert_eq!(snippet.language.as_deref(), Some("rust"));
+    assert_eq!(snippet.content, code.trim_end());
+    assert_eq!(snippet.code.as_deref(), Some(code.trim_end()));
+    assert_eq!(snippet.anchor, None);
+
+    for (path, language) in [
+        ("a.py", Some("python")),
+        ("a.TS", Some("typescript")),
+        ("a.tsx", Some("typescript")),
+        ("a.jsx", Some("javascript")),
+        ("a.cc", Some("cpp")),
+        ("a.sh", Some("bash")),
+        ("data.bin", None),
+        ("Makefile", None),
+    ] {
+        assert_eq!(example_language(path), language, "{path}");
+    }
+    assert!(parse_example("examples/empty.rs", "  \n").snippets.is_empty());
+    assert!(
+        !parse_example("examples/nul.rs", "let a = \"\u{0}\";").snippets[0]
+            .content
+            .contains('\0')
+    );
 }

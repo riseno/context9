@@ -1,5 +1,6 @@
 //! Documentation files to code and info snippets. Pure functions, no I/O.
 
+mod example;
 mod format;
 mod html;
 mod ipynb;
@@ -12,6 +13,7 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
+pub use example::{example_language, parse_example};
 pub use format::{Format, parse};
 pub use html::{HtmlMeta, html_links, html_meta, parse_html};
 pub use ipynb::parse_ipynb;

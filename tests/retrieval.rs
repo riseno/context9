@@ -426,3 +426,22 @@ async fn disallowed_is_not_found(app: Application) -> laravel::Result<()> {
     assert!(matches!(outcome, ContextOutcome::NotFound));
     Ok(())
 }
+
+#[laravel::test]
+async fn resolve_labels_fallback_libraries(_app: Application) -> laravel::Result<()> {
+    let (mut version, _) = served("/acme/fallback", "Fallback", "latest", true).await?;
+    update!(version { fallback: true }).await?;
+    served("/acme/fallbacks-docs", "Fallbacks Docs", "latest", true).await?;
+
+    let results = retrieval::resolve_libraries("fallback", "usage", 10).await?;
+    let described = |id: &str| {
+        results
+            .iter()
+            .find(|result| result.id == id)
+            .map(|result| result.description.clone())
+            .expect(id)
+    };
+    assert!(described("/acme/fallback").ends_with(" (README and examples only)"));
+    assert!(!described("/acme/fallbacks-docs").contains("README and examples"));
+    Ok(())
+}

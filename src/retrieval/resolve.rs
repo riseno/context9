@@ -12,7 +12,7 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     let rows = db::query!(
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
-                  v.total_tokens, v.total_snippets, l.stars, l.trust_score,
+                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score,
                   COALESCE((SELECT json_agg(o.label ORDER BY o.label) FROM library_versions o
                             WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions,
                   GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) AS score
@@ -29,10 +29,14 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
 
     rows.iter()
         .map(|row| {
+            let mut description: String = row.try_get("description")?;
+            if row.try_get::<bool>("fallback")? {
+                description.push_str(" (README and examples only)");
+            }
             Ok(SearchResult {
                 id: row.try_get("slug")?,
                 title: row.try_get("title")?,
-                description: row.try_get("description")?,
+                description,
                 branch: row.try_get("branch")?,
                 last_update_date: row.try_get("last_update_date")?,
                 state: "finalized".to_owned(),

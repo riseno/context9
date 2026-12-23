@@ -66,6 +66,7 @@ impl PageStore {
                 commit_sha: String::new(),
                 ref_name: String::new(),
                 warnings: Vec::new(),
+                fallback: false,
             },
             files: Vec::new(),
             bytes: 0,

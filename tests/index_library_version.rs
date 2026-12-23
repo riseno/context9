@@ -1,7 +1,7 @@
 mod support;
 
 use app::ingest::pipeline;
-use app::models::{IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::models::{Document, IndexRun, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -585,5 +585,140 @@ async fn rules_are_screened_and_stored(app: Application) -> laravel::Result<()> 
     assert_eq!(stored[1], "Never call the v1 endpoints");
     assert_eq!(stored[2], "Rule 0");
     assert!(stored.iter().all(|rule| !rule.chars().any(char::is_control)));
+    Ok(())
+}
+
+async fn documents(version_id: u64) -> laravel::Result<Vec<(String, String)>> {
+    let mut documents: Vec<(String, String)> = Document::query()
+        .filter(Document::library_version_id.eq(version_id))
+        .get()
+        .await?
+        .into_iter()
+        .map(|document| (document.path, document.kind))
+        .collect();
+    documents.sort();
+    Ok(documents)
+}
+
+fn pairs(items: &[(&str, &str)]) -> Vec<(String, String)> {
+    items
+        .iter()
+        .map(|(path, kind)| ((*path).to_owned(), (*kind).to_owned()))
+        .collect()
+}
+
+#[laravel::test]
+async fn docs_less_repo_falls_back_to_readme_and_examples(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let big = "x = 1\n".repeat(12_000);
+    let repo = Repo::new(&[
+        (
+            "README.md",
+            "# Demo\n\nDemo is a small library that shows the README fallback at work.\n",
+        ),
+        ("examples/basic.rs", "fn main() {\n    demo::run();\n}\n"),
+        ("examples/big.py", big.as_str()),
+        ("examples/data.bin", "binary"),
+        ("src/lib.rs", "pub fn run() {}\n"),
+    ]);
+    let (version, run) = index_and_get_run(&app, &repo).await?;
+
+    assert!(version.fallback);
+    assert_eq!(run.stats.expect("stats")["fallback"], json!(true));
+    assert_eq!(
+        documents(version.id).await?,
+        pairs(&[("README.md", "md"), ("examples/basic.rs", "example")])
+    );
+    let example = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id) & Snippet::language.eq("rust"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(example.title, "Example: examples/basic.rs");
+    assert!(
+        example
+            .source_url
+            .ends_with(&format!("/blob/{}/examples/basic.rs", repo.head())),
+        "{}",
+        example.source_url
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn repo_with_docs_does_not_fall_back(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let (version, run) = index_and_get_run(&app, &repo).await?;
+    assert!(!version.fallback);
+    assert_eq!(run.stats.expect("stats")["fallback"], json!(false));
+    app.assert_database_missing("documents", json!({ "kind": "example" }))
+        .await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn readme_rst_counts_as_a_readme(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        (
+            "README.rst",
+            "Demo\n====\n\nDemo is a small library whose README is reStructuredText.\n",
+        ),
+        ("examples/a.py", "import demo\n\ndemo.run()\n"),
+    ]);
+    let (version, _) = index_and_get_run(&app, &repo).await?;
+    assert!(version.fallback);
+    assert_eq!(
+        documents(version.id).await?,
+        pairs(&[("README.rst", "rst"), ("examples/a.py", "example")])
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn readme_without_an_extension_is_markdown(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        (
+            "README",
+            "# Demo\n\nDemo is a small library whose README has no extension.\n",
+        ),
+        ("example/main.go", "package main\n\nfunc main() {}\n"),
+    ]);
+    let (version, _) = index_and_get_run(&app, &repo).await?;
+    assert!(version.fallback);
+    assert_eq!(
+        documents(version.id).await?,
+        pairs(&[("README", "md"), ("example/main.go", "example")])
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn fallback_examples_are_capped_and_filtered(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let names: Vec<String> = (0..105).map(|index| format!("examples/e{index:03}.rs")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "fn main() { demo::run(); }\n"))
+        .collect();
+    files.extend([
+        (
+            "README.md",
+            "# Demo\n\nDemo is a small library with very many examples.\n",
+        ),
+        ("examples/skip/x.rs", "fn skipped() {}\n"),
+        ("examples/node_modules/y.js", "skipped();\n"),
+        ("context9.json", r#"{"excludeFolders": ["examples/skip"]}"#),
+    ]);
+    let repo = Repo::new(&files);
+    let (version, _) = index_and_get_run(&app, &repo).await?;
+    let documents = documents(version.id).await?;
+    assert_eq!(documents.len(), 101, "{documents:?}");
+    assert!(
+        documents
+            .iter()
+            .all(|(path, _)| !path.contains("skip") && !path.contains("node_modules"))
+    );
     Ok(())
 }
