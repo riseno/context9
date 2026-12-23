@@ -5,6 +5,7 @@ pub mod host;
 pub mod license;
 pub mod net;
 pub mod pipeline;
+pub mod refresh;
 pub mod register;
 pub mod repo_config;
 pub mod source;

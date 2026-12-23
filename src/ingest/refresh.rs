@@ -1,0 +1,163 @@
+//! Keeping indexed versions current: popular libraries are checked more often, a git version
+//! only re-indexes when its ref names a new commit, and a source that cannot be reached is
+//! checked less and less often. A refresh never deletes served documents.
+
+use std::str::FromStr;
+use std::time::{Duration, Instant};
+
+use laravel::db;
+use laravel::model::update;
+use laravel::time::{Dates, SignedDuration, Timestamp, ToSpan};
+use serde::Serialize;
+
+use crate::config::refresh::Refresh;
+use crate::ingest::git;
+use crate::models::{Library, LibraryKind, LibraryVersion};
+use crate::workflows::IndexLibraryVersion;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tier {
+    Hot,
+    Warm,
+    Cold,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checked {
+    Unchanged,
+    Started,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct RunSummary {
+    pub checked: u64,
+    pub started: u64,
+    pub failed: u64,
+}
+
+impl RunSummary {
+    pub fn add(&mut self, checked: Checked) {
+        self.checked += 1;
+        match checked {
+            Checked::Started => self.started += 1,
+            Checked::Failed => self.failed += 1,
+            Checked::Unchanged => {}
+        }
+    }
+}
+
+pub fn tier(queries_30d: i64, config: &Refresh) -> Tier {
+    match queries_30d {
+        queries if queries >= config.hot_queries => Tier::Hot,
+        queries if queries >= config.warm_queries => Tier::Warm,
+        _ => Tier::Cold,
+    }
+}
+
+/// Cold for versions other than the default and for sources other than git; doubled for each
+/// check that failed in a row, at most 32 times.
+pub fn interval(tier: Tier, is_default: bool, kind: LibraryKind, failures: i32, config: &Refresh) -> Duration {
+    let hours = match tier {
+        _ if !is_default || kind != LibraryKind::Git => config.cold_hours,
+        Tier::Hot => config.hot_hours,
+        Tier::Warm => config.warm_hours,
+        Tier::Cold => config.cold_hours,
+    };
+    let backoff = 1 << failures.clamp(0, 5);
+    Duration::from_secs(hours * 3600 * backoff)
+}
+
+/// A version never checked is due.
+pub fn is_due(checked_at: Option<Timestamp>, now: Timestamp, interval: Duration) -> bool {
+    let interval = SignedDuration::try_from(interval).unwrap_or(SignedDuration::MAX);
+    checked_at.is_none_or(|at| now.duration_since(at) >= interval)
+}
+
+/// Starts a run when the source may have changed: for git, when the version's ref names a commit
+/// other than the served one (`ls-remote`); for other sources, always (the run ends early when
+/// the content digest is the same). `force` always starts a forced run. Records the check, and
+/// counts failures in a row for the backoff.
+pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> laravel::Result<Checked> {
+    let checked = match library.kind {
+        LibraryKind::Git if !force => match git::resolve_ref(&library.repo_url, version.git_ref.as_deref()).await {
+            Err(_) => Checked::Failed,
+            Ok((sha, _)) if version.commit_sha.as_deref() == Some(sha.as_str()) => Checked::Unchanged,
+            Ok(_) => start(version.id, false).await?,
+        },
+        _ => start(version.id, force).await?,
+    };
+    let mut version = LibraryVersion::find_or_fail(version.id).await?;
+    let failures = match checked {
+        Checked::Failed => version.check_failures.saturating_add(1),
+        _ => 0,
+    };
+    update!(version {
+        checked_at: laravel::now(),
+        check_failures: failures
+    })
+    .await?;
+    Ok(checked)
+}
+
+async fn start(version_id: u64, force: bool) -> laravel::Result<Checked> {
+    let run = match force {
+        true => IndexLibraryVersion::forced(version_id),
+        false => IndexLibraryVersion::new(version_id),
+    };
+    run.start().unique(format!("index.{version_id}")).await?;
+    Ok(Checked::Started)
+}
+
+/// Checks the due versions of active libraries (finalized, or in error with a served
+/// generation), oldest check first, at most `REFRESH_BATCH`, starting none after
+/// `REFRESH_MAX_SECONDS`.
+// ponytail: checks run one at a time, one `ls-remote` each; add a small concurrency limit if the
+// due versions outnumber what one tick can check.
+pub async fn run_due() -> laravel::Result<RunSummary> {
+    let config = Refresh::current();
+    let started = Instant::now();
+    let now = laravel::now();
+    let since = now.minus(30.days()).date();
+    let due_before: Timestamp = now
+        .minus(i64::try_from(config.hot_hours).unwrap_or(i64::MAX).hours())
+        .timestamp();
+    let limit = i64::try_from(config.batch.saturating_mul(4)).unwrap_or(i64::MAX);
+    let rows = db::query!(
+        "SELECT v.id, v.is_default, v.check_failures, v.checked_at, l.kind,
+                COALESCE((SELECT SUM(q.queries) FROM query_stats q
+                          WHERE q.library_id = l.id AND q.day > {since}), 0)::bigint AS queries
+         FROM library_versions v JOIN libraries l ON l.id = v.library_id
+         WHERE l.state = 'active' AND v.generation > 0 AND v.state IN ('finalized', 'error')
+           AND (v.checked_at IS NULL OR v.checked_at <= {due_before})
+         ORDER BY v.checked_at NULLS FIRST, v.id
+         LIMIT {limit}"
+    )
+    .select()
+    .await?;
+
+    let mut summary = RunSummary::default();
+    for row in &rows {
+        if summary.checked >= config.batch as u64
+            || (summary.checked > 0 && started.elapsed() >= Duration::from_secs(config.max_seconds))
+        {
+            break;
+        }
+        let kind = LibraryKind::from_str(&row.try_get::<String>("kind")?).map_err(laravel::Error::msg)?;
+        let tier = tier(row.try_get("queries")?, &config);
+        let interval = interval(
+            tier,
+            row.try_get("is_default")?,
+            kind,
+            row.try_get("check_failures")?,
+            &config,
+        );
+        if !is_due(row.try_get("checked_at")?, now.timestamp(), interval) {
+            continue;
+        }
+        let version = LibraryVersion::find_or_fail(row.try_get::<u64>("id")?).await?;
+        let library = Library::find_or_fail(version.library_id).await?;
+        summary.add(check(&version, &library, false).await?);
+    }
+    Ok(summary)
+}

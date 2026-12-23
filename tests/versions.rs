@@ -258,7 +258,10 @@ async fn failed_run_deletes_its_staged_generation_and_keeps_the_served_one(app: 
         index(&app, latest.id).await;
     }
     let served = snippets_of(latest.id).await?;
-    repo.advance(&[("docs/more.md", "# More\n\nAnother page, about handlers and the routes that reach them.\n")]);
+    repo.advance(&[(
+        "docs/more.md",
+        "# More\n\nAnother page, about handlers and the routes that reach them.\n",
+    )]);
 
     let _http = client::fake().with("*/embeddings", 500);
     let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;

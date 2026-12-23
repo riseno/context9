@@ -36,11 +36,13 @@ impl IndexLibraryVersion {
         let run_id = run.id().to_string();
 
         let mut staged = run
-            .step("fetch and parse", pipeline::fetch_and_stage(id, &run_id))
+            .step("fetch and parse", pipeline::fetch_and_stage(id, &run_id, self.force))
             .await?;
-        staged.embedding = run
-            .step("embed", embedding::embed_pending(id, staged.generation))
-            .await?;
+        if !staged.unchanged {
+            staged.embedding = run
+                .step("embed", embedding::embed_pending(id, staged.generation))
+                .await?;
+        }
         run.step("finalize", pipeline::finalize(id, &staged)).await?;
         Ok(())
     }

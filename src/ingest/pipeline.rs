@@ -40,6 +40,10 @@ pub struct Staged {
     /// Filled in after the embed step, for the run's stats.
     #[serde(default)]
     pub embedding: Embedded,
+    /// The source still holds the served commit or content: nothing was staged, and finalize
+    /// keeps the served generation.
+    #[serde(default)]
+    pub unchanged: bool,
 }
 
 const INSERT_CHUNK: usize = 1000;
@@ -47,10 +51,11 @@ const INSERT_CHUNK: usize = 1000;
 const MAX_PATH_BYTES: usize = 1024;
 
 /// Fetches the version's documentation and stages its documents and snippets at the next
-/// generation. Only the default version's run speaks for the library: it applies the owner's
-/// state, writes the library's metadata and config, and syncs `previousVersions`. Another
-/// version's own `context9.json` only filters its files.
-pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<Staged> {
+/// generation, unless `force` is off and the fetch found the served commit (or content digest)
+/// again. Only the default version's run speaks for the library: it applies the owner's state,
+/// writes the library's metadata and config, and syncs `previousVersions`. Another version's own
+/// `context9.json` only filters its files.
+pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> laravel::Result<Staged> {
     let mut version = LibraryVersion::find_or_fail(version_id).await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
     let generation = version.generation + 1;
@@ -94,6 +99,8 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
+    let served = version.commit_sha.as_deref().filter(|sha| !sha.is_empty());
+    let unchanged = !force && version.generation > 0 && served == Some(fetch.checkout.commit_sha.as_str());
     fetch.warnings.extend(metadata_warning);
     if version.is_default
         && let Some(config) = &fetch.config
@@ -105,7 +112,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         return Err(workflow::fatal(laravel::Error::msg("no documentation files found")));
     }
     if !version.is_default {
-        return stage(&library, version_id, &fetch, generation).await;
+        return match unchanged {
+            true => Ok(unchanged_run(&version, fetch)),
+            false => stage(&library, version_id, &fetch, generation).await,
+        };
     }
     let default_branch = match version.git_ref {
         None if !fetch.checkout.ref_name.is_empty() => Some(fetch.checkout.ref_name.clone()),
@@ -139,9 +149,22 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str) -> laravel::Result<S
         _ => Synced::default(),
     };
     fetch.warnings.extend(synced.warnings);
-    let mut staged = stage(&library, version_id, &fetch, generation).await?;
+    let mut staged = match unchanged {
+        true => unchanged_run(&version, fetch),
+        false => stage(&library, version_id, &fetch, generation).await?,
+    };
     staged.new_versions = synced.created;
     Ok(staged)
+}
+
+fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
+    Staged {
+        generation: version.generation,
+        commit_sha: fetch.checkout.commit_sha.clone(),
+        warnings: fetch.warnings,
+        unchanged: true,
+        ..Staged::default()
+    }
 }
 
 /// Fills the library from its host's metadata: the stars, and the default branch, description and
@@ -320,22 +343,33 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
     .await
 }
 
-/// Serves the staged generation and deletes the previous one, in one transaction. The default
-/// version's run then starts runs for the versions `previousVersions` added.
+/// Serves the staged generation and deletes the previous one, in one transaction; an unchanged
+/// run keeps the served generation. The default version's run then starts runs for the versions
+/// `previousVersions` added.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
-        update!(version {
-            generation: staged.generation,
-            commit_sha: staged.commit_sha.as_str(),
-            state: VersionState::Finalized,
-            error: None::<String>,
-            total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
-            total_tokens: i64::try_from(staged.tokens).unwrap_or(i64::MAX),
-            fallback: staged.fallback,
-            indexed_at: laravel::now(),
-        })
-        .await?;
+        if staged.unchanged {
+            update!(version {
+                state: VersionState::Finalized,
+                error: None::<String>,
+                indexed_at: laravel::now(),
+                checked_at: laravel::now(),
+            })
+            .await?;
+        } else {
+            update!(version {
+                generation: staged.generation,
+                commit_sha: staged.commit_sha.as_str(),
+                state: VersionState::Finalized,
+                error: None::<String>,
+                total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
+                total_tokens: i64::try_from(staged.tokens).unwrap_or(i64::MAX),
+                fallback: staged.fallback,
+                indexed_at: laravel::now(),
+            })
+            .await?;
+        }
         // The owner's `disallow` or `redirect` stands until a run finds it gone.
         let mut library = Library::find_or_fail(version.library_id).await?;
         if !version.is_default {
@@ -359,10 +393,12 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         }
 
         // Snippets cascade with their documents.
-        Document::query()
-            .filter(Document::library_version_id.eq(version_id) & Document::generation.ne(staged.generation))
-            .delete()
-            .await?;
+        if !staged.unchanged {
+            Document::query()
+                .filter(Document::library_version_id.eq(version_id) & Document::generation.ne(staged.generation))
+                .delete()
+                .await?;
+        }
 
         let runs =
             IndexRun::query().filter(IndexRun::library_version_id.eq(version_id) & IndexRun::finished_at.is_null());

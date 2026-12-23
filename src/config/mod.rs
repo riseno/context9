@@ -3,4 +3,5 @@ mod database;
 pub mod embeddings;
 pub mod ingest;
 pub mod mcp;
+pub mod refresh;
 pub mod services;

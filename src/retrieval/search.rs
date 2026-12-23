@@ -168,6 +168,9 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
     if ranked.is_empty() {
         return Ok(ContextOutcome::NotFound);
     }
+    if let Err(error) = count_query(library.id).await {
+        laravel::report(error);
+    }
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
@@ -176,6 +179,18 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         status,
         indexed_at: served.indexed_at,
     }))
+}
+
+/// Adds one to today's served queries of the library, for refresh tiers.
+async fn count_query(library_id: u64) -> laravel::Result<()> {
+    let day = laravel::time::today();
+    db::query!(
+        "INSERT INTO query_stats (library_id, day, queries) VALUES ({library_id}, {day}, 1)
+         ON CONFLICT (library_id, day) DO UPDATE SET queries = query_stats.queries + 1"
+    )
+    .insert()
+    .await?;
+    Ok(())
 }
 
 /// The active library for `slug`, or the active library a `Redirect` one moved to, with a note.

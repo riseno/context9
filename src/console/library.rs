@@ -1,5 +1,6 @@
 use laravel::console::{Console, command};
 
+use crate::ingest::refresh::RunSummary;
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
 use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
@@ -37,10 +38,10 @@ pub async fn add(
             Err(invalid) => return Err(laravel::Error::msg(invalid.to_string())),
         };
     console.info(format!("Added {}.", library.slug));
-    index(version.id, sync, console).await
+    index(IndexLibraryVersion::new(version.id), sync, console).await
 }
 
-/// Index a library's default version again.
+/// Index a library's default version again, even when its source has not changed.
 #[command("library:reindex")]
 pub async fn reindex(
     /// The library ID, such as `/owner/name`.
@@ -55,7 +56,29 @@ pub async fn reindex(
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
         .first_or_fail()
         .await?;
-    index(version.id, sync, console).await
+    index(IndexLibraryVersion::forced(version.id), sync, console).await
+}
+
+/// Check every version of a library for a new commit now, and start runs for those that moved.
+#[command("library:refresh")]
+pub async fn refresh(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// Index every version again, changed or not.
+    #[arg(long)]
+    force: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let library = find(&slug).await?;
+    let mut summary = RunSummary::default();
+    for version in library.versions().get().await? {
+        summary.add(crate::ingest::refresh::check(&version, &library, force).await?);
+    }
+    console.success(format!(
+        "Checked {} versions: {} started, {} failed.",
+        summary.checked, summary.started, summary.failed
+    ));
+    Ok(())
 }
 
 /// Remove a library with its versions and snippets.
@@ -89,7 +112,7 @@ pub async fn version_add(
         .await
         .map_err(version_error)?;
     console.info(format!("Added {} {}.", library.slug, version.label));
-    index(version.id, sync, console).await
+    index(IndexLibraryVersion::new(version.id), sync, console).await
 }
 
 /// Remove a version of a library with its snippets; `latest` stays.
@@ -135,7 +158,7 @@ pub async fn version_discover(
             .await
             .map_err(version_error)?;
         console.info(format!("Added {} {tag}.", library.slug));
-        index(version.id, sync, console).await?;
+        index(IndexLibraryVersion::new(version.id), sync, console).await?;
     }
     Ok(())
 }
@@ -152,8 +175,9 @@ async fn find(slug: &str) -> laravel::Result<Library> {
     Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await
 }
 
-async fn index(version_id: u64, sync: bool, console: &mut Console) -> laravel::Result<()> {
-    let start = IndexLibraryVersion::new(version_id).start();
+async fn index(run: IndexLibraryVersion, sync: bool, console: &mut Console) -> laravel::Result<()> {
+    let version_id = run.library_version_id;
+    let start = run.start();
     let start = if sync { start.on_connection("sync") } else { start };
     register::ensure_started(start.unique(format!("index.{version_id}")).await?, sync)?;
     if !sync {

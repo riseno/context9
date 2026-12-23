@@ -279,7 +279,7 @@ async fn reindexing_one_version_leaves_the_others_serving(app: Application) -> l
     index(&app, v1.id).await;
     repo.advance(&[("docs/guide.md", NEW)]);
 
-    let staged = pipeline::fetch_and_stage(latest.id, "by-hand").await?;
+    let staged = pipeline::fetch_and_stage(latest.id, "by-hand", false).await?;
     embedding::embed_pending(latest.id, staged.generation).await?;
 
     assert_eq!(staged.generation, 2);
@@ -311,7 +311,7 @@ async fn unfinalized_version_is_never_served(app: Application) -> laravel::Resul
         .expect("v1");
     index(&app, latest.id).await;
 
-    let staged = pipeline::fetch_and_stage(v1.id, "by-hand").await?;
+    let staged = pipeline::fetch_and_stage(v1.id, "by-hand", false).await?;
     embedding::embed_pending(v1.id, staged.generation).await?;
 
     assert!(documents(v1.id, 1).await? > 0, "rows are staged");
@@ -376,6 +376,10 @@ async fn default_branch_rename_is_followed(app: Application) -> laravel::Result<
         Library::find_or_fail(library.id).await?.default_branch.as_deref(),
         Some("trunk")
     );
-    assert_eq!(LibraryVersion::find_or_fail(latest.id).await?.generation, 2);
+    assert_eq!(
+        LibraryVersion::find_or_fail(latest.id).await?.generation,
+        1,
+        "same commit, nothing re-indexed"
+    );
     Ok(())
 }

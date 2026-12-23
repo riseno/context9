@@ -73,6 +73,12 @@ async fn index(app: &Application, version_id: u64) {
         .assert_completed();
 }
 
+async fn reindex(app: &Application, version_id: u64) {
+    app.workflow(IndexLibraryVersion::forced(version_id))
+        .await
+        .assert_completed();
+}
+
 async fn snippets(version_id: u64, generation: i32) -> laravel::Result<Vec<Snippet>> {
     Snippet::query()
         .filter(Snippet::library_version_id.eq(version_id) & Snippet::generation.eq(generation))
@@ -104,7 +110,7 @@ async fn reindexing_an_unchanged_repo_makes_zero_embedding_calls(app: Applicatio
     drop(first);
 
     let http = embeddings();
-    index(&app, latest.id).await;
+    reindex(&app, latest.id).await;
 
     http.assert_nothing_sent();
     let after = snippets(latest.id, 2).await?;
@@ -186,7 +192,7 @@ async fn a_different_model_does_not_reuse(app: Application) -> laravel::Result<(
     }
 
     let http = embeddings();
-    index(&app, latest.id).await;
+    reindex(&app, latest.id).await;
 
     assert_eq!(inputs(&http).len(), 3);
     assert_eq!(embedding_stats(latest.id).await?, json!({ "reused": 0, "embedded": 3 }));
@@ -299,7 +305,7 @@ async fn legacy_rows_without_a_hash_are_never_copied_from(app: Application) -> l
     }
 
     let http = embeddings();
-    index(&app, latest.id).await;
+    reindex(&app, latest.id).await;
 
     assert_eq!(inputs(&http).len(), 3);
     Ok(())

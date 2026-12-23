@@ -105,7 +105,7 @@ async fn reindex_swaps_generations_atomically(app: Application) -> laravel::Resu
     let _http = fake_embeddings();
     let repo = docs_repo();
     let version = version_for(&repo.url()).await?;
-    let index = || IndexLibraryVersion::new(version.id);
+    let index = || IndexLibraryVersion::forced(version.id);
     app.workflow(index()).await.assert_completed();
     let served = count(version.id, 1).await?;
 
