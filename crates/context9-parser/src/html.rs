@@ -3,12 +3,14 @@
 use htmd::HtmlToMarkdown;
 use htmd::element_handler::{Element, Handlers};
 use htmd::node::{Node, Tree};
+use htmd::options::{NestingDepthLimit, Options};
 
 use crate::{
     MAX_DESCRIPTION_CHARS, MAX_LINKS, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, cap_snippets, clean, parse_markdown,
 };
 
-/// Pages whose elements nest deeper than this are skipped before the parser sees them.
+/// Pages whose elements nest deeper than this are skipped, by a scan before the parser sees them
+/// and, for what the scan can't tell, before the recursive conversion to Markdown.
 const MAX_DEPTH: usize = 256;
 
 /// Elements that are never documentation.
@@ -60,6 +62,10 @@ pub fn parse_html(source: &str, options: &ParseOptions) -> ParsedDoc {
         },
     };
     let converter = HtmlToMarkdown::builder()
+        .options(Options {
+            nesting_depth_limit: NestingDepthLimit::Error(MAX_DEPTH),
+            ..Options::default()
+        })
         .skip_tags(chrome)
         .add_handler(CONTAINERS.to_vec(), |handlers: &dyn Handlers, element: &Element| {
             if is_chrome(element.node) {
@@ -170,7 +176,10 @@ const RAW_TEXT: [&str; 5] = ["script", "style", "textarea", "title", "xmp"];
 
 /// A cheap scan of the tags, closing an open element as the parser would on its end tag.
 /// Parsers spend time in the depth of open elements per tag, so a hostile page nested
-/// 100,000 deep is refused here, before parsing.
+/// 100,000 deep is refused here, before parsing. It errs deep: a `/>` opens the element, as the
+/// parser reads it outside `svg` and `math`, and inside those raw text tags hold markup.
+// ponytail: an inline SVG of more than 256 self-closed elements refuses its page; track foreign
+// content as the parser does (breakouts and integration points) if real docs hit that.
 fn nests_deeper_than(source: &str, limit: usize) -> bool {
     let lower = source.to_ascii_lowercase();
     let mut open: Vec<&str> = Vec::new();
@@ -202,12 +211,12 @@ fn nests_deeper_than(source: &str, limit: usize) -> bool {
             if let Some(index) = open.iter().rposition(|open| *open == name) {
                 open.truncate(index);
             }
-        } else if RAW_TEXT.contains(&name) {
+        } else if RAW_TEXT.contains(&name) && !open.iter().any(|open| matches!(*open, "svg" | "math")) {
             match lower[at..].find(&format!("</{name}")) {
                 Some(close) => at += close,
                 None => return false,
             }
-        } else if !NO_DEPTH.contains(&name) && !tag[..end].ends_with('/') {
+        } else if !NO_DEPTH.contains(&name) {
             open.push(name);
             if open.len() > limit {
                 return true;

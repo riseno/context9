@@ -134,3 +134,40 @@ fn hostile_html_is_safe() {
     assert_eq!(doc.snippets.len(), 1);
     assert!(doc.snippets[0].content.len() <= 16_000);
 }
+
+#[test]
+fn nesting_the_scan_misses_is_still_refused() {
+    let pages = [
+        // The parser ignores the `/` on a `div`, so each one nests.
+        "<div/>".repeat(5_000),
+        // Inside `svg`, `style` holds markup, not text.
+        format!("<svg><style>{}", "<div>".repeat(50_000)),
+    ];
+    // Tokio's worker and blocking threads have 2 MiB stacks.
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || {
+            for page in pages {
+                let started = Instant::now();
+                assert!(parse_html(&page, &ParseOptions::default()).snippets.is_empty());
+                assert!(html_links(&page).is_empty());
+                assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+
+    // The parser adds a `tbody`, `tr` and `td` to each table, which the scan counts once.
+    let tables = format!(
+        "<main>{}<p>Prose at the top of a hostile tower of nested tables.</p></main>",
+        "<table><td>".repeat(200)
+    );
+    assert!(parse_html(&tables, &ParseOptions::default()).snippets.is_empty());
+
+    let icons = format!(
+        "<main><svg>{}</svg><p>Pages with inline icons are still read as documentation.</p></main>",
+        "<path d=\"M0 0\"/>".repeat(20)
+    );
+    assert!(text(&parse_html(&icons, &ParseOptions::default())).contains("inline icons"));
+}
