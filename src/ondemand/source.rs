@@ -9,6 +9,7 @@ use laravel::task;
 use crate::config::ondemand::OnDemand;
 use crate::ingest::host::{self, Host};
 use crate::ingest::{net, register};
+use crate::models::FoundVia;
 use crate::ondemand::registry::{self, Found, Registry, clean_repo_url};
 use crate::ondemand::{name, policy};
 
@@ -17,8 +18,14 @@ const MAX_LLMS_TXT_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
-    Git { clone_url: String },
-    Llmstxt { url: String },
+    /// Found as `found_via` says: [`FoundVia::Registry`] or [`FoundVia::Search`].
+    Git {
+        clone_url: String,
+        found_via: FoundVia,
+    },
+    Llmstxt {
+        url: String,
+    },
 }
 
 /// Names that registries besides their own also know, and the registry each is the package of:
@@ -74,7 +81,10 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
     let repositories = repositories(&found, &config);
     if !repositories.is_empty() {
         let clone_url = most_starred(repositories, left).await?;
-        return Ok(clone_url.map(|clone_url| Source::Git { clone_url }));
+        return Ok(clone_url.map(|clone_url| Source::Git {
+            clone_url,
+            found_via: FoundVia::Registry,
+        }));
     }
     if let [only] = found.as_slice() {
         let homepage = only.homepage.as_deref().unwrap_or_default();
@@ -86,11 +96,10 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
         return Ok(None);
     }
     let search = task::timeout(left(), github_search(name, config.min_stars_search)).await;
-    Ok(search
-        .ok()
-        .and_then(Result::ok)
-        .flatten()
-        .map(|clone_url| Source::Git { clone_url }))
+    Ok(search.ok().and_then(Result::ok).flatten().map(|clone_url| Source::Git {
+        clone_url,
+        found_via: FoundVia::Search,
+    }))
 }
 
 /// The clone URLs of the repositories the registries name on an allowed host, one per library ID

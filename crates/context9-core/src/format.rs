@@ -44,7 +44,8 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn reputation(trust_score: Option<f64>) -> &'static str {
+/// The Source Reputation class of a trust score (0 to 10).
+pub fn reputation(trust_score: Option<f64>) -> &'static str {
     match trust_score {
         Some(score) if score >= 7.0 => "High",
         Some(score) if score >= 4.0 => "Medium",

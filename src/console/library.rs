@@ -1,8 +1,10 @@
+use context9_core::reputation;
 use laravel::console::{Console, command};
 
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
 use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
+use crate::retrieval::trust;
 use crate::workflows::IndexLibraryVersion;
 
 /// Add a library and index its documentation.
@@ -75,6 +77,24 @@ pub async fn refresh(
         "Checked {} versions: {} started, {} failed.",
         summary.checked, summary.started, summary.failed
     ));
+    Ok(())
+}
+
+/// Compute the trust score (Source Reputation) of one library, or of every library.
+#[command("library:trust")]
+pub async fn score_trust(
+    /// The library ID, such as `/owner/name`; every library when left out.
+    slug: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    match slug {
+        Some(slug) => {
+            let library = find(&slug).await?;
+            let score = trust::recompute(library.id).await?;
+            console.success(format!("{}: {score:.2} ({}).", library.slug, reputation(Some(score))));
+        }
+        None => console.success(format!("Scored {} libraries.", trust::recompute_all().await?)),
+    }
     Ok(())
 }
 

@@ -2,6 +2,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
+use app::models::FoundVia;
 use app::ondemand::registry::{self, Registry};
 use app::ondemand::source::{self, Source};
 use laravel::http::client::{self, HttpFake};
@@ -236,9 +237,11 @@ fn crate_body(repo: &str) -> Value {
     json!({ "crate": { "repository": repo } })
 }
 
+/// A repository a registry names.
 fn git(clone_url: &str) -> Option<Source> {
     Some(Source::Git {
         clone_url: clone_url.to_owned(),
+        found_via: FoundVia::Registry,
     })
 }
 
@@ -533,7 +536,13 @@ async fn github_search_answers_when_no_registry_does(_app: Application) -> larav
         "api.github.com/search/*",
         json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 500 }] }),
     ));
-    assert_eq!(source::resolve("widget").await?, git("https://github.com/acme/widget"));
+    assert_eq!(
+        source::resolve("widget").await?,
+        Some(Source::Git {
+            clone_url: "https://github.com/acme/widget".to_owned(),
+            found_via: FoundVia::Search,
+        })
+    );
     Ok(())
 }
 

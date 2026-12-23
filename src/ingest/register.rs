@@ -7,7 +7,7 @@ use laravel::workflow::Started;
 
 use crate::ingest::host::Host;
 use crate::ingest::versions;
-use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionSource};
+use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionSource};
 
 /// The longest text a `string` column holds, as a slug or a clone URL.
 pub(crate) const MAX_COLUMN_CHARS: usize = 255;
@@ -57,16 +57,29 @@ pub async fn register(
     git_ref: Option<&str>,
     clone_url: Option<&str>,
 ) -> Result<Registered, RegisterError> {
-    register_from(LibraryOrigin::Operator, kind, target, git_ref, clone_url).await
+    register_from(
+        LibraryOrigin::Operator,
+        FoundVia::Operator,
+        kind,
+        target,
+        git_ref,
+        clone_url,
+    )
+    .await
 }
 
-/// [`register`] for a library an agent asked for that nobody had added.
-pub async fn register_on_demand(kind: LibraryKind, target: &str) -> Result<Registered, RegisterError> {
-    register_from(LibraryOrigin::OnDemand, kind, target, None, None).await
+/// [`register`] for a library an agent asked for that nobody had added, found as `found_via` says.
+pub async fn register_on_demand(
+    kind: LibraryKind,
+    target: &str,
+    found_via: FoundVia,
+) -> Result<Registered, RegisterError> {
+    register_from(LibraryOrigin::OnDemand, found_via, kind, target, None, None).await
 }
 
 async fn register_from(
     origin: LibraryOrigin,
+    found_via: FoundVia,
     kind: LibraryKind,
     target: &str,
     git_ref: Option<&str>,
@@ -106,6 +119,7 @@ async fn register_from(
         description: "",
         repo_url,
         origin,
+        found_via,
     })
     .await?;
     let version = create!(LibraryVersion {

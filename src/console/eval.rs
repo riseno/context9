@@ -32,6 +32,9 @@ pub async fn eval_run(
     /// A retrieval setting for this run, as `rrf_k=30`; repeatable.
     #[arg(long)]
     set: Vec<String>,
+    /// Store each library's MRR (with 8 questions or more) as its Benchmark Score.
+    #[arg(long)]
+    record_benchmark: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let mut tuning = Retrieval::current();
@@ -58,6 +61,10 @@ pub async fn eval_run(
     });
     let report = run::run(&asked, budget, &tuning).await?;
     console.line(report.markdown());
+    if record_benchmark {
+        let recorded = run::record_benchmark(&report).await?;
+        console.info(format!("Recorded the benchmark score of {recorded} libraries."));
+    }
     if let Some(out) = out {
         std::fs::write(&out, serde_json::to_vec_pretty(&report)?)?;
         console.info(format!("Wrote {}.", out.display()));

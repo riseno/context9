@@ -22,7 +22,7 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     let rows = db::query!(
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
-                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score,
+                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score, l.benchmark_score,
                   COALESCE((SELECT json_agg(o.label) FROM library_versions o
                             WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions,
                   GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) AS score
@@ -128,7 +128,7 @@ async fn served_result(slug: &str) -> laravel::Result<Option<SearchResult>> {
     let rows = db::query!(
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
-                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score,
+                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score, l.benchmark_score,
                   COALESCE((SELECT json_agg(o.label) FROM library_versions o
                             WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions
            FROM libraries l
@@ -156,7 +156,7 @@ fn search_result(row: &db::Row) -> laravel::Result<SearchResult> {
         total_snippets: row.try_get("total_snippets")?,
         stars: row.try_get("stars")?,
         trust_score: row.try_get("trust_score")?,
-        benchmark_score: None,
+        benchmark_score: row.try_get("benchmark_score")?,
         source: None,
         versions: {
             let mut versions = row.try_get::<Json<Vec<String>>>("versions")?.0;

@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use laravel::db;
+use laravel::model::update;
 use serde::{Deserialize, Serialize};
 
 use crate::config::retrieval::Retrieval;
@@ -164,6 +165,9 @@ impl Report {
     }
 }
 
+/// A library asked fewer questions has no score of its own: one question moves it too far.
+const SCORED_QUESTIONS: usize = 8;
+
 /// Where hit@5 or MRR fell by more than `max_drop` against `baseline`: overall, and for every
 /// library with at least 8 questions in both.
 pub fn regressions(report: &Report, baseline: &Report, max_drop: f64) -> Vec<String> {
@@ -178,13 +182,31 @@ pub fn regressions(report: &Report, baseline: &Report, max_drop: f64) -> Vec<Str
     compare("all", &report.summary, &baseline.summary);
     for (library, now) in &report.by_library {
         if let Some(then) = baseline.by_library.get(library)
-            && now.questions >= 8
-            && then.questions >= 8
+            && now.questions >= SCORED_QUESTIONS
+            && then.questions >= SCORED_QUESTIONS
         {
             compare(library, now, then);
         }
     }
     found
+}
+
+/// Stores the MRR, to two places, of every library with at least 8 questions as its benchmark
+/// score. Returns how many.
+pub async fn record_benchmark(report: &Report) -> laravel::Result<usize> {
+    let mut recorded = 0;
+    for (slug, summary) in &report.by_library {
+        if summary.questions < SCORED_QUESTIONS {
+            continue;
+        }
+        let library = Library::query().filter(Library::slug.eq(slug));
+        update!(library {
+            benchmark_score: (summary.mrr * 100.0).round() / 100.0
+        })
+        .await?;
+        recorded += 1;
+    }
+    Ok(recorded)
 }
 
 /// Every question whose library serves nothing, or whose expected section the index lacks: a path

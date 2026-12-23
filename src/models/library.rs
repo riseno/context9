@@ -60,6 +60,17 @@ pub enum LibraryOrigin {
     OnDemand,
 }
 
+/// How a library came to be indexed: added by an operator, or for an agent's lookup, named by a
+/// package registry, found by a GitHub search, or asked for by its ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundVia {
+    Operator,
+    Registry,
+    Search,
+    Id,
+}
+
 #[model]
 pub struct Library {
     pub id: u64,
@@ -81,6 +92,10 @@ pub struct Library {
     pub redirect_to: Option<String>,
     #[default]
     pub origin: LibraryOrigin,
+    #[default]
+    pub found_via: FoundVia,
+    /// The library's eval MRR, when the eval asks enough questions of it.
+    pub benchmark_score: Option<f64>,
     pub config: Option<serde_json::Value>,
     pub rules: Option<serde_json::Value>,
     pub last_indexed_at: Option<Timestamp>,

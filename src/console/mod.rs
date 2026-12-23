@@ -7,6 +7,7 @@ use laravel::time::ToSpan;
 
 use crate::ingest::refresh;
 use crate::ondemand::requeue;
+use crate::retrieval::trust;
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -17,6 +18,12 @@ fn schedule(schedule: &mut Schedule) {
         .name("refresh-due")
         .every_fifteen_minutes()
         .without_overlapping_for(30.minutes())
+        .on_one_runner();
+    schedule
+        .call(refresh_trust)
+        .name("trust-refresh")
+        .daily()
+        .without_overlapping_for(1.hours())
         .on_one_runner();
     schedule
         .call(requeue_stalled)
@@ -38,6 +45,12 @@ async fn refresh_due() -> laravel::Result<()> {
         summary.failed,
         "refreshed due versions"
     );
+    Ok(())
+}
+
+async fn refresh_trust() -> laravel::Result<()> {
+    let scored = trust::recompute_all().await?;
+    tracing::info!(scored, "recomputed trust scores");
     Ok(())
 }
 

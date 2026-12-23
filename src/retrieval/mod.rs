@@ -4,6 +4,7 @@ mod pack;
 pub mod rank;
 mod resolve;
 mod search;
+pub mod trust;
 
 pub use pack::pack;
 pub use resolve::{DEFAULT_SEARCH_LIMIT, resolve_libraries, resolve_with_on_demand};

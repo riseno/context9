@@ -1,4 +1,4 @@
-use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::models::{FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
 use app::ondemand::status::{self, Status};
 use app::ondemand::{self, Lookup};
 use app::workflows::IndexLibraryVersion;
@@ -923,4 +923,34 @@ async fn client_network_defaults_to_unknown(_app: Application) {
     assert_eq!(ondemand::client_network(), "unknown");
     context::add_hidden("client_net", "203.0.113.7");
     assert_eq!(ondemand::client_network(), "203.0.113.7");
+}
+
+#[laravel::test(app = enabled)]
+async fn found_via_is_recorded(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/*", mit())
+        .with(
+            "api.github.com/search/*",
+            json!({ "items": [{ "name": "gizmo", "html_url": "https://github.com/acme/gizmo", "stargazers_count": 500 }] }),
+        )
+        .with("*", 404);
+    let _workflows = workflow::fake();
+
+    ondemand::request_by_name("widget").await?;
+    ondemand::request_by_name("gizmo").await?;
+    ondemand::request_by_id(&"/acme/sprocket".parse()?).await?;
+
+    for (slug, found_via) in [
+        ("/acme/widget", FoundVia::Registry),
+        ("/acme/gizmo", FoundVia::Search),
+        ("/acme/sprocket", FoundVia::Id),
+    ] {
+        let library = Library::first_where(Library::slug.eq(slug)).await?.expect(slug);
+        assert_eq!(library.found_via, found_via, "{slug}");
+    }
+    Ok(())
 }

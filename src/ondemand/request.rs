@@ -17,7 +17,7 @@ use crate::config::ondemand::OnDemand;
 use crate::ingest::host::{self, Host};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
-use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
+use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
 use crate::ondemand::source::{self, Source};
 use crate::ondemand::status::{self, Status};
 use crate::ondemand::{name, policy};
@@ -88,8 +88,8 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
         return Ok(stopped);
     }
     let lookup = match source::resolve(name).await? {
-        Some(Source::Git { clone_url }) => add(LibraryKind::Git, &clone_url, 0, &config).await?,
-        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, 0, &config).await?,
+        Some(Source::Git { clone_url, found_via }) => add(LibraryKind::Git, &clone_url, 0, found_via, &config).await?,
+        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, 0, FoundVia::Registry, &config).await?,
         None => Lookup::Unknown,
     };
     remember(&key, &lookup, true, &config).await?;
@@ -118,7 +118,7 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
         return Ok(stopped);
     }
     let url = format!("https://github.com/{owner}/{name}");
-    let lookup = add(LibraryKind::Git, &url, config.min_stars_search, &config).await?;
+    let lookup = add(LibraryKind::Git, &url, config.min_stars_search, FoundVia::Id, &config).await?;
     remember(&key, &lookup, false, &config).await?;
     Ok(lookup)
 }
@@ -311,7 +311,13 @@ where
 
 /// The found source as a library: an existing one's status, else the operator's policy and the
 /// GitHub API's view (with at least `min_stars`), then the library row and its first run.
-async fn add(kind: LibraryKind, target: &str, min_stars: i64, config: &OnDemand) -> laravel::Result<Lookup> {
+async fn add(
+    kind: LibraryKind,
+    target: &str,
+    min_stars: i64,
+    found_via: FoundVia,
+    config: &OnDemand,
+) -> laravel::Result<Lookup> {
     let Ok(slug) = register::slug_for(kind, target) else {
         return Ok(Lookup::Unknown);
     };
@@ -328,7 +334,7 @@ async fn add(kind: LibraryKind, target: &str, min_stars: i64, config: &OnDemand)
         {
             return Ok(lookup);
         }
-        start(kind, target, config).await
+        start(kind, target, found_via, config).await
     })
     .await
 }
@@ -365,9 +371,9 @@ fn rejected(slug: &str, reason: &str) -> Lookup {
     }
 }
 
-async fn start(kind: LibraryKind, target: &str, config: &OnDemand) -> laravel::Result<Lookup> {
+async fn start(kind: LibraryKind, target: &str, found_via: FoundVia, config: &OnDemand) -> laravel::Result<Lookup> {
     with_room(config, || async {
-        let registered = match register::register_on_demand(kind, target).await {
+        let registered = match register::register_on_demand(kind, target, found_via).await {
             Ok(registered) => registered,
             Err(RegisterError::Other(error)) => return Err(error),
             // Taken by another repository's URL, or not a repository after all.

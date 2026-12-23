@@ -1,7 +1,7 @@
 mod support;
 
-use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
-use app::retrieval;
+use app::models::{Library, LibraryState, LibraryVersion, VersionState};
+use app::retrieval::{self, trust};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
@@ -9,16 +9,13 @@ use support::resolve;
 
 async fn seed() -> laravel::Result<()> {
     for seeded in resolve::index() {
-        let origin = match seeded.origin.as_str() {
-            "on_demand" => LibraryOrigin::OnDemand,
-            _ => LibraryOrigin::Operator,
-        };
         let indexed = laravel::now().minus(seeded.indexed_days_ago.days()).timestamp();
         let library = create!(Library::factory() {
             slug: seeded.slug.as_str(),
             title: seeded.title.as_str(),
             stars: seeded.stars,
-            origin,
+            origin: seeded.origin,
+            found_via: seeded.found_via,
             state: LibraryState::Active,
             last_indexed_at: indexed,
         })
@@ -31,6 +28,7 @@ async fn seed() -> laravel::Result<()> {
             indexed_at: indexed,
         })
         .await?;
+        trust::recompute(library.id).await?;
     }
     Ok(())
 }

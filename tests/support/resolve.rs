@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use app::models::{FoundVia, LibraryOrigin};
 use laravel::http::client::{self, FakeResponse, HttpFake, Request};
 use serde::Deserialize;
 
@@ -46,12 +47,10 @@ pub struct Seeded {
     pub slug: String,
     pub title: String,
     pub stars: Option<i64>,
-    /// `operator` or `on_demand`.
-    pub origin: String,
+    pub origin: LibraryOrigin,
     pub snippets: i64,
     pub indexed_days_ago: i64,
-    /// `operator`, `registry`, `search` or `id`.
-    pub found_via: String,
+    pub found_via: FoundVia,
 }
 
 pub fn index() -> Vec<Seeded> {

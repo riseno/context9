@@ -20,6 +20,7 @@ use crate::ingest::{files, license, register};
 use crate::models::{
     Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionState,
 };
+use crate::retrieval::trust;
 use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -424,9 +425,9 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
 
 /// Serves the staged generation and deletes the previous one, in one transaction; an unchanged
 /// run keeps the served generation and its `indexed_at`. The default version's run then starts
-/// runs for the versions never indexed.
+/// runs for the versions never indexed. The library's trust score is computed afresh.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    let library_id = db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
         if staged.unchanged {
             update!(version {
@@ -488,9 +489,14 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             finished_at: laravel::now(),
         })
         .await?;
-        Ok(())
+        Ok(version.library_id)
     })
-    .await
+    .await?;
+    // A run that indexed is not failed for a score that can be computed again tomorrow.
+    if let Err(error) = trust::recompute(library_id).await {
+        laravel::report(error);
+    }
+    Ok(())
 }
 
 /// Marks the version's last run failed and deletes what it staged. The served generation, if
