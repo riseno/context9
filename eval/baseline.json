@@ -1,17 +1,17 @@
 {
   "summary": {
-    "questions": 115,
-    "hit_at_1": 0.6173913043478261,
-    "hit_at_3": 0.7913043478260869,
-    "hit_at_5": 0.8782608695652174,
-    "hit_at_10": 0.9478260869565217,
-    "recall_at_5": 0.8565217391304348,
-    "mrr": 0.7308203426298057,
-    "token_waste": 0.8920019934318975,
-    "duplicate_token_share": 0.26772045951160917,
-    "history_token_share": 0.1752878132331322,
-    "p50_ms": 416.0,
-    "p95_ms": 1185.0
+    "questions": 127,
+    "hit_at_1": 0.5984251968503937,
+    "hit_at_3": 0.7637795275590551,
+    "hit_at_5": 0.8503937007874016,
+    "hit_at_10": 0.9133858267716536,
+    "recall_at_5": 0.8307086614173228,
+    "mrr": 0.7084238551063471,
+    "token_waste": 0.8992262311153125,
+    "duplicate_token_share": 0.247463806172645,
+    "history_token_share": 0.1638479679912389,
+    "p50_ms": 466.0,
+    "p95_ms": 1334.0
   },
   "by_library": {
     "/alexeyraspopov/picocolors": {
@@ -25,8 +25,8 @@
       "token_waste": 0.8326481390122239,
       "duplicate_token_share": 0.5124157210985035,
       "history_token_share": 0.24420325604341392,
-      "p50_ms": 588.0,
-      "p95_ms": 1237.0
+      "p50_ms": 371.0,
+      "p95_ms": 775.0
     },
     "/burntsushi/ripgrep": {
       "questions": 11,
@@ -39,8 +39,8 @@
       "token_waste": 0.8737579500414785,
       "duplicate_token_share": 0.3872246289980643,
       "history_token_share": 0.1589289701792493,
-      "p50_ms": 242.0,
-      "p95_ms": 1010.0
+      "p50_ms": 232.0,
+      "p95_ms": 1020.0
     },
     "/chalk/chalk": {
       "questions": 10,
@@ -53,22 +53,22 @@
       "token_waste": 0.9182443354612455,
       "duplicate_token_share": 0.12633222828022686,
       "history_token_share": 0.0,
-      "p50_ms": 392.0,
-      "p95_ms": 1973.0
+      "p50_ms": 647.0,
+      "p95_ms": 1096.0
     },
     "/django/django": {
-      "questions": 3,
-      "hit_at_1": 0.6666666666666666,
-      "hit_at_3": 1.0,
-      "hit_at_5": 1.0,
-      "hit_at_10": 1.0,
-      "recall_at_5": 1.0,
-      "mrr": 0.7777777777777777,
-      "token_waste": 0.8448524118070554,
-      "duplicate_token_share": 0.10151187904967603,
-      "history_token_share": 0.0,
-      "p50_ms": 1039.0,
-      "p95_ms": 1185.0
+      "questions": 15,
+      "hit_at_1": 0.4666666666666667,
+      "hit_at_3": 0.6,
+      "hit_at_5": 0.6666666666666666,
+      "hit_at_10": 0.6666666666666666,
+      "recall_at_5": 0.6666666666666666,
+      "mrr": 0.5505882352941176,
+      "token_waste": 0.9346572170374009,
+      "duplicate_token_share": 0.12484737913128903,
+      "history_token_share": 0.0848841056993839,
+      "p50_ms": 642.0,
+      "p95_ms": 6466.0
     },
     "/hukkin/tomli": {
       "questions": 9,
@@ -81,8 +81,8 @@
       "token_waste": 0.9491699031197985,
       "duplicate_token_share": 0.13964406128633008,
       "history_token_share": 0.25028425241614555,
-      "p50_ms": 427.0,
-      "p95_ms": 687.0
+      "p50_ms": 690.0,
+      "p95_ms": 1437.0
     },
     "/pallets/click": {
       "questions": 12,
@@ -95,8 +95,8 @@
       "token_waste": 0.9206391784181484,
       "duplicate_token_share": 0.18575643776824036,
       "history_token_share": 0.28707900868460073,
-      "p50_ms": 512.0,
-      "p95_ms": 1499.0
+      "p50_ms": 433.0,
+      "p95_ms": 1623.0
     },
     "/pallets/itsdangerous": {
       "questions": 10,
@@ -109,8 +109,8 @@
       "token_waste": 0.9176565950191464,
       "duplicate_token_share": 0.23039941862090169,
       "history_token_share": 0.23239932629000154,
-      "p50_ms": 509.0,
-      "p95_ms": 1044.0
+      "p50_ms": 534.0,
+      "p95_ms": 717.0
     },
     "/pallets/markupsafe": {
       "questions": 9,
@@ -123,8 +123,8 @@
       "token_waste": 0.8941535912174409,
       "duplicate_token_share": 0.20796437263735695,
       "history_token_share": 0.41596638655462187,
-      "p50_ms": 328.0,
-      "p95_ms": 527.0
+      "p50_ms": 447.0,
+      "p95_ms": 1112.0
     },
     "/psf/requests": {
       "questions": 11,
@@ -137,8 +137,8 @@
       "token_waste": 0.864002664002664,
       "duplicate_token_share": 0.2801864801864802,
       "history_token_share": 0.2202455212335945,
-      "p50_ms": 320.0,
-      "p95_ms": 537.0
+      "p50_ms": 578.0,
+      "p95_ms": 1809.0
     },
     "/serde-rs/serde": {
       "questions": 9,
@@ -151,8 +151,8 @@
       "token_waste": 0.8561767712510813,
       "duplicate_token_share": 0.11464968152866242,
       "history_token_share": 0.0,
-      "p50_ms": 431.0,
-      "p95_ms": 1303.0
+      "p50_ms": 288.0,
+      "p95_ms": 766.0
     },
     "/sindresorhus/ky": {
       "questions": 11,
@@ -165,8 +165,8 @@
       "token_waste": 0.863976023166805,
       "duplicate_token_share": 0.3697778497802799,
       "history_token_share": 0.0,
-      "p50_ms": 486.0,
-      "p95_ms": 1151.0
+      "p50_ms": 291.0,
+      "p95_ms": 1269.0
     },
     "/tj/commander.js": {
       "questions": 11,
@@ -179,24 +179,24 @@
       "token_waste": 0.9095865048343962,
       "duplicate_token_share": 0.2998868545566756,
       "history_token_share": 0.28777498337814006,
-      "p50_ms": 548.0,
-      "p95_ms": 1303.0
+      "p50_ms": 770.0,
+      "p95_ms": 1063.0
     }
   },
   "by_kind": {
     "api": {
-      "questions": 30,
-      "hit_at_1": 0.6666666666666666,
-      "hit_at_3": 0.8666666666666667,
-      "hit_at_5": 0.9333333333333333,
-      "hit_at_10": 1.0,
-      "recall_at_5": 0.9166666666666666,
-      "mrr": 0.7858730158730158,
-      "token_waste": 0.8976048686691434,
-      "duplicate_token_share": 0.2821046539847294,
-      "history_token_share": 0.1769092911680699,
-      "p50_ms": 397.0,
-      "p95_ms": 998.0
+      "questions": 32,
+      "hit_at_1": 0.625,
+      "hit_at_3": 0.8125,
+      "hit_at_5": 0.875,
+      "hit_at_10": 0.9375,
+      "recall_at_5": 0.859375,
+      "mrr": 0.7367559523809524,
+      "token_waste": 0.906296979636463,
+      "duplicate_token_share": 0.2716191745250786,
+      "history_token_share": 0.1669058357250239,
+      "p50_ms": 319.0,
+      "p95_ms": 1187.0
     },
     "concept": {
       "questions": 19,
@@ -206,99 +206,86 @@
       "hit_at_10": 0.9473684210526315,
       "recall_at_5": 0.9210526315789473,
       "mrr": 0.7761904761904761,
-      "token_waste": 0.8961303881974779,
-      "duplicate_token_share": 0.24334459737904887,
-      "history_token_share": 0.09641061567625485,
-      "p50_ms": 433.0,
-      "p95_ms": 1237.0
+      "token_waste": 0.90956864462448,
+      "duplicate_token_share": 0.21003941318151959,
+      "history_token_share": 0.08977446901686008,
+      "p50_ms": 445.0,
+      "p95_ms": 1379.0
     },
     "howto": {
-      "questions": 43,
-      "hit_at_1": 0.6046511627906976,
-      "hit_at_3": 0.7674418604651163,
-      "hit_at_5": 0.8604651162790697,
-      "hit_at_10": 0.9302325581395349,
-      "recall_at_5": 0.8255813953488372,
-      "mrr": 0.70921926910299,
-      "token_waste": 0.873603610028722,
-      "duplicate_token_share": 0.301263639723283,
-      "history_token_share": 0.1863495788948177,
-      "p50_ms": 422.0,
-      "p95_ms": 1303.0
+      "questions": 48,
+      "hit_at_1": 0.5833333333333334,
+      "hit_at_3": 0.7083333333333334,
+      "hit_at_5": 0.8125,
+      "hit_at_10": 0.875,
+      "recall_at_5": 0.78125,
+      "mrr": 0.6754566409897292,
+      "token_waste": 0.8823982864662772,
+      "duplicate_token_share": 0.28042045448288394,
+      "history_token_share": 0.16893063822523718,
+      "p50_ms": 447.0,
+      "p95_ms": 1623.0
     },
     "troubleshoot": {
-      "questions": 13,
-      "hit_at_1": 0.46153846153846156,
-      "hit_at_3": 0.6153846153846154,
-      "hit_at_5": 0.6923076923076923,
-      "hit_at_10": 0.9230769230769231,
-      "recall_at_5": 0.6923076923076923,
-      "mrr": 0.5893539467068879,
-      "token_waste": 0.9006505270092227,
-      "duplicate_token_share": 0.24499752964426877,
-      "history_token_share": 0.21539443346508563,
-      "p50_ms": 425.0,
-      "p95_ms": 685.0
+      "questions": 16,
+      "hit_at_1": 0.4375,
+      "hit_at_3": 0.6875,
+      "hit_at_5": 0.75,
+      "hit_at_10": 0.9375,
+      "recall_at_5": 0.75,
+      "mrr": 0.6038500816993464,
+      "token_waste": 0.897403691750004,
+      "duplicate_token_share": 0.22331748732053994,
+      "history_token_share": 0.2080226401895162,
+      "p50_ms": 619.0,
+      "p95_ms": 1182.0
     },
     "version": {
-      "questions": 10,
-      "hit_at_1": 0.6,
-      "hit_at_3": 0.9,
-      "hit_at_5": 0.9,
-      "hit_at_10": 0.9,
-      "recall_at_5": 0.9,
-      "mrr": 0.75625,
-      "token_waste": 0.941291227214534,
-      "duplicate_token_share": 0.13275010668780102,
+      "questions": 12,
+      "hit_at_1": 0.6666666666666666,
+      "hit_at_3": 0.9166666666666666,
+      "hit_at_5": 0.9166666666666666,
+      "hit_at_10": 0.9166666666666666,
+      "recall_at_5": 0.9166666666666666,
+      "mrr": 0.796875,
+      "token_waste": 0.9429774865756934,
+      "duplicate_token_share": 0.11830632050839943,
       "history_token_share": 0.0,
-      "p50_ms": 312.0,
-      "p95_ms": 687.0
+      "p50_ms": 628.0,
+      "p95_ms": 956.0
     }
   },
   "by_split": {
     "holdout": {
-      "questions": 20,
-      "hit_at_1": 0.65,
-      "hit_at_3": 0.75,
-      "hit_at_5": 0.85,
-      "hit_at_10": 0.9,
-      "recall_at_5": 0.825,
-      "mrr": 0.7285661764705883,
-      "token_waste": 0.8923976098050334,
-      "duplicate_token_share": 0.3069016152716593,
-      "history_token_share": 0.1951284502891895,
-      "p50_ms": 446.0,
-      "p95_ms": 1010.0
+      "questions": 21,
+      "hit_at_1": 0.6190476190476191,
+      "hit_at_3": 0.7142857142857143,
+      "hit_at_5": 0.8571428571428571,
+      "hit_at_10": 0.9047619047619048,
+      "recall_at_5": 0.8333333333333334,
+      "mrr": 0.7033963585434174,
+      "token_waste": 0.8933721875847113,
+      "duplicate_token_share": 0.28907563025210087,
+      "history_token_share": 0.1835809180499433,
+      "p50_ms": 367.0,
+      "p95_ms": 1042.0
     },
     "tune": {
-      "questions": 95,
-      "hit_at_1": 0.6105263157894737,
-      "hit_at_3": 0.8,
-      "hit_at_5": 0.8842105263157894,
-      "hit_at_10": 0.9578947368421052,
-      "recall_at_5": 0.8631578947368421,
-      "mrr": 0.731294903926483,
-      "token_waste": 0.8919176196264232,
-      "duplicate_token_share": 0.25936422493984573,
-      "history_token_share": 0.17099226279353874,
-      "p50_ms": 414.0,
-      "p95_ms": 1185.0
+      "questions": 106,
+      "hit_at_1": 0.5943396226415094,
+      "hit_at_3": 0.7735849056603774,
+      "hit_at_5": 0.8490566037735849,
+      "hit_at_10": 0.9150943396226415,
+      "recall_at_5": 0.8301886792452831,
+      "mrr": 0.7094198685763615,
+      "token_waste": 0.9003533366040021,
+      "duplicate_token_share": 0.23945209340194779,
+      "history_token_share": 0.15994223045674763,
+      "p50_ms": 505.0,
+      "p95_ms": 1334.0
     }
   },
-  "unindexed": [
-    "django-relations-1",
-    "django-race-1",
-    "django-atomic-1",
-    "django-datamigration-1",
-    "django-customuser-1",
-    "django-signals-1",
-    "django-cache-1",
-    "django-selectrelated-1",
-    "django-csrf-1",
-    "django-appregistry-1",
-    "django-release-1",
-    "django-release-2"
-  ],
+  "unindexed": [],
   "questions": [
     {
       "id": "chalk-basic-1",
@@ -314,7 +301,7 @@
         "duplicate_tokens": 547,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 1973
+        "latency_ms": 1096
       },
       "returned": [
         {
@@ -453,7 +440,7 @@
         "duplicate_tokens": 299,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 905
+        "latency_ms": 647
       },
       "returned": [
         {
@@ -592,7 +579,7 @@
         "duplicate_tokens": 512,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 392
+        "latency_ms": 375
       },
       "returned": [
         {
@@ -731,7 +718,7 @@
         "duplicate_tokens": 493,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 831
+        "latency_ms": 111
       },
       "returned": [
         {
@@ -870,7 +857,7 @@
         "duplicate_tokens": 631,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 317
+        "latency_ms": 980
       },
       "returned": [
         {
@@ -1009,7 +996,7 @@
         "duplicate_tokens": 507,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 480
+        "latency_ms": 749
       },
       "returned": [
         {
@@ -1148,7 +1135,7 @@
         "duplicate_tokens": 299,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 350
+        "latency_ms": 99
       },
       "returned": [
         {
@@ -1287,7 +1274,7 @@
         "duplicate_tokens": 498,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 364
+        "latency_ms": 445
       },
       "returned": [
         {
@@ -1426,7 +1413,7 @@
         "duplicate_tokens": 313,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 329
+        "latency_ms": 985
       },
       "returned": [
         {
@@ -1565,7 +1552,7 @@
         "duplicate_tokens": 512,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 446
+        "latency_ms": 1042
       },
       "returned": [
         {
@@ -1704,7 +1691,7 @@
         "duplicate_tokens": 304,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 258
+        "latency_ms": 1623
       },
       "returned": [
         {
@@ -1843,7 +1830,7 @@
         "duplicate_tokens": 778,
         "history_tokens": 131,
         "asks_version": false,
-        "latency_ms": 1499
+        "latency_ms": 705
       },
       "returned": [
         {
@@ -1982,7 +1969,7 @@
         "duplicate_tokens": 569,
         "history_tokens": 3677,
         "asks_version": false,
-        "latency_ms": 874
+        "latency_ms": 153
       },
       "returned": [
         {
@@ -2065,7 +2052,7 @@
         "duplicate_tokens": 381,
         "history_tokens": 2857,
         "asks_version": false,
-        "latency_ms": 518
+        "latency_ms": 163
       },
       "returned": [
         {
@@ -2152,7 +2139,7 @@
         "duplicate_tokens": 986,
         "history_tokens": 756,
         "asks_version": false,
-        "latency_ms": 197
+        "latency_ms": 293
       },
       "returned": [
         {
@@ -2291,7 +2278,7 @@
         "duplicate_tokens": 1176,
         "history_tokens": 82,
         "asks_version": false,
-        "latency_ms": 227
+        "latency_ms": 850
       },
       "returned": [
         {
@@ -2430,7 +2417,7 @@
         "duplicate_tokens": 1214,
         "history_tokens": 194,
         "asks_version": false,
-        "latency_ms": 693
+        "latency_ms": 433
       },
       "returned": [
         {
@@ -2569,7 +2556,7 @@
         "duplicate_tokens": 1581,
         "history_tokens": 702,
         "asks_version": false,
-        "latency_ms": 377
+        "latency_ms": 1187
       },
       "returned": [
         {
@@ -2708,7 +2695,7 @@
         "duplicate_tokens": 841,
         "history_tokens": 2893,
         "asks_version": false,
-        "latency_ms": 651
+        "latency_ms": 839
       },
       "returned": [
         {
@@ -2779,7 +2766,7 @@
         "duplicate_tokens": 0,
         "history_tokens": 3278,
         "asks_version": true,
-        "latency_ms": 242
+        "latency_ms": 956
       },
       "returned": [
         {
@@ -2894,7 +2881,7 @@
         "duplicate_tokens": 332,
         "history_tokens": 1720,
         "asks_version": false,
-        "latency_ms": 512
+        "latency_ms": 334
       },
       "returned": [
         {
@@ -3025,7 +3012,7 @@
         "duplicate_tokens": 1533,
         "history_tokens": 541,
         "asks_version": false,
-        "latency_ms": 1072
+        "latency_ms": 210
       },
       "returned": [
         {
@@ -3164,7 +3151,7 @@
         "duplicate_tokens": 1073,
         "history_tokens": 279,
         "asks_version": false,
-        "latency_ms": 678
+        "latency_ms": 282
       },
       "returned": [
         {
@@ -3295,7 +3282,7 @@
         "duplicate_tokens": 1181,
         "history_tokens": 1096,
         "asks_version": false,
-        "latency_ms": 1004
+        "latency_ms": 192
       },
       "returned": [
         {
@@ -3414,7 +3401,7 @@
         "duplicate_tokens": 738,
         "history_tokens": 559,
         "asks_version": false,
-        "latency_ms": 325
+        "latency_ms": 1063
       },
       "returned": [
         {
@@ -3537,7 +3524,7 @@
         "duplicate_tokens": 1079,
         "history_tokens": 1647,
         "asks_version": false,
-        "latency_ms": 681
+        "latency_ms": 979
       },
       "returned": [
         {
@@ -3672,7 +3659,7 @@
         "duplicate_tokens": 900,
         "history_tokens": 162,
         "asks_version": false,
-        "latency_ms": 1303
+        "latency_ms": 883
       },
       "returned": [
         {
@@ -3795,7 +3782,7 @@
         "duplicate_tokens": 1039,
         "history_tokens": 955,
         "asks_version": false,
-        "latency_ms": 627
+        "latency_ms": 307
       },
       "returned": [
         {
@@ -3926,7 +3913,7 @@
         "duplicate_tokens": 870,
         "history_tokens": 940,
         "asks_version": false,
-        "latency_ms": 511
+        "latency_ms": 770
       },
       "returned": [
         {
@@ -4057,7 +4044,7 @@
         "duplicate_tokens": 974,
         "history_tokens": 1025,
         "asks_version": true,
-        "latency_ms": 548
+        "latency_ms": 787
       },
       "returned": [
         {
@@ -4188,7 +4175,7 @@
         "duplicate_tokens": 1763,
         "history_tokens": 2187,
         "asks_version": false,
-        "latency_ms": 270
+        "latency_ms": 120
       },
       "returned": [
         {
@@ -4327,7 +4314,7 @@
         "duplicate_tokens": 889,
         "history_tokens": 963,
         "asks_version": false,
-        "latency_ms": 414
+        "latency_ms": 1023
       },
       "returned": [
         {
@@ -4462,7 +4449,7 @@
         "duplicate_tokens": 1156,
         "history_tokens": 1167,
         "asks_version": false,
-        "latency_ms": 303
+        "latency_ms": 527
       },
       "returned": [
         {
@@ -4572,6 +4559,1410 @@
       ]
     },
     {
+      "id": "django-relations-1",
+      "library": "/django/django",
+      "kind": "howto",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": null,
+        "found": 0,
+        "expected": 1,
+        "tokens": 4245,
+        "relevant_tokens": 0,
+        "duplicate_tokens": 1767,
+        "history_tokens": 277,
+        "asks_version": false,
+        "latency_ms": 6466
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/db/search.txt",
+          "title": "Standard textual queries"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "values_list()"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Following relationships \"backward\""
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "select_related()"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/filters.txt",
+          "title": "Using a field name and an explicit FieldListFilter"
+        },
+        {
+          "source_file": "docs/topics/db/aggregation.txt",
+          "title": "Filtering on annotations"
+        },
+        {
+          "source_file": "docs/ref/models/fields.txt",
+          "title": "ForeignKey"
+        },
+        {
+          "source_file": "docs/topics/db/aggregation.txt",
+          "title": "Following relationships backwards"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Saving ForeignKey and ManyToManyField fields"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Following relationships \"backward\""
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Field lookups"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Saving ForeignKey and ManyToManyField fields"
+        },
+        {
+          "source_file": "docs/howto/custom-lookups.txt",
+          "title": "A bilateral transformer example"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Filters can reference fields on the model"
+        },
+        {
+          "source_file": "docs/topics/db/aggregation.txt",
+          "title": "Following relationships backwards"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/ref/models/expressions.txt",
+          "title": "Referencing columns from the outer queryset"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/filters.txt",
+          "title": "Using a field name and an explicit FieldListFilter"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "select_related()"
+        },
+        {
+          "source_file": "docs/topics/db/search.txt",
+          "title": "A database's more advanced comparison functions"
+        },
+        {
+          "source_file": "docs/ref/models/expressions.txt",
+          "title": "Using F() with annotations"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "ModelAdmin methods"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Saving ForeignKey and ManyToManyField fields"
+        },
+        {
+          "source_file": "docs/releases/2.0.txt",
+          "title": "django.contrib.admin"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/topics/db/aggregation.txt",
+          "title": "Following relationships backwards"
+        },
+        {
+          "source_file": "docs/ref/models/fields.txt",
+          "title": "Arguments"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "ModelAdmin options"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Many-to-one relationships"
+        },
+        {
+          "source_file": "docs/releases/3.2.txt",
+          "title": "django.contrib.admin"
+        }
+      ]
+    },
+    {
+      "id": "django-race-1",
+      "library": "/django/django",
+      "kind": "howto",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 17,
+        "found": 0,
+        "expected": 1,
+        "tokens": 5000,
+        "relevant_tokens": 177,
+        "duplicate_tokens": 993,
+        "history_tokens": 827,
+        "asks_version": false,
+        "latency_ms": 1581
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Updating multiple objects at once"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Updating multiple objects at once"
+        },
+        {
+          "source_file": "docs/ref/databases.txt",
+          "title": "Manually-specifying values of auto-incrementing primary keys"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Updating multiple objects at once"
+        },
+        {
+          "source_file": "docs/ref/contrib/messages.txt",
+          "title": "Behavior of parallel requests"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "update()"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Updating multiple objects at once"
+        },
+        {
+          "source_file": "docs/ref/contrib/postgres/operations.txt",
+          "title": "Concurrent index operations"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Cache versioning"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Cache versioning"
+        },
+        {
+          "source_file": "docs/ref/databases.txt",
+          "title": "Manually-specifying values of auto-incrementing primary keys"
+        },
+        {
+          "source_file": "docs/internals/contributing/writing-code/working-with-git.txt",
+          "title": "After review"
+        },
+        {
+          "source_file": "docs/topics/signals.txt",
+          "title": "Preventing duplicate signals"
+        },
+        {
+          "source_file": "docs/ref/models/expressions.txt",
+          "title": "F() expressions"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Timing of execution"
+        },
+        {
+          "source_file": "docs/ref/models/instances.txt",
+          "title": "Updating attributes based on existing fields"
+        },
+        {
+          "source_file": "docs/ref/models/expressions.txt",
+          "title": "Avoiding race conditions using F()"
+        },
+        {
+          "source_file": "docs/releases/1.1.txt",
+          "title": "Changes to constraint names"
+        },
+        {
+          "source_file": "docs/ref/databases.txt",
+          "title": "Caveats"
+        },
+        {
+          "source_file": "docs/releases/1.8.10.txt",
+          "title": "CVE-2016-2513: User enumeration through timing difference on password hasher work factor upgrade"
+        },
+        {
+          "source_file": "docs/ref/databases.txt",
+          "title": "Isolation level"
+        },
+        {
+          "source_file": "docs/releases/4.1.txt",
+          "title": "Admin changelist searches spanning multi-valued relationships changes"
+        },
+        {
+          "source_file": "docs/releases/1.9.txt",
+          "title": "Bulk behavior of add() method of related managers"
+        }
+      ]
+    },
+    {
+      "id": "django-atomic-1",
+      "library": "/django/django",
+      "kind": "api",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": null,
+        "found": 0,
+        "expected": 1,
+        "tokens": 4949,
+        "relevant_tokens": 0,
+        "duplicate_tokens": 310,
+        "history_tokens": 43,
+        "asks_version": false,
+        "latency_ms": 154
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Savepoint rollback"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Savepoint rollback"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Transaction rollback"
+        },
+        {
+          "source_file": "docs/topics/db/multi-db.txt",
+          "title": "Synchronizing your databases"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Why no rollback hook?"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Multiple databases"
+        },
+        {
+          "source_file": "docs/topics/testing/tools.txt",
+          "title": "Multi-database support"
+        },
+        {
+          "source_file": "docs/topics/testing/overview.txt",
+          "title": "The test database"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Transaction rollback"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Redis"
+        },
+        {
+          "source_file": "docs/releases/1.3.txt",
+          "title": "reset and sqlreset management commands"
+        },
+        {
+          "source_file": "docs/topics/db/multi-db.txt",
+          "title": "An example"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Savepoints"
+        },
+        {
+          "source_file": "docs/ref/django-admin.txt",
+          "title": "flush"
+        },
+        {
+          "source_file": "docs/topics/db/transactions.txt",
+          "title": "Transactions"
+        },
+        {
+          "source_file": "docs/topics/db/multi-db.txt",
+          "title": "Synchronizing your databases"
+        },
+        {
+          "source_file": "docs/howto/writing-migrations.txt",
+          "title": "Data migrations and multiple databases"
+        },
+        {
+          "source_file": "docs/topics/testing/overview.txt",
+          "title": "Rollback emulation"
+        },
+        {
+          "source_file": "docs/topics/testing/advanced.txt",
+          "title": "django.db.connection.creation"
+        },
+        {
+          "source_file": "docs/ref/models/instances.txt",
+          "title": "Refreshing objects from database"
+        }
+      ]
+    },
+    {
+      "id": "django-datamigration-1",
+      "library": "/django/django",
+      "kind": "howto",
+      "split": "holdout",
+      "judged": {
+        "rank_of_first_hit": 5,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4999,
+        "relevant_tokens": 466,
+        "duplicate_tokens": 219,
+        "history_tokens": 181,
+        "asks_version": false,
+        "latency_ms": 96
+      },
+      "returned": [
+        {
+          "source_file": "docs/howto/writing-migrations.txt",
+          "title": "Migrations that add unique fields"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Adding migrations to apps"
+        },
+        {
+          "source_file": "docs/ref/django-admin.txt",
+          "title": "makemigrations"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Initial migrations"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Data Migrations"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Migrations"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "The Commands"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Workflow"
+        },
+        {
+          "source_file": "docs/howto/writing-migrations.txt",
+          "title": "Migrations that add unique fields"
+        },
+        {
+          "source_file": "docs/ref/django-admin.txt",
+          "title": "migrate"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Squashing migrations"
+        },
+        {
+          "source_file": "docs/ref/migration-operations.txt",
+          "title": "Migration Operations"
+        },
+        {
+          "source_file": "docs/releases/4.1.txt",
+          "title": "Miscellaneous"
+        },
+        {
+          "source_file": "docs/ref/contrib/gis/tutorial.txt",
+          "title": "Run migrate"
+        },
+        {
+          "source_file": "docs/howto/writing-migrations.txt",
+          "title": "Changing a ManyToManyField to use a through model"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Adding migrations to apps"
+        },
+        {
+          "source_file": "docs/ref/databases.txt",
+          "title": "Migration operation for adding extensions"
+        }
+      ]
+    },
+    {
+      "id": "django-customuser-1",
+      "library": "/django/django",
+      "kind": "howto",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 1,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4993,
+        "relevant_tokens": 185,
+        "duplicate_tokens": 420,
+        "history_tokens": 309,
+        "asks_version": false,
+        "latency_ms": 228
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Substituting a custom User model"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "AUTH_USER_MODEL"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Specifying a custom user model"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Writing a manager for a custom user model"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Substituting a custom User model"
+        },
+        {
+          "source_file": "docs/releases/1.5.txt",
+          "title": "Configurable User model"
+        },
+        {
+          "source_file": "docs/howto/mailers-migration.txt",
+          "title": "Replacing auth_user and auth_password"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Changing to a custom user model mid-project"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Using a custom user model when starting a project"
+        },
+        {
+          "source_file": "docs/howto/mailers-migration.txt",
+          "title": "Replacing auth_user and auth_password"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Writing a manager for a custom user model"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Custom users and the built-in auth forms"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Extending the existing User model"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "EMAIL_HOST_USER"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Referencing the User model"
+        },
+        {
+          "source_file": "docs/ref/contrib/auth.txt",
+          "title": "Fields"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Referencing the User model"
+        },
+        {
+          "source_file": "docs/releases/1.6.txt",
+          "title": "Custom user models in tests"
+        },
+        {
+          "source_file": "docs/topics/email.txt",
+          "title": "Formatting email addresses"
+        },
+        {
+          "source_file": "docs/ref/contrib/auth.txt",
+          "title": "Manager methods"
+        },
+        {
+          "source_file": "docs/releases/3.1.txt",
+          "title": "AbstractUser.first_name max_length increased to 150"
+        },
+        {
+          "source_file": "docs/howto/mailers-migration.txt",
+          "title": "Replacing auth_user and auth_password"
+        }
+      ]
+    },
+    {
+      "id": "django-signals-1",
+      "library": "/django/django",
+      "kind": "api",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": null,
+        "found": 0,
+        "expected": 1,
+        "tokens": 4989,
+        "relevant_tokens": 0,
+        "duplicate_tokens": 1266,
+        "history_tokens": 544,
+        "asks_version": false,
+        "latency_ms": 642
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Overriding predefined model methods"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Overriding predefined model methods"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Overriding predefined model methods"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "The save() method"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "The save() method"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Overriding predefined model methods"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Copying model instances"
+        },
+        {
+          "source_file": "docs/releases/1.5.txt",
+          "title": "Support for saving a subset of model's fields"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "ModelAdmin methods"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "The save() method"
+        },
+        {
+          "source_file": "docs/ref/models/instances.txt",
+          "title": "Saving objects"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "Saving objects in the formset"
+        },
+        {
+          "source_file": "docs/releases/3.0.txt",
+          "title": "Model.save() when providing a default for the primary key"
+        },
+        {
+          "source_file": "docs/ref/signals.txt",
+          "title": "post_save"
+        },
+        {
+          "source_file": "docs/ref/migration-operations.txt",
+          "title": "RunPython"
+        },
+        {
+          "source_file": "docs/ref/models/instances.txt",
+          "title": "Extra instance methods"
+        },
+        {
+          "source_file": "docs/releases/3.0.txt",
+          "title": "Model.save() when providing a default for the primary key"
+        },
+        {
+          "source_file": "docs/releases/1.6.txt",
+          "title": "Model.save() algorithm changed"
+        },
+        {
+          "source_file": "docs/ref/signals.txt",
+          "title": "pre_save"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "Overriding clean() on a ModelFormSet"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "ModelAdmin methods"
+        }
+      ]
+    },
+    {
+      "id": "django-cache-1",
+      "library": "/django/django",
+      "kind": "howto",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 1,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4992,
+        "relevant_tokens": 1172,
+        "duplicate_tokens": 1207,
+        "history_tokens": 344,
+        "asks_version": false,
+        "latency_ms": 204
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The per-view cache"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The per-view cache"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The low-level cache API"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Specifying per-view cache in the URLconf"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Specifying per-view cache in the URLconf"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Cache arguments"
+        },
+        {
+          "source_file": "docs/topics/i18n/translation.txt",
+          "title": "Note on performance"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Specifying per-view cache in the URLconf"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The per-view cache"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Cache arguments"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The per-site cache"
+        },
+        {
+          "source_file": "docs/releases/1.2.txt",
+          "title": "Template caching"
+        },
+        {
+          "source_file": "docs/howto/outputting-csv.txt",
+          "title": "Streaming large CSV files"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "The per-view cache"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Template fragment caching"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Local-memory caching"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Template fragment caching"
+        },
+        {
+          "source_file": "docs/topics/cache.txt",
+          "title": "Controlling cache: Using other headers"
+        },
+        {
+          "source_file": "docs/topics/http/decorators.txt",
+          "title": "Caching"
+        },
+        {
+          "source_file": "docs/releases/1.7.txt",
+          "title": "Cache"
+        },
+        {
+          "source_file": "docs/releases/2.1.txt",
+          "title": "Cache"
+        }
+      ]
+    },
+    {
+      "id": "django-selectrelated-1",
+      "library": "/django/django",
+      "kind": "troubleshoot",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 2,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4967,
+        "relevant_tokens": 702,
+        "duplicate_tokens": 960,
+        "history_tokens": 334,
+        "asks_version": false,
+        "latency_ms": 232
+      },
+      "returned": [
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "select_related()"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "select_related()"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Following relationships \"backward\""
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Following relationships \"backward\""
+        },
+        {
+          "source_file": "docs/ref/models/fields.txt",
+          "title": "ForeignKey"
+        },
+        {
+          "source_file": "docs/releases/1.4.txt",
+          "title": "QuerySet.prefetch_related"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "Working with a model with two or more foreign keys to the same parent model"
+        },
+        {
+          "source_file": "docs/ref/models/querysets.txt",
+          "title": "prefetch_related()"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/releases/1.5.txt",
+          "title": "Caching of related model instances"
+        },
+        {
+          "source_file": "docs/topics/db/optimization.txt",
+          "title": "Use foreign key values directly"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "More than one foreign key to the same model"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Related objects"
+        },
+        {
+          "source_file": "docs/topics/forms/modelforms.txt",
+          "title": "More than one foreign key to the same model"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "Working with a model with two or more foreign keys to the same parent model"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Forward"
+        },
+        {
+          "source_file": "docs/ref/models/fields.txt",
+          "title": "ForeignKey"
+        },
+        {
+          "source_file": "docs/topics/db/examples/many_to_one.txt",
+          "title": "Many-to-one relationships"
+        },
+        {
+          "source_file": "docs/ref/models/fields.txt",
+          "title": "Arguments"
+        },
+        {
+          "source_file": "docs/topics/serialization.txt",
+          "title": "Natural keys and forward references"
+        },
+        {
+          "source_file": "docs/topics/composite-primary-key.txt",
+          "title": "Composite primary keys and relations"
+        },
+        {
+          "source_file": "docs/topics/db/queries.txt",
+          "title": "Saving ForeignKey and ManyToManyField fields"
+        },
+        {
+          "source_file": "docs/topics/db/fetch-modes.txt",
+          "title": "Fetch modes"
+        },
+        {
+          "source_file": "docs/ref/models/expressions.txt",
+          "title": "Using F() with annotations"
+        },
+        {
+          "source_file": "docs/topics/composite-primary-key.txt",
+          "title": "Composite primary keys and relations"
+        },
+        {
+          "source_file": "docs/releases/1.10.txt",
+          "title": "Using a model name as a query lookup when default_related_name is set"
+        }
+      ]
+    },
+    {
+      "id": "django-csrf-1",
+      "library": "/django/django",
+      "kind": "troubleshoot",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 1,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4418,
+        "relevant_tokens": 297,
+        "duplicate_tokens": 750,
+        "history_tokens": 940,
+        "asks_version": false,
+        "latency_ms": 1142
+      },
+      "returned": [
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Setting the token on the AJAX request"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Handling rejected requests"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Acquiring the token if CSRF_USE_SESSIONS or CSRF_COOKIE_HTTPONLY is True"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "CSRF_COOKIE_HTTPONLY"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Using CSRF protection with AJAX"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Acquiring the token if CSRF_USE_SESSIONS or CSRF_COOKIE_HTTPONLY is True"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Acquiring the token if CSRF_USE_SESSIONS and CSRF_COOKIE_HTTPONLY are False"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Acquiring the token if CSRF_USE_SESSIONS and CSRF_COOKIE_HTTPONLY are False"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Acquiring the token if CSRF_USE_SESSIONS and CSRF_COOKIE_HTTPONLY are False"
+        },
+        {
+          "source_file": "docs/releases/1.10.txt",
+          "title": "CSRF"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Protecting a page that uses AJAX without an HTML form"
+        },
+        {
+          "source_file": "docs/ref/csrf.txt",
+          "title": "Is posting an arbitrary CSRF token pair (cookie and POST data) a vulnerability?"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "CSRF_FAILURE_VIEW"
+        },
+        {
+          "source_file": "docs/ref/csrf.txt",
+          "title": "How it works"
+        },
+        {
+          "source_file": "docs/releases/1.1.4.txt",
+          "title": "CSRF exception for AJAX requests"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Setting the token when CsrfViewMiddleware.process_view() is not used"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "How to use Django's CSRF protection"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "CSRF_COOKIE_DOMAIN"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Testing and CSRF protection"
+        },
+        {
+          "source_file": "docs/releases/1.2.txt",
+          "title": "CSRF response-rewriting middleware"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "CSRF_TRUSTED_ORIGINS"
+        },
+        {
+          "source_file": "docs/ref/csrf.txt",
+          "title": "Why might a user encounter a CSRF validation failure after logging in?"
+        },
+        {
+          "source_file": "docs/releases/2.2.15.txt",
+          "title": "Bugfixes"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "How to use Django's CSRF protection"
+        },
+        {
+          "source_file": "docs/ref/class-based-views/generic-editing.txt",
+          "title": "FormView"
+        },
+        {
+          "source_file": "docs/howto/csrf.txt",
+          "title": "Using CSRF protection with caching"
+        },
+        {
+          "source_file": "docs/releases/1.8.15.txt",
+          "title": "CSRF protection bypass on a site with Google Analytics"
+        }
+      ]
+    },
+    {
+      "id": "django-appregistry-1",
+      "library": "/django/django",
+      "kind": "troubleshoot",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 2,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4936,
+        "relevant_tokens": 628,
+        "duplicate_tokens": 435,
+        "history_tokens": 1347,
+        "asks_version": false,
+        "latency_ms": 1160
+      },
+      "returned": [
+        {
+          "source_file": "docs/ref/exceptions.txt",
+          "title": "AppRegistryNotReady"
+        },
+        {
+          "source_file": "docs/ref/applications.txt",
+          "title": "Troubleshooting"
+        },
+        {
+          "source_file": "docs/releases/1.7.txt",
+          "title": "App-loading refactor"
+        },
+        {
+          "source_file": "docs/ref/applications.txt",
+          "title": "Methods"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Accessing models from other apps"
+        },
+        {
+          "source_file": "docs/releases/1.7.txt",
+          "title": "App registry consistency"
+        },
+        {
+          "source_file": "docs/ref/applications.txt",
+          "title": "Application registry"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Organizing models in a package"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Using models"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Using models"
+        },
+        {
+          "source_file": "docs/releases/5.2.txt",
+          "title": "Automatic models import in the shell"
+        },
+        {
+          "source_file": "docs/releases/1.6.txt",
+          "title": "Custom user models in tests"
+        },
+        {
+          "source_file": "docs/releases/1.10.txt",
+          "title": "Apps registry is no longer auto-populated when unpickling models outside of Django"
+        },
+        {
+          "source_file": "docs/releases/1.7.txt",
+          "title": "Introspecting applications"
+        },
+        {
+          "source_file": "docs/ref/applications.txt",
+          "title": "Methods"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/index.txt",
+          "title": "ModelAdmin objects"
+        },
+        {
+          "source_file": "docs/ref/django-admin.txt",
+          "title": "shell"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Using a custom user model when starting a project"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Models across files"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Referencing the User model"
+        },
+        {
+          "source_file": "docs/releases/1.11.txt",
+          "title": "Model state changes in migration operations"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Models across files"
+        },
+        {
+          "source_file": "docs/releases/1.7.txt",
+          "title": "Standalone scripts"
+        },
+        {
+          "source_file": "docs/topics/db/models.txt",
+          "title": "Models across files"
+        },
+        {
+          "source_file": "docs/topics/auth/customizing.txt",
+          "title": "Using a custom user model when starting a project"
+        },
+        {
+          "source_file": "docs/ref/contrib/admin/actions.txt",
+          "title": "Adding actions to the ModelAdmin"
+        },
+        {
+          "source_file": "docs/topics/migrations.txt",
+          "title": "Initial migrations"
+        }
+      ]
+    },
+    {
+      "id": "django-release-1",
+      "library": "/django/django",
+      "kind": "version",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 1,
+        "found": 1,
+        "expected": 1,
+        "tokens": 4997,
+        "relevant_tokens": 314,
+        "duplicate_tokens": 82,
+        "history_tokens": 3419,
+        "asks_version": true,
+        "latency_ms": 703
+      },
+      "returned": [
+        {
+          "source_file": "docs/releases/6.0.txt",
+          "title": "Background Tasks"
+        },
+        {
+          "source_file": "docs/topics/tasks.txt",
+          "title": "Background Task fundamentals"
+        },
+        {
+          "source_file": "docs/topics/tasks.txt",
+          "title": "Django's Tasks framework"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "TASKS"
+        },
+        {
+          "source_file": "docs/topics/tasks.txt",
+          "title": "Immediate execution"
+        },
+        {
+          "source_file": "docs/releases/1.3.txt",
+          "title": "Everything else"
+        },
+        {
+          "source_file": "docs/ref/tasks.txt",
+          "title": "Feature flags"
+        },
+        {
+          "source_file": "docs/releases/0.95.txt",
+          "title": "Changes and new features"
+        },
+        {
+          "source_file": "docs/releases/6.0.2.txt",
+          "title": "Django 6.0.2 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.11.txt",
+          "title": "Django 6.0.11 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.txt",
+          "title": "Django 6.0 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.8.txt",
+          "title": "Django 6.0.8 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.txt",
+          "title": "Background Tasks"
+        },
+        {
+          "source_file": "docs/releases/1.6.2.txt",
+          "title": "Django 1.6.2 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.5.txt",
+          "title": "Django 6.0.5 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.6.6.txt",
+          "title": "Django 1.6.6 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.3.txt",
+          "title": "Django 6.0.3 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.7.txt",
+          "title": "Django 6.0.7 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.4.txt",
+          "title": "Overview"
+        },
+        {
+          "source_file": "docs/releases/6.0.9.txt",
+          "title": "Django 6.0.9 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.5.txt",
+          "title": "Overview"
+        },
+        {
+          "source_file": "docs/releases/6.1.2.txt",
+          "title": "Django 6.1.2 release notes"
+        },
+        {
+          "source_file": "docs/ref/tasks.txt",
+          "title": "Task"
+        },
+        {
+          "source_file": "docs/releases/6.0.10.txt",
+          "title": "Django 6.0.10 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.6.7.txt",
+          "title": "Django 1.6.7 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.6.5.txt",
+          "title": "Django 1.6.5 release notes"
+        },
+        {
+          "source_file": "docs/ref/settings.txt",
+          "title": "TASKS"
+        }
+      ]
+    },
+    {
+      "id": "django-release-2",
+      "library": "/django/django",
+      "kind": "version",
+      "split": "tune",
+      "judged": {
+        "rank_of_first_hit": 1,
+        "found": 1,
+        "expected": 1,
+        "tokens": 2795,
+        "relevant_tokens": 75,
+        "duplicate_tokens": 366,
+        "history_tokens": 1582,
+        "asks_version": true,
+        "latency_ms": 849
+      },
+      "returned": [
+        {
+          "source_file": "docs/releases/6.1.txt",
+          "title": "Adopting calendar versioning"
+        },
+        {
+          "source_file": "docs/releases/6.1.txt",
+          "title": "Django 6.1 release notes"
+        },
+        {
+          "source_file": "docs/internals/release-process.txt",
+          "title": "Release process"
+        },
+        {
+          "source_file": "docs/internals/release-process.txt",
+          "title": "Official releases"
+        },
+        {
+          "source_file": "docs/releases/2.0.txt",
+          "title": "Django 2.0 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.1.txt",
+          "title": "Django 5.1 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.11.txt",
+          "title": "Django 1.11 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.4.17.txt",
+          "title": "Django 1.4.17 release notes"
+        },
+        {
+          "source_file": "docs/releases/4.1.txt",
+          "title": "Django 4.1 release notes"
+        },
+        {
+          "source_file": "docs/internals/howto-release-django.txt",
+          "title": "A week before a security release"
+        },
+        {
+          "source_file": "docs/internals/release-process.txt",
+          "title": "Release process"
+        },
+        {
+          "source_file": "docs/releases/1.9.13.txt",
+          "title": "Django 1.9.13 release notes"
+        },
+        {
+          "source_file": "docs/faq/install.txt",
+          "title": "Should I use the stable version or development version?"
+        },
+        {
+          "source_file": "docs/releases/1.8.txt",
+          "title": "Django 1.8 release notes"
+        },
+        {
+          "source_file": "docs/releases/6.0.txt",
+          "title": "Django 6.0 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.1.8.txt",
+          "title": "Django 5.1.8 release notes"
+        },
+        {
+          "source_file": "docs/internals/release-process.txt",
+          "title": "Official releases"
+        },
+        {
+          "source_file": "docs/releases/5.1.1.txt",
+          "title": "Django 5.1.1 release notes"
+        },
+        {
+          "source_file": "docs/releases/2.1.txt",
+          "title": "Django 2.1 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.11.14.txt",
+          "title": "Django 1.11.14 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.0.txt",
+          "title": "Django 5.0 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.0.1.txt",
+          "title": "Django 5.0.1 release notes"
+        },
+        {
+          "source_file": "docs/releases/4.0.1.txt",
+          "title": "Django 4.0.1 release notes"
+        },
+        {
+          "source_file": "docs/releases/1.8.7.txt",
+          "title": "Django 1.8.7 release notes"
+        },
+        {
+          "source_file": "docs/internals/release-process.txt",
+          "title": "Django's release process"
+        },
+        {
+          "source_file": "docs/releases/1.4.19.txt",
+          "title": "Django 1.4.19 release notes"
+        },
+        {
+          "source_file": "docs/releases/4.1.7.txt",
+          "title": "Django 4.1.7 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.1.7.txt",
+          "title": "Django 5.1.7 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.0.14.txt",
+          "title": "Django 5.0.14 release notes"
+        },
+        {
+          "source_file": "docs/releases/5.0.6.txt",
+          "title": "Django 5.0.6 release notes"
+        }
+      ]
+    },
+    {
       "id": "django-readme-1",
       "library": "/django/django",
       "kind": "concept",
@@ -4580,12 +5971,12 @@
         "rank_of_first_hit": 1,
         "found": 1,
         "expected": 1,
-        "tokens": 1852,
-        "relevant_tokens": 474,
-        "duplicate_tokens": 188,
+        "tokens": 4983,
+        "relevant_tokens": 431,
+        "duplicate_tokens": 0,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 433
+        "latency_ms": 442
       },
       "returned": [
         {
@@ -4593,80 +5984,92 @@
           "title": "Django"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/index.txt",
+          "title": "How the documentation is organized"
         },
         {
-          "source_file": "CONTRIBUTING.rst",
-          "title": "Contributing to Django"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "What to read next"
         },
         {
-          "source_file": "CONTRIBUTING.rst",
-          "title": "Code of Conduct"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "Finding documentation"
         },
         {
-          "source_file": "README.rst",
-          "title": "Supporting the Development of Django"
+          "source_file": "docs/intro/contributing.txt",
+          "title": "More information for new contributors"
         },
         {
-          "source_file": "docs/README.rst",
-          "title": ""
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "On the web"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "DB-IP Lite Test Databases"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "In plain text"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/faq/general.txt",
+          "title": "How can I download the Django documentation to read it offline?"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "GeoIP2 and GeoLite2 Test Databases"
+          "source_file": "docs/internals/contributing/writing-documentation.txt",
+          "title": "How the documentation is organized"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "License"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "How the documentation is organized"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Usage"
+          "source_file": "docs/internals/contributing/index.txt",
+          "title": "Getting started"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/intro/contributing.txt",
+          "title": "What does this tutorial cover?"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/intro/contributing.txt",
+          "title": "Writing Documentation"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/intro/index.txt",
+          "title": "Getting started"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/faq/install.txt",
+          "title": "How do I get started?"
         },
         {
-          "source_file": "docs/_theme/djangodocs/static/fontawesome/README.md",
-          "title": "Font Awesome 5.0.4"
+          "source_file": "docs/internals/git.txt",
+          "title": "The main branch"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Contributing SVG Icons"
+          "source_file": "docs/internals/git.txt",
+          "title": "High-level overview"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Modifications"
+          "source_file": "docs/internals/contributing/writing-documentation.txt",
+          "title": "The Django documentation process"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "Where to get it"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Example SVG Structure"
+          "source_file": "docs/index.txt",
+          "title": "First steps"
+        },
+        {
+          "source_file": "docs/intro/overview.txt",
+          "title": "Django at a glance"
+        },
+        {
+          "source_file": "docs/intro/install.txt",
+          "title": "Install Django"
+        },
+        {
+          "source_file": "docs/internals/contributing/new-contributors.txt",
+          "title": "First steps"
         }
       ]
     },
@@ -4676,96 +6079,96 @@
       "kind": "howto",
       "split": "tune",
       "judged": {
-        "rank_of_first_hit": 3,
-        "found": 1,
+        "rank_of_first_hit": null,
+        "found": 0,
         "expected": 1,
-        "tokens": 1852,
-        "relevant_tokens": 137,
-        "duplicate_tokens": 188,
+        "tokens": 4999,
+        "relevant_tokens": 0,
+        "duplicate_tokens": 44,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 1039
+        "latency_ms": 505
       },
       "returned": [
+        {
+          "source_file": "docs/intro/contributing.txt",
+          "title": "Writing Documentation"
+        },
+        {
+          "source_file": "docs/internals/contributing/sprint-quickstart.txt",
+          "title": "Set up"
+        },
+        {
+          "source_file": "docs/internals/contributing/writing-documentation.txt",
+          "title": "Build the documentation locally"
+        },
+        {
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "As HTML, locally"
+        },
         {
           "source_file": "README.rst",
           "title": "Django"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "As HTML, locally"
         },
         {
-          "source_file": "docs/README.rst",
-          "title": ""
+          "source_file": "docs/internals/contributing/writing-documentation.txt",
+          "title": "The Django documentation process"
         },
         {
-          "source_file": "CONTRIBUTING.rst",
-          "title": "Contributing to Django"
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "Testing with a Django project"
         },
         {
-          "source_file": "CONTRIBUTING.rst",
-          "title": "Code of Conduct"
+          "source_file": "docs/intro/contributing.txt",
+          "title": "Getting a copy of Django's development version"
         },
         {
-          "source_file": "README.rst",
-          "title": "Supporting the Development of Django"
+          "source_file": "docs/intro/reusable-apps.txt",
+          "title": "Packaging your app"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "As HTML, locally"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "DB-IP Lite Test Databases"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "On the web"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/intro/tutorial07.txt",
+          "title": "Customizing your project's templates"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "License"
+          "source_file": "docs/topics/templates.txt",
+          "title": "Templates"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/ref/contrib/gis/install/index.txt",
+          "title": "Install Django and set up database"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Usage"
+          "source_file": "docs/internals/contributing/writing-documentation.txt",
+          "title": "Documentation quality checks"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "GeoIP2 and GeoLite2 Test Databases"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "How the documentation is organized"
         },
         {
-          "source_file": "docs/_theme/djangodocs/static/fontawesome/README.md",
-          "title": "Font Awesome 5.0.4"
+          "source_file": "docs/faq/general.txt",
+          "title": "How can I download the Django documentation to read it offline?"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/intro/whatsnext.txt",
+          "title": "Finding documentation"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Contributing SVG Icons"
-        },
-        {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
-        },
-        {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Modifications"
-        },
-        {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Example SVG Structure"
-        },
-        {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/faq/install.txt",
+          "title": "How do I get started?"
         }
       ]
     },
@@ -4778,12 +6181,12 @@
         "rank_of_first_hit": 1,
         "found": 1,
         "expected": 1,
-        "tokens": 1852,
-        "relevant_tokens": 251,
-        "duplicate_tokens": 188,
-        "history_tokens": 0,
+        "tokens": 4993,
+        "relevant_tokens": 209,
+        "duplicate_tokens": 77,
+        "history_tokens": 241,
         "asks_version": false,
-        "latency_ms": 1185
+        "latency_ms": 748
       },
       "returned": [
         {
@@ -4791,80 +6194,92 @@
           "title": "Contributing to Django"
         },
         {
-          "source_file": "CONTRIBUTING.rst",
-          "title": "Code of Conduct"
+          "source_file": "docs/internals/contributing/writing-code/working-with-git.txt",
+          "title": "Working on a patch"
         },
         {
-          "source_file": "README.rst",
-          "title": "Django"
+          "source_file": "docs/internals/contributing/writing-code/working-with-git.txt",
+          "title": "Working on a patch"
         },
         {
-          "source_file": "README.rst",
-          "title": "Supporting the Development of Django"
+          "source_file": "docs/internals/contributing/bugs-and-features.txt",
+          "title": "Reporting bugs"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/internals/contributing/new-contributors.txt",
+          "title": "Be bold! Leave feedback!"
         },
         {
-          "source_file": "docs/README.rst",
-          "title": ""
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "Contributions which require community feedback"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Contributing SVG Icons"
+          "source_file": "docs/internals/contributing/triaging-tickets.txt",
+          "title": "Code review process"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "DB-IP Lite Test Databases"
+          "source_file": "docs/internals/contributing/new-contributors.txt",
+          "title": "Be patient"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Usage"
+          "source_file": "docs/internals/contributing/triaging-tickets.txt",
+          "title": "Types of code reviews"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/internals/contributing/bugs-and-features.txt",
+          "title": "Reporting issues"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/internals/contributing/triaging-tickets.txt",
+          "title": "Ready For Checkin"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "Contribution style"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Modifications"
+          "source_file": "docs/internals/security.txt",
+          "title": "Reporting security issues"
         },
         {
-          "source_file": "tests/gis_tests/data/geoip2/README.md",
-          "title": "GeoIP2 and GeoLite2 Test Databases"
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "JavaScript contributions"
         },
         {
-          "source_file": "tests/README.rst",
-          "title": ""
+          "source_file": "docs/internals/security.txt",
+          "title": "How Django discloses security issues"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "License"
+          "source_file": "docs/internals/contributing/bugs-and-features.txt",
+          "title": "Reporting bugs and requesting features"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "⚠️ Important: Changing Font Awesome Version"
+          "source_file": "docs/releases/0.96.txt",
+          "title": "Thanks"
         },
         {
-          "source_file": "docs/_theme/djangodocs/static/fontawesome/README.md",
-          "title": "Font Awesome 5.0.4"
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "Submitting contributions"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Adding a new icon"
+          "source_file": "docs/internals/contributing/writing-code/submitting-patches.txt",
+          "title": "Contribution checklist"
         },
         {
-          "source_file": "django/contrib/admin/static/admin/img/README.md",
-          "title": "Example SVG Structure"
+          "source_file": "docs/internals/contributing/bugs-and-features.txt",
+          "title": "Reporting user interface bugs"
+        },
+        {
+          "source_file": "docs/internals/contributing/bugs-and-features.txt",
+          "title": "Testing your project"
+        },
+        {
+          "source_file": "docs/intro/contributing.txt",
+          "title": "What's next after creating a pull request?"
+        },
+        {
+          "source_file": "docs/internals/contributing/index.txt",
+          "title": "Contributing code"
         }
       ]
     },
@@ -4882,7 +6297,7 @@
         "duplicate_tokens": 855,
         "history_tokens": 593,
         "asks_version": false,
-        "latency_ms": 509
+        "latency_ms": 450
       },
       "returned": [
         {
@@ -5021,7 +6436,7 @@
         "duplicate_tokens": 868,
         "history_tokens": 905,
         "asks_version": false,
-        "latency_ms": 225
+        "latency_ms": 115
       },
       "returned": [
         {
@@ -5160,7 +6575,7 @@
         "duplicate_tokens": 1105,
         "history_tokens": 562,
         "asks_version": false,
-        "latency_ms": 483
+        "latency_ms": 616
       },
       "returned": [
         {
@@ -5299,7 +6714,7 @@
         "duplicate_tokens": 536,
         "history_tokens": 1034,
         "asks_version": false,
-        "latency_ms": 688
+        "latency_ms": 717
       },
       "returned": [
         {
@@ -5438,7 +6853,7 @@
         "duplicate_tokens": 917,
         "history_tokens": 970,
         "asks_version": false,
-        "latency_ms": 685
+        "latency_ms": 619
       },
       "returned": [
         {
@@ -5577,7 +6992,7 @@
         "duplicate_tokens": 795,
         "history_tokens": 1162,
         "asks_version": false,
-        "latency_ms": 917
+        "latency_ms": 635
       },
       "returned": [
         {
@@ -5716,7 +7131,7 @@
         "duplicate_tokens": 971,
         "history_tokens": 658,
         "asks_version": false,
-        "latency_ms": 564
+        "latency_ms": 471
       },
       "returned": [
         {
@@ -5855,7 +7270,7 @@
         "duplicate_tokens": 1020,
         "history_tokens": 493,
         "asks_version": false,
-        "latency_ms": 1044
+        "latency_ms": 534
       },
       "returned": [
         {
@@ -5994,7 +7409,7 @@
         "duplicate_tokens": 604,
         "history_tokens": 1461,
         "asks_version": true,
-        "latency_ms": 373
+        "latency_ms": 628
       },
       "returned": [
         {
@@ -6133,7 +7548,7 @@
         "duplicate_tokens": 572,
         "history_tokens": 1212,
         "asks_version": false,
-        "latency_ms": 397
+        "latency_ms": 373
       },
       "returned": [
         {
@@ -6272,7 +7687,7 @@
         "duplicate_tokens": 1379,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 824
+        "latency_ms": 277
       },
       "returned": [
         {
@@ -6411,7 +7826,7 @@
         "duplicate_tokens": 1779,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 528
+        "latency_ms": 220
       },
       "returned": [
         {
@@ -6514,7 +7929,7 @@
         "duplicate_tokens": 856,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 486
+        "latency_ms": 125
       },
       "returned": [
         {
@@ -6645,7 +8060,7 @@
         "duplicate_tokens": 2533,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 216
+        "latency_ms": 163
       },
       "returned": [
         {
@@ -6784,7 +8199,7 @@
         "duplicate_tokens": 3319,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 518
+        "latency_ms": 332
       },
       "returned": [
         {
@@ -6895,7 +8310,7 @@
         "duplicate_tokens": 712,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 425
+        "latency_ms": 993
       },
       "returned": [
         {
@@ -7022,7 +8437,7 @@
         "duplicate_tokens": 2336,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 247
+        "latency_ms": 291
       },
       "returned": [
         {
@@ -7161,7 +8576,7 @@
         "duplicate_tokens": 1349,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 251
+        "latency_ms": 221
       },
       "returned": [
         {
@@ -7300,7 +8715,7 @@
         "duplicate_tokens": 1917,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 349
+        "latency_ms": 551
       },
       "returned": [
         {
@@ -7419,7 +8834,7 @@
         "duplicate_tokens": 1288,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 1151
+        "latency_ms": 1269
       },
       "returned": [
         {
@@ -7554,7 +8969,7 @@
         "duplicate_tokens": 792,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 799
+        "latency_ms": 443
       },
       "returned": [
         {
@@ -7693,7 +9108,7 @@
         "duplicate_tokens": 700,
         "history_tokens": 915,
         "asks_version": false,
-        "latency_ms": 527
+        "latency_ms": 137
       },
       "returned": [
         {
@@ -7832,7 +9247,7 @@
         "duplicate_tokens": 440,
         "history_tokens": 864,
         "asks_version": false,
-        "latency_ms": 326
+        "latency_ms": 816
       },
       "returned": [
         {
@@ -7971,7 +9386,7 @@
         "duplicate_tokens": 440,
         "history_tokens": 906,
         "asks_version": false,
-        "latency_ms": 328
+        "latency_ms": 447
       },
       "returned": [
         {
@@ -8110,7 +9525,7 @@
         "duplicate_tokens": 521,
         "history_tokens": 909,
         "asks_version": false,
-        "latency_ms": 305
+        "latency_ms": 169
       },
       "returned": [
         {
@@ -8249,7 +9664,7 @@
         "duplicate_tokens": 466,
         "history_tokens": 864,
         "asks_version": false,
-        "latency_ms": 352
+        "latency_ms": 813
       },
       "returned": [
         {
@@ -8388,7 +9803,7 @@
         "duplicate_tokens": 339,
         "history_tokens": 999,
         "asks_version": false,
-        "latency_ms": 336
+        "latency_ms": 403
       },
       "returned": [
         {
@@ -8527,7 +9942,7 @@
         "duplicate_tokens": 82,
         "history_tokens": 1025,
         "asks_version": true,
-        "latency_ms": 416
+        "latency_ms": 788
       },
       "returned": [
         {
@@ -8666,7 +10081,7 @@
         "duplicate_tokens": 380,
         "history_tokens": 968,
         "asks_version": true,
-        "latency_ms": 292
+        "latency_ms": 98
       },
       "returned": [
         {
@@ -8805,7 +10220,7 @@
         "duplicate_tokens": 648,
         "history_tokens": 879,
         "asks_version": false,
-        "latency_ms": 305
+        "latency_ms": 1112
       },
       "returned": [
         {
@@ -8944,7 +10359,7 @@
         "duplicate_tokens": 1115,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 588
+        "latency_ms": 775
       },
       "returned": [
         {
@@ -9075,7 +10490,7 @@
         "duplicate_tokens": 1073,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 998
+        "latency_ms": 124
       },
       "returned": [
         {
@@ -9206,7 +10621,7 @@
         "duplicate_tokens": 1078,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 416
+        "latency_ms": 773
       },
       "returned": [
         {
@@ -9337,7 +10752,7 @@
         "duplicate_tokens": 1091,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 617
+        "latency_ms": 584
       },
       "returned": [
         {
@@ -9468,7 +10883,7 @@
         "duplicate_tokens": 1158,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 389
+        "latency_ms": 573
       },
       "returned": [
         {
@@ -9599,7 +11014,7 @@
         "duplicate_tokens": 917,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 1237
+        "latency_ms": 140
       },
       "returned": [
         {
@@ -9730,7 +11145,7 @@
         "duplicate_tokens": 880,
         "history_tokens": 495,
         "asks_version": true,
-        "latency_ms": 312
+        "latency_ms": 186
       },
       "returned": [
         {
@@ -9861,7 +11276,7 @@
         "duplicate_tokens": 843,
         "history_tokens": 495,
         "asks_version": true,
-        "latency_ms": 565
+        "latency_ms": 278
       },
       "returned": [
         {
@@ -9992,7 +11407,7 @@
         "duplicate_tokens": 1193,
         "history_tokens": 495,
         "asks_version": false,
-        "latency_ms": 877
+        "latency_ms": 371
       },
       "returned": [
         {
@@ -10123,7 +11538,7 @@
         "duplicate_tokens": 1083,
         "history_tokens": 305,
         "asks_version": false,
-        "latency_ms": 299
+        "latency_ms": 915
       },
       "returned": [
         {
@@ -10262,7 +11677,7 @@
         "duplicate_tokens": 1973,
         "history_tokens": 572,
         "asks_version": false,
-        "latency_ms": 308
+        "latency_ms": 1809
       },
       "returned": [
         {
@@ -10401,7 +11816,7 @@
         "duplicate_tokens": 1262,
         "history_tokens": 1783,
         "asks_version": false,
-        "latency_ms": 378
+        "latency_ms": 578
       },
       "returned": [
         {
@@ -10540,7 +11955,7 @@
         "duplicate_tokens": 1665,
         "history_tokens": 387,
         "asks_version": false,
-        "latency_ms": 322
+        "latency_ms": 392
       },
       "returned": [
         {
@@ -10679,7 +12094,7 @@
         "duplicate_tokens": 1647,
         "history_tokens": 1051,
         "asks_version": false,
-        "latency_ms": 360
+        "latency_ms": 359
       },
       "returned": [
         {
@@ -10818,7 +12233,7 @@
         "duplicate_tokens": 1167,
         "history_tokens": 851,
         "asks_version": false,
-        "latency_ms": 537
+        "latency_ms": 319
       },
       "returned": [
         {
@@ -10957,7 +12372,7 @@
         "duplicate_tokens": 883,
         "history_tokens": 2175,
         "asks_version": false,
-        "latency_ms": 302
+        "latency_ms": 1182
       },
       "returned": [
         {
@@ -11235,7 +12650,7 @@
         "duplicate_tokens": 1203,
         "history_tokens": 305,
         "asks_version": false,
-        "latency_ms": 422
+        "latency_ms": 433
       },
       "returned": [
         {
@@ -11374,7 +12789,7 @@
         "duplicate_tokens": 137,
         "history_tokens": 4612,
         "asks_version": true,
-        "latency_ms": 80
+        "latency_ms": 830
       },
       "returned": [
         {
@@ -11501,7 +12916,7 @@
         "duplicate_tokens": 763,
         "history_tokens": 571,
         "asks_version": false,
-        "latency_ms": 320
+        "latency_ms": 890
       },
       "returned": [
         {
@@ -11612,7 +13027,7 @@
         "duplicate_tokens": 648,
         "history_tokens": 2629,
         "asks_version": false,
-        "latency_ms": 165
+        "latency_ms": 912
       },
       "returned": [
         {
@@ -11687,7 +13102,7 @@
         "duplicate_tokens": 3971,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 113
+        "latency_ms": 183
       },
       "returned": [
         {
@@ -11798,7 +13213,7 @@
         "duplicate_tokens": 389,
         "history_tokens": 2436,
         "asks_version": false,
-        "latency_ms": 188
+        "latency_ms": 1020
       },
       "returned": [
         {
@@ -11885,7 +13300,7 @@
         "duplicate_tokens": 2789,
         "history_tokens": 223,
         "asks_version": false,
-        "latency_ms": 1010
+        "latency_ms": 173
       },
       "returned": [
         {
@@ -12024,7 +13439,7 @@
         "duplicate_tokens": 2998,
         "history_tokens": 280,
         "asks_version": false,
-        "latency_ms": 361
+        "latency_ms": 945
       },
       "returned": [
         {
@@ -12131,7 +13546,7 @@
         "duplicate_tokens": 1065,
         "history_tokens": 488,
         "asks_version": false,
-        "latency_ms": 132
+        "latency_ms": 548
       },
       "returned": [
         {
@@ -12206,7 +13621,7 @@
         "duplicate_tokens": 3826,
         "history_tokens": 223,
         "asks_version": false,
-        "latency_ms": 254
+        "latency_ms": 152
       },
       "returned": [
         {
@@ -12321,7 +13736,7 @@
         "duplicate_tokens": 2397,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 384
+        "latency_ms": 190
       },
       "returned": [
         {
@@ -12452,7 +13867,7 @@
         "duplicate_tokens": 1112,
         "history_tokens": 1550,
         "asks_version": false,
-        "latency_ms": 233
+        "latency_ms": 232
       },
       "returned": [
         {
@@ -12567,7 +13982,7 @@
         "duplicate_tokens": 0,
         "history_tokens": 4949,
         "asks_version": true,
-        "latency_ms": 242
+        "latency_ms": 232
       },
       "returned": [
         {
@@ -12634,7 +14049,7 @@
         "duplicate_tokens": 1810,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 515
+        "latency_ms": 195
       },
       "returned": [
         {
@@ -12725,7 +14140,7 @@
         "duplicate_tokens": 168,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 382
+        "latency_ms": 157
       },
       "returned": [
         {
@@ -12796,7 +14211,7 @@
         "duplicate_tokens": 134,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 126
+        "latency_ms": 766
       },
       "returned": [
         {
@@ -12867,7 +14282,7 @@
         "duplicate_tokens": 134,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 115
+        "latency_ms": 284
       },
       "returned": [
         {
@@ -12938,7 +14353,7 @@
         "duplicate_tokens": 168,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 431
+        "latency_ms": 367
       },
       "returned": [
         {
@@ -13009,7 +14424,7 @@
         "duplicate_tokens": 168,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 1303
+        "latency_ms": 288
       },
       "returned": [
         {
@@ -13080,7 +14495,7 @@
         "duplicate_tokens": 168,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 642
+        "latency_ms": 444
       },
       "returned": [
         {
@@ -13151,7 +14566,7 @@
         "duplicate_tokens": 175,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 451
+        "latency_ms": 364
       },
       "returned": [
         {
@@ -13222,7 +14637,7 @@
         "duplicate_tokens": 175,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 398
+        "latency_ms": 127
       },
       "returned": [
         {
@@ -13293,7 +14708,7 @@
         "duplicate_tokens": 168,
         "history_tokens": 0,
         "asks_version": false,
-        "latency_ms": 622
+        "latency_ms": 197
       },
       "returned": [
         {
@@ -13364,7 +14779,7 @@
         "duplicate_tokens": 275,
         "history_tokens": 714,
         "asks_version": false,
-        "latency_ms": 216
+        "latency_ms": 1437
       },
       "returned": [
         {
@@ -13503,7 +14918,7 @@
         "duplicate_tokens": 510,
         "history_tokens": 697,
         "asks_version": false,
-        "latency_ms": 307
+        "latency_ms": 1122
       },
       "returned": [
         {
@@ -13642,7 +15057,7 @@
         "duplicate_tokens": 317,
         "history_tokens": 900,
         "asks_version": false,
-        "latency_ms": 601
+        "latency_ms": 466
       },
       "returned": [
         {
@@ -13781,7 +15196,7 @@
         "duplicate_tokens": 283,
         "history_tokens": 717,
         "asks_version": false,
-        "latency_ms": 568
+        "latency_ms": 347
       },
       "returned": [
         {
@@ -13920,7 +15335,7 @@
         "duplicate_tokens": 280,
         "history_tokens": 433,
         "asks_version": false,
-        "latency_ms": 198
+        "latency_ms": 379
       },
       "returned": [
         {
@@ -14059,7 +15474,7 @@
         "duplicate_tokens": 411,
         "history_tokens": 512,
         "asks_version": false,
-        "latency_ms": 442
+        "latency_ms": 690
       },
       "returned": [
         {
@@ -14198,7 +15613,7 @@
         "duplicate_tokens": 208,
         "history_tokens": 801,
         "asks_version": false,
-        "latency_ms": 427
+        "latency_ms": 1334
       },
       "returned": [
         {
@@ -14337,7 +15752,7 @@
         "duplicate_tokens": 455,
         "history_tokens": 459,
         "asks_version": true,
-        "latency_ms": 687
+        "latency_ms": 531
       },
       "returned": [
         {
@@ -14476,7 +15891,7 @@
         "duplicate_tokens": 533,
         "history_tokens": 509,
         "asks_version": false,
-        "latency_ms": 371
+        "latency_ms": 1379
       },
       "returned": [
         {

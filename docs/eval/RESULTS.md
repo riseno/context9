@@ -12,6 +12,11 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 11 (R1) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | 8/12 | 12/12; fixed: vue-router, tanstack router (a matching name before more stars), widget, flask (the operator's library before a starred on-demand one) | `cargo test --test eval_resolve_rank -- --nocapture` |
 | 2026-12-23 | 12 (R2) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | 36 / 3 / 0 | 39 / 0 / 0; regex → /rust-lang/regex, rspec → none (182 vs 128 stars, no clear lead), widgetry → /acme/widgetry; the alias list is gone | `cargo test --test eval_resolve_source -- --nocapture` |
 | 2026-12-23 | 12 (R2) | resolve fixtures of 2026-12-23 | source | GitHub API calls per lookup | 0 for the 18 listed names, 2–4 for the others | 2–4 for every name but markupsafe (0: one repository): attrs 4, black 3, click 4, django 2, express 3, fastapi 4, flask 4, httpx 3, numpy 3, pandas 2, picocolors 2, pydantic 2, requests 4, serde 2, sinatra 2, tokio 3, tomli 2, the rest unchanged | same |
+| 2026-12-23 | 6 (P1) | B0 → B1 | django | snippets indexed | 21 (README, `.md` and `.rst` files) | 10,453 (1,438,891 tokens; the `.txt` files under `docs/`, read as reST) | `library:reindex /django/django --sync` |
+| 2026-12-23 | 6 (P1) | B0 → B1 | django, 15 questions | hit@5 / MRR | 0.200 / 0.156 (3 scored, the 12 `.txt` questions counted as misses) | 0.667 / 0.551 (15 scored) | `eval:run --out eval/runs/t6.json` |
+| 2026-12-23 | 6 (P1) | B0 → B1 | all | hit@5 / MRR | 0.878 / 0.731 (115 scored) | 0.850 / 0.708 (127 scored); the 11 other libraries' rows unchanged | same |
+| 2026-12-23 | 7 | B1 | all | returned lists equal to B1's | — | 127 / 127; `eval:run --set rrf_k=30` runs | `eval:run --out eval/runs/t7.json`, compared per question with `jq` |
+| 2026-12-23 | 7 | — | 100 ranked rows | the Rust stage (`order`, `collapse_sections`), debug build | — | p50 0.6 ms, p95 1.4 ms, max 4.6 ms over 1,000 runs; `bench_100k` p50 271 ms, p95 407 ms under a load average of ~25 (spike: 233 / 276 ms) | a one-off timing test, not kept |
 
 ## Runs
 
@@ -43,3 +48,30 @@ Corpus B0: `eval/libraries.json` at its tags, django without its `.txt` docs (21
 | /tj/commander.js | 11 | 0.818 | 0.818 | 0.909 | 0.909 | 0.864 | 0.846 | 0.910 | 0.300 | 0.288 | 548 | 1303 |
 
 Not scored, nothing expected is indexed: django-relations-1, django-race-1, django-atomic-1, django-datamigration-1, django-customuser-1, django-signals-1, django-cache-1, django-selectrelated-1, django-csrf-1, django-appregistry-1, django-release-1, django-release-2
+
+### B1: django's `.txt` docs indexed (Task 6, 2026-12-23)
+
+Corpus B1: B0 with django re-indexed by Task 6 (10,453 snippets). `eval:run --out eval/runs/t6.json`, now `eval/baseline.json`; 127 questions, all scored. `django-release-1` expected a `What's new` section, which has no snippet of its own (its text is in the subsections), so it now expects `Background Tasks`, the feature the question names. Latency is noisier than B0's: the demo stack and another eval job ran beside it (django's p95 is one 6.5 s question).
+
+| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all | 127 | 0.598 | 0.764 | 0.850 | 0.913 | 0.831 | 0.708 | 0.899 | 0.247 | 0.164 | 466 | 1334 |
+| split holdout | 21 | 0.619 | 0.714 | 0.857 | 0.905 | 0.833 | 0.703 | 0.893 | 0.289 | 0.184 | 367 | 1042 |
+| split tune | 106 | 0.594 | 0.774 | 0.849 | 0.915 | 0.830 | 0.709 | 0.900 | 0.239 | 0.160 | 505 | 1334 |
+| kind api | 32 | 0.625 | 0.812 | 0.875 | 0.938 | 0.859 | 0.737 | 0.906 | 0.272 | 0.167 | 319 | 1187 |
+| kind concept | 19 | 0.684 | 0.789 | 0.947 | 0.947 | 0.921 | 0.776 | 0.910 | 0.210 | 0.090 | 445 | 1379 |
+| kind howto | 48 | 0.583 | 0.708 | 0.812 | 0.875 | 0.781 | 0.675 | 0.882 | 0.280 | 0.169 | 447 | 1623 |
+| kind troubleshoot | 16 | 0.438 | 0.688 | 0.750 | 0.938 | 0.750 | 0.604 | 0.897 | 0.223 | 0.208 | 619 | 1182 |
+| kind version | 12 | 0.667 | 0.917 | 0.917 | 0.917 | 0.917 | 0.797 | 0.943 | 0.118 | 0.000 | 628 | 956 |
+| /alexeyraspopov/picocolors | 9 | 0.667 | 0.778 | 0.889 | 0.889 | 0.889 | 0.731 | 0.833 | 0.512 | 0.244 | 371 | 775 |
+| /burntsushi/ripgrep | 11 | 0.455 | 0.636 | 0.727 | 0.818 | 0.727 | 0.578 | 0.874 | 0.387 | 0.159 | 232 | 1020 |
+| /chalk/chalk | 10 | 0.700 | 0.800 | 0.900 | 1.000 | 0.900 | 0.792 | 0.918 | 0.126 | 0.000 | 647 | 1096 |
+| /django/django | 15 | 0.467 | 0.600 | 0.667 | 0.667 | 0.667 | 0.551 | 0.935 | 0.125 | 0.085 | 642 | 6466 |
+| /hukkin/tomli | 9 | 0.556 | 0.889 | 1.000 | 1.000 | 1.000 | 0.744 | 0.949 | 0.140 | 0.250 | 690 | 1437 |
+| /pallets/click | 12 | 0.417 | 0.583 | 0.750 | 0.833 | 0.750 | 0.541 | 0.921 | 0.186 | 0.287 | 433 | 1623 |
+| /pallets/itsdangerous | 10 | 0.300 | 0.900 | 0.900 | 1.000 | 0.900 | 0.610 | 0.918 | 0.230 | 0.232 | 534 | 717 |
+| /pallets/markupsafe | 9 | 0.556 | 0.778 | 0.889 | 1.000 | 0.833 | 0.705 | 0.894 | 0.208 | 0.416 | 447 | 1112 |
+| /psf/requests | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.864 | 0.811 | 0.864 | 0.280 | 0.220 | 578 | 1809 |
+| /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 0.856 | 0.115 | 0.000 | 288 | 766 |
+| /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.806 | 0.864 | 0.370 | 0.000 | 291 | 1269 |
+| /tj/commander.js | 11 | 0.818 | 0.818 | 0.909 | 0.909 | 0.864 | 0.846 | 0.910 | 0.300 | 0.288 | 770 | 1063 |

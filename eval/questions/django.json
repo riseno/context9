@@ -118,7 +118,7 @@
       "expect": [
         {
           "path": "docs/releases/6.0.txt",
-          "heading": "What's new"
+          "heading": "Background Tasks"
         }
       ]
     },
