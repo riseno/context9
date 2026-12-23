@@ -25,9 +25,12 @@ fn format_result(result: &SearchResult) -> String {
         format!("- Title: {}", one_line(&result.title)),
         format!("- Library ID: {}", result.id),
         format!("- Description: {}", one_line(&result.description)),
-        format!("- Code Snippets: {}", result.total_snippets),
-        format!("- Source Reputation: {}", reputation(result.trust_score)),
     ];
+    // -1 stands for a library not indexed yet; upstream's client leaves the line out too.
+    if result.total_snippets != -1 {
+        lines.push(format!("- Code Snippets: {}", result.total_snippets));
+    }
+    lines.push(format!("- Source Reputation: {}", reputation(result.trust_score)));
     if let Some(score) = result.benchmark_score.filter(|score| *score > 0.0) {
         lines.push(format!("- Benchmark Score: {score}"));
     }

@@ -296,3 +296,19 @@ mod version_resolution {
         }
     }
 }
+
+#[test]
+fn format_skips_the_snippet_line_for_minus_one() {
+    let pending = SearchResult {
+        total_snippets: -1,
+        state: "initial".into(),
+        ..result(None, None)
+    };
+    let text = format_search_results(&[pending]);
+    assert!(!text.contains("Code Snippets"), "{text}");
+    assert_eq!(
+        text,
+        "- Title: Demo\n- Library ID: /acme/demo\n- Description: Routing docs.\n- Source Reputation: Unknown"
+    );
+    assert!(format_search_results(&[result(None, None)]).contains("- Code Snippets: 12"));
+}

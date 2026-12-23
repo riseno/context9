@@ -9,6 +9,8 @@ use context9_core::{LibraryId, LibraryIdError, NOT_FOUND_TEXT, format_context};
 use laravel_mcp::{Server, Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
+use crate::config::ondemand::OnDemand;
+use crate::ondemand::Lookup;
 use crate::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_SEARCH_LIMIT, DEFAULT_TOKEN_BUDGET};
 
 /// The MCP server; its tools resolve services from the running application on each call.
@@ -40,10 +42,29 @@ impl Tool for ResolveLibraryId {
 async fn resolve(arguments: Value) -> Result<ToolResult, String> {
     let query = required(&arguments, "query")?;
     let library_name = required(&arguments, "libraryName")?;
-    let results = retrieval::resolve_libraries(library_name, query, DEFAULT_SEARCH_LIMIT)
+    let (results, lookup) = retrieval::resolve_with_on_demand(library_name, query, DEFAULT_SEARCH_LIMIT)
         .await
         .map_err(failed)?;
+    if results.is_empty()
+        && let Some(text) = limited_text(&lookup)
+    {
+        return Ok(ToolResult::ok(text));
+    }
     Ok(ToolResult::ok(tools::resolve_answer(&results)))
+}
+
+/// For a lookup the quota or the pending cap stopped: when to try again. Text rather than a tool
+/// error, which would make an agent give up.
+fn limited_text(lookup: &Lookup) -> Option<String> {
+    let seconds = match lookup {
+        Lookup::Throttled { retry_after_seconds } => *retry_after_seconds,
+        Lookup::Busy => OnDemand::current().eta_seconds,
+        _ => return None,
+    };
+    Some(format!(
+        "New libraries are being added at a limited rate. Try this lookup again in about {} minutes.",
+        seconds.div_ceil(60).max(1)
+    ))
 }
 
 struct QueryDocs;

@@ -1,0 +1,264 @@
+mod support;
+
+use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use laravel::http::client::{self, HttpFake};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use laravel::workflow;
+use serde_json::{Value, json};
+use support::seed_demo;
+
+fn enabled() -> Application {
+    app::testing::configure().with_env("ONDEMAND_ENABLED", "true").create()
+}
+
+fn one_per_ip() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_ENABLED", "true")
+        .with_env("ONDEMAND_PER_IP_PER_HOUR", "1")
+        .create()
+}
+
+/// npm knows `widget` as github.com/acme/widget, the GitHub API says MIT; nothing else is known.
+fn registries() -> HttpFake {
+    client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with(
+            "api.github.com/repos/acme/widget",
+            json!({ "stargazers_count": 5, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("api.github.com/search/*", json!({ "items": [] }))
+        .with("*", 404)
+}
+
+async fn resolve_text(app: &Application, library_name: &str, ip: [u8; 4]) -> Value {
+    let response = app
+        .post("/mcp")
+        .with_ip(ip)
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "resolve-library-id", "arguments": { "libraryName": library_name, "query": "forms" } },
+        }))
+        .await;
+    response.assert_ok();
+    response.json()["result"].clone()
+}
+
+const HOME: [u8; 4] = [203, 0, 113, 7];
+
+/// A served `slug` titled `title`.
+async fn served(slug: &str, title: &str) -> laravel::Result<()> {
+    let library = create!(Library::factory() { slug, title, state: LibraryState::Active }).await?;
+    create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1,
+        total_snippets: 3,
+        indexed_at: laravel::now(),
+    })
+    .await?;
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_miss_lists_the_library_as_indexing(app: Application) -> laravel::Result<()> {
+    let _http = registries();
+    let _workflows = workflow::fake();
+
+    let result = resolve_text(&app, "widget", HOME).await;
+    assert_eq!(result["isError"], false);
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("- Library ID: /acme/widget"), "{text}");
+    assert!(
+        text.contains("/acme/widget is being indexed. This is not an error."),
+        "{text}"
+    );
+    assert!(!text.contains("Code Snippets"), "{text}");
+
+    let body = app
+        .get("/api/v2/libs/search?libraryName=widget&query=forms")
+        .await
+        .json();
+    let first = &body["results"][0];
+    assert_eq!(
+        (first["id"].as_str(), first["state"].as_str()),
+        (Some("/acme/widget"), Some("initial"))
+    );
+    assert_eq!(first["totalSnippets"], -1);
+    assert_eq!(first["title"], "widget");
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn an_exact_match_triggers_nothing(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let http = client::fake();
+    let workflows = workflow::fake();
+
+    let text = resolve_text(&app, "demo", HOME).await["content"][0]["text"].clone();
+    assert!(text.as_str().unwrap().contains("- Library ID: /acme/demo"));
+    app.get("/api/v2/libs/search?libraryName=Demo&query=routing")
+        .await
+        .assert_ok();
+
+    http.assert_nothing_sent();
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_fuzzy_neighbour_does_not_suppress_the_lookup(app: Application) -> laravel::Result<()> {
+    served("/acme/demo-tools", "demo-tools").await?;
+    let http = client::fake().with("*", 404);
+
+    let text = resolve_text(&app, "demo", HOME).await["content"][0]["text"].clone();
+    assert!(
+        text.as_str().unwrap().contains("/acme/demo-tools"),
+        "the neighbour is still listed"
+    );
+    http.assert_sent(|request| request.url().contains("registry.npmjs.org/demo/"));
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn ranking_is_not_polluted(app: Application) -> laravel::Result<()> {
+    served("/acme/widget-extra", "widget-extra").await?;
+    let _http = registries();
+    let _workflows = workflow::fake();
+    resolve_text(&app, "widget", HOME).await;
+
+    let search = |name: &str| format!("/api/v2/libs/search?libraryName={name}&query=forms");
+    let extra = app.get(search("widget-extra")).await.json();
+    let ids: Vec<&str> = extra["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|result| result["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["/acme/widget-extra"], "no pending entry for another name");
+
+    let widget = app.get(search("widget")).await.json();
+    let ids: Vec<&str> = widget["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|result| result["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["/acme/widget", "/acme/widget-extra"]);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_second_resolve_is_free_and_stable(app: Application) -> laravel::Result<()> {
+    let http = registries();
+    let _workflows = workflow::fake();
+    let first = resolve_text(&app, "widget", HOME).await;
+    let sent = http.sent().len();
+
+    let second = resolve_text(&app, "widget", HOME).await;
+    assert_eq!(http.sent().len(), sent);
+    let ids = |result: &Value| {
+        result["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("- Library ID:"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&first), ids(&second));
+    Ok(())
+}
+
+#[laravel::test(app = one_per_ip)]
+async fn throttled_over_mcp_is_text_not_an_error(app: Application) -> laravel::Result<()> {
+    let _http = registries();
+    let _workflows = workflow::fake();
+    resolve_text(&app, "widget", HOME).await;
+
+    let result = resolve_text(&app, "gadget", HOME).await;
+    assert_eq!(result["isError"], false);
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("New libraries are being added at a limited rate. Try this lookup again in about"),
+        "{text}"
+    );
+
+    let other = resolve_text(&app, "gadget", [198, 51, 100, 1]).await;
+    let text = other["content"][0]["text"].as_str().unwrap();
+    assert!(
+        !text.contains("limited rate"),
+        "another network has its own quota: {text}"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = one_per_ip)]
+async fn throttled_over_http_is_429_with_retry_after(app: Application) -> laravel::Result<()> {
+    let _http = registries();
+    let _workflows = workflow::fake();
+    app.get("/api/v2/libs/search?libraryName=widget&query=forms")
+        .await
+        .assert_ok();
+
+    let response = app.get("/api/v2/libs/search?libraryName=gadget&query=forms").await;
+    response.assert_too_many_requests().assert_header_present("retry-after");
+    assert_eq!(response.json()["error"], "rate_limited");
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_failed_library_is_listed_with_its_error(app: Application) -> laravel::Result<()> {
+    let library =
+        create!(Library::factory() { slug: "/acme/widget", title: "widget", origin: LibraryOrigin::OnDemand }).await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error, error: "no documentation files found" }).await?;
+    let http = client::fake();
+
+    let body = app
+        .get("/api/v2/libs/search?libraryName=widget&query=forms")
+        .await
+        .json();
+    assert_eq!(body["results"][0]["state"], "error");
+    let description = body["results"][0]["description"].as_str().unwrap();
+    assert!(
+        description.starts_with("Indexing /acme/widget failed: no documentation files found."),
+        "{description}"
+    );
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn a_rejected_library_is_not_listed(app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/acme/widget",
+        title: "widget",
+        origin: LibraryOrigin::OnDemand,
+        state: LibraryState::Disallowed,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error, error: "licence none is not an OSI-approved licence we index" }).await?;
+
+    let body = app
+        .get("/api/v2/libs/search?libraryName=widget&query=forms")
+        .await
+        .json();
+    assert_eq!(body["results"], json!([]));
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn malformed_json_on_mcp_still_gives_a_parse_error(app: Application) -> laravel::Result<()> {
+    let response = app
+        .post("/mcp")
+        .header("content-type", "application/json")
+        .body("{")
+        .await;
+    assert_eq!(response.json()["error"]["code"], -32700);
+    Ok(())
+}

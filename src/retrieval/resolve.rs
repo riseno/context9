@@ -1,6 +1,8 @@
 use context9_core::{SearchResult, version};
 use laravel::db::{self, Json};
 
+use crate::ondemand::{self, Lookup, name, status};
+
 pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
 
 /// Active libraries with a served default version whose title or slug resembles `library_name`,
@@ -27,33 +29,114 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     .select()
     .await?;
 
-    rows.iter()
-        .map(|row| {
-            let mut description: String = row.try_get("description")?;
-            if row.try_get::<bool>("fallback")? {
-                description.push_str(" (README and examples only)");
-            }
-            Ok(SearchResult {
-                id: row.try_get("slug")?,
-                title: row.try_get("title")?,
-                description,
-                branch: row.try_get("branch")?,
-                last_update_date: row.try_get("last_update_date")?,
-                state: "finalized".to_owned(),
-                total_tokens: row.try_get("total_tokens")?,
-                total_snippets: row.try_get("total_snippets")?,
-                stars: row.try_get("stars")?,
-                trust_score: row.try_get("trust_score")?,
-                benchmark_score: None,
-                source: None,
-                versions: {
-                    let mut versions = row.try_get::<Json<Vec<String>>>("versions")?.0;
-                    version::sort_newest(&mut versions);
-                    versions
-                },
-            })
-        })
-        .collect()
+    rows.iter().map(search_result).collect()
+}
+
+/// [`resolve_libraries`], and for a name no result is exactly (`name::is_match`), an on-demand
+/// lookup: a library on its way is listed first as `initial` (or `error`), with the wait in its
+/// description and `totalSnippets` -1; a served library the name resolves to is listed first. The
+/// lookup is returned too, for the callers to word a quota or capacity stop.
+pub async fn resolve_with_on_demand(
+    library_name: &str,
+    query: &str,
+    limit: i64,
+) -> laravel::Result<(Vec<SearchResult>, Lookup)> {
+    let mut results = resolve_libraries(library_name, query, limit).await?;
+    if results
+        .iter()
+        .any(|result| name::is_match(library_name, &result.title, &result.id))
+    {
+        return Ok((results, Lookup::Disabled));
+    }
+    let lookup = ondemand::request_by_name(library_name).await?;
+    let first = match &lookup {
+        Lookup::Pending { slug, eta_seconds } => {
+            Some(unserved(slug, "initial", status::pending_text(slug, *eta_seconds)))
+        }
+        Lookup::Failed {
+            slug,
+            reason,
+            retry_in_seconds,
+        } => Some(unserved(
+            slug,
+            "error",
+            status::failed_text(slug, reason, *retry_in_seconds),
+        )),
+        Lookup::Ready(slug) => served_result(slug).await?,
+        _ => None,
+    };
+    if let Some(first) = first {
+        results.retain(|result| result.id != first.id);
+        results.insert(0, first);
+        results.truncate(usize::try_from(limit).unwrap_or(usize::MAX).max(1));
+    }
+    Ok((results, lookup))
+}
+
+/// A library with nothing served yet, as a result whose description says why.
+fn unserved(slug: &str, state: &str, description: String) -> SearchResult {
+    let name = slug.rsplit(['/', '~']).next().unwrap_or(slug);
+    SearchResult {
+        id: slug.to_owned(),
+        title: name.to_owned(),
+        description,
+        branch: String::new(),
+        last_update_date: laravel::now()
+            .timestamp()
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string(),
+        state: state.to_owned(),
+        total_tokens: 0,
+        total_snippets: -1,
+        stars: None,
+        trust_score: None,
+        benchmark_score: None,
+        source: None,
+        versions: Vec::new(),
+    }
+}
+
+/// The active library `slug` with a served default version, as [`resolve_libraries`] lists it.
+async fn served_result(slug: &str) -> laravel::Result<Option<SearchResult>> {
+    let rows = db::query!(
+        r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
+                  to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
+                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score,
+                  COALESCE((SELECT json_agg(o.label) FROM library_versions o
+                            WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions
+           FROM libraries l
+           JOIN library_versions v ON v.library_id = l.id AND v.is_default AND v.generation > 0
+           WHERE l.state = 'active' AND l.slug = {slug}"#
+    )
+    .select()
+    .await?;
+    rows.first().map(search_result).transpose()
+}
+
+fn search_result(row: &db::Row) -> laravel::Result<SearchResult> {
+    let mut description: String = row.try_get("description")?;
+    if row.try_get::<bool>("fallback")? {
+        description.push_str(" (README and examples only)");
+    }
+    Ok(SearchResult {
+        id: row.try_get("slug")?,
+        title: row.try_get("title")?,
+        description,
+        branch: row.try_get("branch")?,
+        last_update_date: row.try_get("last_update_date")?,
+        state: "finalized".to_owned(),
+        total_tokens: row.try_get("total_tokens")?,
+        total_snippets: row.try_get("total_snippets")?,
+        stars: row.try_get("stars")?,
+        trust_score: row.try_get("trust_score")?,
+        benchmark_score: None,
+        source: None,
+        versions: {
+            let mut versions = row.try_get::<Json<Vec<String>>>("versions")?.0;
+            version::sort_newest(&mut versions);
+            versions
+        },
+    })
 }
 
 fn escape_like(text: &str) -> String {

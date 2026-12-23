@@ -68,6 +68,13 @@ pub fn error_body(code: &str, message: &str) -> Json<Value> {
     Json(json!({ "error": code, "message": message }))
 }
 
+/// The 429 the API's throttle answers, for the on-demand quota.
+fn rate_limited(retry_after_seconds: u64) -> Response {
+    error_body("rate_limited", RATE_LIMITED_TEXT)
+        .with_status(429)
+        .with_header("retry-after", retry_after_seconds.to_string())
+}
+
 /// Lets through the operator holding `INGEST_ADMIN_TOKEN`; the route is off while it is unset.
 fn operator(request: &Request) -> Result<(), ApiError> {
     let token = Ingest::current().admin_token;
