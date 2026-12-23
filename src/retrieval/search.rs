@@ -54,7 +54,8 @@ pub enum ContextOutcome {
 /// The served generation's snippets that best answer the query, fused from vector and full-text
 /// rankings, within `token_budget`. The requested version is resolved among the finalized ones
 /// (see [`version::resolve`]), with a note naming the version served unless it matched exactly;
-/// a served version with no snippets is not found.
+/// the newest one answers while the default has never finalized. A served version with no
+/// snippets is not found.
 pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
     let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
@@ -66,6 +67,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
     // Generation 0 has never finalized; a failed re-index keeps serving its last generation.
     let versions = LibraryVersion::query()
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::generation.gt(0))
+        .order_by(LibraryVersion::id)
         .get()
         .await?;
     let requested = [request.version.as_deref(), request.library_id.version.as_deref()]
@@ -86,7 +88,9 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
             .iter()
             .position(|candidate| candidate.is_default)
             .map(Resolution::Exact),
-    };
+    }
+    // Until the default version is served, the newest one answers.
+    .or_else(|| version::newest(&candidates).map(Resolution::Fallback));
     let Some(resolution) = resolution else {
         return Ok(ContextOutcome::NotFound);
     };
@@ -102,6 +106,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         (Some(requested), VersionStatus::Fallback) => {
             Some(format!("version {requested} is not indexed; showing {}", served.label))
         }
+        (None, VersionStatus::Fallback) => Some(format!("latest is not indexed; showing {}", served.label)),
         _ => None,
     };
     let note = [moved, version_note]

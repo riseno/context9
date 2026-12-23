@@ -1,7 +1,7 @@
 //! A git library's versions besides `latest`, each indexed from its own branch or tag, within
 //! `INGEST_MAX_VERSIONS`.
 
-use context9_core::version::{parse_label, sort_newest};
+use context9_core::version::{MAX_REQUEST_CHARS, parse_label, sort_newest};
 use laravel::model::create;
 
 use crate::config::ingest::Ingest;
@@ -28,10 +28,11 @@ impl From<laravel::Error> for VersionError {
     }
 }
 
-/// Letters, digits and `._/-`, 1 to 200 characters, not starting with `-` or `/`, no `..`, and
-/// not `latest`, which names the default version. Checked before a name reaches any git argument.
+/// Letters, digits and `._/-`, 1 to 100 characters (the longest version a request can name), not
+/// starting with `-` or `/`, no `..`, and not `latest`, which names the default version. Checked
+/// before a name reaches any git argument.
 pub fn is_ref_name(name: &str) -> bool {
-    (1..=200).contains(&name.len())
+    (1..=MAX_REQUEST_CHARS).contains(&name.len())
         && !name.starts_with(['-', '/'])
         && !name.contains("..")
         && !name.eq_ignore_ascii_case("latest")

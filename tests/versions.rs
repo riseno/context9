@@ -69,7 +69,7 @@ fn is_ref_name_table() {
     for name in ["v1.2.3", "release/1.x", "1.2", "main", "v2.0.0-rc.1", "feature_x"] {
         assert!(versions::is_ref_name(name), "{name}");
     }
-    let long = "x".repeat(201);
+    let long = "x".repeat(101);
     for name in [
         "--upload-pack=x",
         "-x",
@@ -85,7 +85,7 @@ fn is_ref_name_table() {
     ] {
         assert!(!versions::is_ref_name(name), "{name:?}");
     }
-    assert!(versions::is_ref_name(&"x".repeat(200)));
+    assert!(versions::is_ref_name(&"x".repeat(100)));
 }
 
 #[laravel::test]

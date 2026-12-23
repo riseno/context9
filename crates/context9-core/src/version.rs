@@ -91,10 +91,17 @@ pub fn parse_label(label: &str) -> Option<Version> {
 
 /// Newest first: labels that are versions by descending semver, then the others alphabetically.
 pub fn sort_newest(labels: &mut [String]) {
-    labels.sort_by_cached_key(|label| {
-        let version = parse_label(label);
-        (version.is_none(), Reverse(version), label.clone())
-    });
+    labels.sort_by_cached_key(|label| newest_first(label));
+}
+
+/// The candidate [`sort_newest`] puts first.
+pub fn newest(candidates: &[Candidate<'_>]) -> Option<usize> {
+    (0..candidates.len()).min_by_key(|&index| newest_first(candidates[index].label))
+}
+
+fn newest_first(label: &str) -> (bool, Reverse<Option<Version>>, String) {
+    let version = parse_label(label);
+    (version.is_none(), Reverse(version), label.to_owned())
 }
 
 fn without_v(label: &str) -> &str {

@@ -1,5 +1,6 @@
 mod support;
 
+use app::ingest::versions;
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 use laravel::db::Vector;
@@ -201,6 +202,56 @@ async fn unfinalized_versions_are_not_candidates(_app: Application) -> laravel::
         "{:?}",
         results[0].versions
     );
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_longest_ref_name_can_be_asked_for_exactly(_app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let library = seed().await?;
+    let label = format!("release/{}", "x".repeat(92));
+    assert!(versions::is_ref_name(&label));
+    assert!(
+        !versions::is_ref_name(&format!("{label}x")),
+        "no version is too long to ask for"
+    );
+    version(&library, &label, false, 1).await?;
+
+    let exact = answer("/acme/demo", Some(&label)).await?;
+
+    assert_eq!(
+        (exact.served.as_str(), exact.status),
+        (label.as_str(), VersionStatus::Verified)
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_a_served_default_the_newest_version_answers(_app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let library = create!(Library::factory() {
+        slug: "/acme/demo",
+        title: "Demo",
+        state: LibraryState::Active,
+    })
+    .await?;
+    version(&library, "latest", true, 0).await?;
+    version(&library, "v1.0.0", false, 1).await?;
+    version(&library, "v2.0.0", false, 1).await?;
+
+    let unversioned = answer("/acme/demo", None).await?;
+    let unmatched = answer("/acme/demo", Some("^3")).await?;
+
+    assert_eq!(
+        (unversioned.served.as_str(), unversioned.status),
+        ("v2.0.0", VersionStatus::Fallback)
+    );
+    assert_eq!(
+        unversioned.note.as_deref(),
+        Some("latest is not indexed; showing v2.0.0")
+    );
+    assert!(from_version(&unversioned, "v2.0.0"));
+    assert_eq!(unmatched.served, "v2.0.0");
     Ok(())
 }
 
