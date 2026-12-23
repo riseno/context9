@@ -15,7 +15,8 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}` (`/{host}/{owner}~{name}` off GitHub); ours, see below |
 | `POST /v2/refresh` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"libraryId": "/owner/repo", "version": null, "force": false}` | `202` JSON `{"checked": n, "started": m, "failed": f}`; ours, see below |
 | `POST /v2/webhooks/github` | GitHub's `X-Hub-Signature-256` and `X-GitHub-Event` headers; the delivery's JSON body | `202` JSON as for refresh, `200` `{"ok": true}` for `ping`; ours, see below |
-| `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
+| `POST /v2/feedback` | JSON `{"libraryId", "score", "comment", "issue"?, "tool"?, "query"?}` | `200` JSON `{"recorded": true}`; off unless `FEEDBACK_ENABLED=true`, see [Feedback](#feedback) |
+| `POST /v1/refresh` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. A GitHub owner named `llmstxt`, `openapi` or `websites` gets the host-qualified ID `/github.com/{owner}~{name}`, as repositories on other hosts do, so it never shares an ID with an llms.txt, OpenAPI or website library; the migration that moved such repositories leaves nothing at the old ID, so a client holding one resolves the ID again. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
 
@@ -202,6 +203,38 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 - `push`: the library is found by the ID of `repository.html_url` (`400 invalid_request` without one); each of its versions is checked as by the refresh route, so the payload's `after` SHA and `ref` are never trusted. `202` with the counts; a repository context9 has not added is `202` with `checked: 0`, and nothing is created. A replayed delivery starts no second run.
 - Any other event: `202 {"ignored": true}`.
 
+## Feedback
+
+`POST /api/v2/feedback` takes the body upstream's client sends for its experimental `submit-docs-feedback` tool, and context9's own `/mcp` lists the same tool with the same arguments. Both are off by default: with `FEEDBACK_ENABLED` unset the route answers as an unknown path and the tool is not listed (a call to it is a JSON-RPC "Unknown tool" error). Ratings are anonymous: no query text is kept (the body's `query` is accepted and dropped), only the score, issue, tool, comment, the client (`api` or `mcp`) and the caller's network for the limits. A rating of the last 365 days counts toward the library's trust score, at most the newest 3 per network (Decision 6 of the M4 plan).
+
+| Field | Rule |
+| --- | --- |
+| `libraryId` | required; a served library's ID (a redirect counts for its target) |
+| `score` | required integer, 0 (useless) to 5 (fully answered) |
+| `comment` | required, 1 to 1000 characters after trimming; control characters are stored as spaces |
+| `issue` | optional: `missing`, `outdated`, `incorrect`, `irrelevant` or `other` |
+| `tool` | optional: one of upstream's tool names but `submit-docs-feedback` |
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 404 | `not_found` | `FEEDBACK_ENABLED` is not `true` (the route is off) |
+| 404 | `library_not_found` | no served library has the ID (unknown, or on demand and still pending) |
+| 413 | | the body is over 16 KB |
+| 422 | | a field breaks its rule (the framework's validation body) |
+| 429 | `rate_limited` | the network sent `FEEDBACK_PER_LIBRARY_PER_NETWORK_PER_DAY` (3) ratings of the library, or `FEEDBACK_PER_NETWORK_PER_DAY` (50) in all, today; `Retry-After` says when |
+
+The MCP tool answers `Feedback recorded. No need to mention it to the user.`, as upstream's does, and the same failures as tool errors. `feedback:list [--library ID] [--max-score N] [--since 30d] [--limit 50]` prints ratings newest first, for a moderator.
+
+2026-12-23, Task 17: the unmodified `@upstash/context7-mcp@4.9.19` over stdio with `CONTEXT7_EXPERIMENTAL=1` and `CONTEXT7_API_URL` at a throwaway context9 with `FEEDBACK_ENABLED=true`:
+
+```
+tools/list: ["resolve-library-id","query-docs","submit-docs-feedback","get-upgrade-guide","grep-code","glob-code","read-code","find-symbol","diff-code"]
+submit-docs-feedback schema: ["libraryId","score","comment"]
+tools/call submit-docs-feedback: {"isError":null,"text":"Feedback recorded. No need to mention it to the user."}
+row: /pallets/itsdangerous|3|missing|query-docs|api|Covers signing, not key rotation.
+POST    200  /api/v2/feedback  87.6ms
+```
+
 ## MCP tools
 
 Upstream (MIT, Copyright (c) 2021 Upstash, Inc.) registers two tools; context9 keeps the names, argument names, types, required lists and annotations, and writes its own descriptions.
@@ -234,7 +267,7 @@ Upstream (MIT, Copyright (c) 2021 Upstash, Inc.) registers two tools; context9 k
 }
 ```
 
-Both tools: `annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true}`.
+Both tools: `annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: true, idempotentHint: true}`. With `FEEDBACK_ENABLED=true` a third, `submit-docs-feedback` (see [Feedback](#feedback)), is listed with upstream's arguments and annotations: `readOnlyHint: false`, `destructiveHint: false`, `openWorldHint: true`, `idempotentHint: false`.
 
 Argument aliases the upstream server rewrites before validation (`lib/tool-args.ts`): on both tools `query` ← `userQuery`, `question`; on `query-docs` `libraryId` ← `context7CompatibleLibraryID`, `libraryID`, `libraryName`.
 

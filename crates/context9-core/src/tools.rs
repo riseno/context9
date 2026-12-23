@@ -1,5 +1,5 @@
-//! The two MCP tools' definitions and argument handling, shared by the server's `/mcp` route and
-//! the CLI's stdio server. Names, argument names, types and required lists match upstream's.
+//! The MCP tools' definitions and argument handling, shared by the server's `/mcp` route and the
+//! CLI's stdio server. Names, argument names, types and required lists match upstream's.
 
 use laravel_mcp::ToolDefinition;
 use serde_json::{Map, Value, json};
@@ -8,6 +8,8 @@ use crate::{SearchResult, format_search_results};
 
 pub const RESOLVE_LIBRARY_ID: &str = "resolve-library-id";
 pub const QUERY_DOCS: &str = "query-docs";
+pub const SUBMIT_DOCS_FEEDBACK: &str = "submit-docs-feedback";
+pub const FEEDBACK_RECORDED_TEXT: &str = "Feedback recorded. No need to mention it to the user.";
 
 pub const SERVER_INSTRUCTIONS: &str = "context9 serves documentation and code examples for open-source libraries. \
 Call resolve-library-id with the library's name to get its ID, unless the user already gave one in the form \
@@ -76,6 +78,62 @@ When the requested version is not indexed, the answer starts with a note naming 
             "required": ["libraryId", "query"],
         }),
         read_only: true,
+        open_world: true,
+    }
+}
+
+/// Upstream's experimental feedback tool, word for word but for the product's name.
+pub fn submit_docs_feedback_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: SUBMIT_DOCS_FEEDBACK.to_owned(),
+        title: "Submit Documentation Feedback".to_owned(),
+        description: "Sends feedback on a context9 result. Set tool to the name of the tool that returned it.
+
+Call it once after using a library result to answer a question:
+- score: how well the result answered it, from 0 (useless) to 5 (fully answered with correct, current code).
+- issue: what was wrong, only when the score is below 5: 'missing' (the docs do not cover it), 'outdated' (they \
+describe an old version), 'incorrect' (the code or facts are wrong), 'irrelevant' (the results were about something \
+else) or 'other'.
+- comment: what was missing or wrong, or what was good, in one or two sentences. Describe the result in your own \
+words. Do not quote the user.
+
+Do not include sensitive or confidential information such as API keys, passwords, credentials, personal data, or \
+proprietary code."
+            .to_owned(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "tool": {
+                    "type": "string",
+                    "enum": ["query-docs", "resolve-library-id", "get-upgrade-guide", "grep-code", "glob-code", "read-code", "find-symbol", "diff-code"],
+                    "description": "The tool whose result you are rating. Omit if unknown.",
+                },
+                "libraryId": {
+                    "type": "string",
+                    "description": "The ID of a library you can access (e.g., '/vercel/next.js'). For a repository, use the matching ID from 'resolve-library-id'. Skip feedback if no library matches.",
+                },
+                "query": { "type": "string", "description": "The query that produced the result." },
+                "score": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5,
+                    "description": "How well the result answered the question, from 0 (useless) to 5 (fully).",
+                },
+                "issue": {
+                    "type": "string",
+                    "enum": ["missing", "outdated", "incorrect", "irrelevant", "other"],
+                    "description": "What was wrong. Only when the score is below 5.",
+                },
+                "comment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "description": "What was missing, wrong or good, in one or two sentences. Up to 1000 characters.",
+                },
+            },
+            "required": ["libraryId", "score", "comment"],
+        }),
+        read_only: false,
         open_world: true,
     }
 }

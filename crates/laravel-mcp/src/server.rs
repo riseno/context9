@@ -45,6 +45,10 @@ impl ToolResult {
 pub trait Tool: Send + Sync {
     fn definition(&self) -> ToolDefinition;
     async fn call(&self, arguments: Value) -> ToolResult;
+    /// Whether the tool is offered now: one that is not is neither listed nor called.
+    fn listed(&self) -> bool {
+        true
+    }
 }
 
 /// The Streamable HTTP headers that must agree with a modern request's body.
@@ -164,7 +168,11 @@ impl Server {
                 let Some(name) = params["name"].as_str() else {
                     return reply(200, error(Some(id), -32602, "Missing tool name", None));
                 };
-                let Some((_, tool)) = self.tools.iter().find(|(definition, _)| definition.name == name) else {
+                let found = self
+                    .tools
+                    .iter()
+                    .find(|(definition, tool)| definition.name == name && tool.listed());
+                let Some((_, tool)) = found else {
                     return reply(200, error(Some(id), -32602, &format!("Unknown tool: {name}"), None));
                 };
                 let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -183,6 +191,7 @@ impl Server {
     fn definitions(&self) -> Vec<Value> {
         self.tools
             .iter()
+            .filter(|(_, tool)| tool.listed())
             .map(|(definition, _)| {
                 json!({
                     "name": definition.name,
@@ -192,7 +201,8 @@ impl Server {
                     "annotations": {
                         "readOnlyHint": definition.read_only,
                         "destructiveHint": false,
-                        "idempotentHint": true,
+                        // A tool that only reads is idempotent; one that writes is taken not to be.
+                        "idempotentHint": definition.read_only,
                         "openWorldHint": definition.open_world,
                     },
                 })

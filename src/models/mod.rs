@@ -1,4 +1,5 @@
 mod document;
+pub mod feedback;
 mod index_run;
 mod library;
 mod library_version;
@@ -6,6 +7,7 @@ mod snippet;
 mod user;
 
 pub use document::{Document, DocumentFactory};
+pub use feedback::Feedback;
 pub use index_run::IndexRun;
 pub use library::{FoundVia, Library, LibraryFactory, LibraryKind, LibraryOrigin, LibraryState};
 pub use library_version::{LibraryVersion, LibraryVersionFactory, VersionSource, VersionState};

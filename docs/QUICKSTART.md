@@ -132,6 +132,10 @@ Operator controls:
 
 Set `GITHUB_TOKEN` (a token without scopes is enough) to raise the GitHub API from 60 requests an hour per server to 5000. Without it, once the hour's budget is spent, the pre-check gives way to cloning and checking the licence file, and the GitHub search finds nothing. The token is sent only to `api.github.com`.
 
+### Feedback
+
+With `FEEDBACK_ENABLED=true`, agents may rate the docs they were served, through `POST /api/v2/feedback` (what upstream's client sends with its experimental tools on) or context9's own MCP tool `submit-docs-feedback`; [CONTRACT.md](CONTRACT.md#feedback) has the fields and answers. A network may send `FEEDBACK_PER_LIBRARY_PER_NETWORK_PER_DAY` (3) ratings of one library and `FEEDBACK_PER_NETWORK_PER_DAY` (50) in all a day. Ratings feed the trust score behind Source Reputation once a library has five, at most three per network counted. `laravel feedback:list` shows them newest first (`--library /owner/name`, `--max-score 2`, `--since 7d`, `--limit 20`).
+
 ### Known limits
 
 - Git doesn't follow redirects (`http.followRedirects=false`), so a renamed GitHub repository must be added by its current URL.

@@ -1,15 +1,20 @@
-//! `resolve-library-id` and `query-docs` over the retrieval service, served at `POST /mcp`.
+//! `resolve-library-id` and `query-docs` over the retrieval service, and `submit-docs-feedback`
+//! when feedback is on, served at `POST /mcp`.
 
 use std::sync::OnceLock;
 
 use context9_core::tools::{
-    self, QUERY_DOCS, RESOLVE_LIBRARY_ID, SERVER_INSTRUCTIONS, normalize_arguments, optional, required,
+    self, FEEDBACK_RECORDED_TEXT, QUERY_DOCS, RESOLVE_LIBRARY_ID, SERVER_INSTRUCTIONS, normalize_arguments, optional,
+    required,
 };
 use context9_core::{LibraryId, LibraryIdError, NOT_FOUND_TEXT, format_context};
+use laravel::validation::{Validate, ValidationError};
 use laravel_mcp::{Server, Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
+use crate::config::feedback::Feedback;
 use crate::config::ondemand::OnDemand;
+use crate::models::feedback::{self, Rating, Recorded};
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT, DEFAULT_TOKEN_BUDGET};
 
@@ -21,6 +26,7 @@ pub fn server() -> &'static Server {
             .instructions(SERVER_INSTRUCTIONS)
             .tool(ResolveLibraryId)
             .tool(QueryDocs)
+            .tool(SubmitDocsFeedback)
     })
 }
 
@@ -101,6 +107,40 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
         Answer::Unavailable(Lookup::Busy) => Ok(ToolResult::ok(status::limited_text(OnDemand::current().eta_seconds))),
         Answer::Unavailable(Lookup::Rejected { slug, reason }) => Err(status::rejected_text(&slug, &reason)),
         Answer::Unavailable(_) => Err(NOT_FOUND_TEXT.to_owned()),
+    }
+}
+
+struct SubmitDocsFeedback;
+
+#[async_trait::async_trait]
+impl Tool for SubmitDocsFeedback {
+    fn definition(&self) -> ToolDefinition {
+        tools::submit_docs_feedback_definition()
+    }
+
+    fn listed(&self) -> bool {
+        Feedback::current().enabled
+    }
+
+    async fn call(&self, arguments: Value) -> ToolResult {
+        submit_feedback(arguments).await.unwrap_or_else(ToolResult::error)
+    }
+}
+
+async fn submit_feedback(arguments: Value) -> Result<ToolResult, String> {
+    let rating: Rating = serde_json::from_value(arguments).map_err(|error| format!("Invalid feedback: {error}."))?;
+    match rating.validate().await {
+        Ok(()) => {}
+        Err(ValidationError::Invalid(errors)) => {
+            let messages: Vec<&str> = errors.errors().values().flatten().map(String::as_str).collect();
+            return Err(messages.join(" "));
+        }
+        Err(ValidationError::Failed(error)) => return Err(failed(error)),
+    }
+    match feedback::record(rating, "mcp").await.map_err(failed)? {
+        Recorded::Yes => Ok(ToolResult::ok(FEEDBACK_RECORDED_TEXT)),
+        Recorded::NotFound => Err(NOT_FOUND_TEXT.to_owned()),
+        Recorded::Limited { retry_after_seconds } => Err(status::limited_text(retry_after_seconds)),
     }
 }
 

@@ -233,7 +233,7 @@ async fn count_query(library_id: u64) -> laravel::Result<()> {
 
 /// The active library for `slug`, or the active library a `Redirect` one moved to, with a note.
 /// Only one hop is followed, so a chain or a self-redirect is not found.
-async fn served_library(slug: &str) -> laravel::Result<Option<(Library, Option<String>)>> {
+pub async fn served_library(slug: &str) -> laravel::Result<Option<(Library, Option<String>)>> {
     let Some(library) = Library::first_where(Library::slug.eq(slug)).await? else {
         return Ok(None);
     };

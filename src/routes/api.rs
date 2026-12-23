@@ -2,7 +2,7 @@ use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::http::handlers::{context, libs, not_found, refresh, repos, webhooks};
+use crate::http::handlers::{context, feedback, libs, not_found, refresh, repos, webhooks};
 use crate::http::middleware::record_client_network;
 
 pub fn routes(route: &mut Router) {
@@ -16,6 +16,11 @@ pub fn routes(route: &mut Router) {
     route
         .get("/v2/context", context::show)
         .middleware(throttle())
+        .middleware(record_client_network);
+    route
+        .post("/v2/feedback", feedback::store)
+        .middleware(feedback::feedback_enabled)
+        .middleware(LimitBody::bytes(feedback::MAX_BODY_BYTES))
         .middleware(record_client_network);
     route
         .post("/v2/add/repo/{provider}", repos::store)

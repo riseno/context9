@@ -1,0 +1,310 @@
+use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::retrieval::trust;
+use laravel::model::create;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use serde_json::{Value, json};
+
+fn enabled() -> Application {
+    app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create()
+}
+
+fn five_per_network() -> Application {
+    app::testing::configure()
+        .with_env("FEEDBACK_ENABLED", "true")
+        .with_env("FEEDBACK_PER_NETWORK_PER_DAY", "5")
+        .create()
+}
+
+/// An active library serving its first generation.
+async fn served(slug: &str) -> laravel::Result<Library> {
+    let library = create!(Library::factory() { slug, state: LibraryState::Active, stars: 500 }).await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Finalized, generation: 1 }).await?;
+    Ok(library)
+}
+
+fn rating(library_id: &str) -> Value {
+    json!({
+        "libraryId": library_id,
+        "score": 4,
+        "issue": "missing",
+        "tool": "query-docs",
+        "query": "how do I sign a cookie",
+        "comment": "Covers signing, not key rotation.",
+    })
+}
+
+async fn post(app: &Application, body: Value, ip: [u8; 4]) -> TestResponse {
+    app.post("/api/v2/feedback").with_ip(ip).json(body).await
+}
+
+const HOME: [u8; 4] = [203, 0, 113, 7];
+
+#[laravel::test(app = enabled)]
+async fn records_a_rating(app: Application) -> laravel::Result<()> {
+    let library = served("/acme/demo").await?;
+
+    let response = post(&app, rating("/acme/demo"), HOME).await;
+
+    response.assert_ok();
+    assert_eq!(response.json(), json!({ "recorded": true }));
+    let rows = Feedback::all().await?;
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!(
+        (row.library_id, row.score, row.client.as_str(), row.network.as_str()),
+        (library.id, 4, "api", "203.0.113.7")
+    );
+    assert_eq!(
+        (row.issue.as_deref(), row.tool.as_deref(), row.comment.as_str()),
+        (Some("missing"), Some("query-docs"), "Covers signing, not key rotation.")
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn refuses_when_disabled(app: Application) -> laravel::Result<()> {
+    served("/acme/demo").await?;
+
+    post(&app, rating("/acme/demo"), HOME).await.assert_status(404);
+
+    assert_eq!(Feedback::all().await?.len(), 0);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn unknown_library_is_404(app: Application) -> laravel::Result<()> {
+    post(&app, rating("/acme/nothing"), HOME).await.assert_status(404);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn pending_on_demand_library_is_404(app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/acme/pending",
+        origin: LibraryOrigin::OnDemand,
+        state: LibraryState::Queued,
+    })
+    .await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Queued, generation: 0 }).await?;
+
+    post(&app, rating("/acme/pending"), HOME).await.assert_status(404);
+    assert_eq!(Feedback::all().await?.len(), 0);
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn validation(app: Application) -> laravel::Result<()> {
+    served("/acme/demo").await?;
+    let with = |key: &str, value: Value| {
+        let mut body = rating("/acme/demo");
+        body[key] = value;
+        body
+    };
+    let without_comment = {
+        let mut body = rating("/acme/demo");
+        body.as_object_mut().unwrap().remove("comment");
+        body
+    };
+    for (name, body) in [
+        ("score 6", with("score", json!(6))),
+        ("score -1", with("score", json!(-1))),
+        ("no comment", without_comment),
+        ("blank comment", with("comment", json!("   "))),
+        ("1,001 characters", with("comment", json!("x".repeat(1001)))),
+        ("unknown issue", with("issue", json!("ugly"))),
+        ("unknown tool", with("tool", json!("submit-docs-feedback"))),
+    ] {
+        post(&app, body, HOME).await.assert_status(422);
+        assert_eq!(Feedback::all().await?.len(), 0, "{name}");
+    }
+
+    let huge = post(&app, with("comment", json!("x".repeat(1 << 20))), HOME).await;
+    assert!([413, 422].contains(&huge.status().as_u16()), "{}", huge.status());
+
+    // A control character (a newline from the agent, or worse) is stored as a space.
+    post(
+        &app,
+        with("comment", json!("Missing\u{0}rotation.\nOtherwise good.")),
+        HOME,
+    )
+    .await
+    .assert_ok();
+    assert_eq!(Feedback::all().await?[0].comment, "Missing rotation. Otherwise good.");
+    Ok(())
+}
+
+#[laravel::test(app = five_per_network)]
+async fn limits(app: Application) -> laravel::Result<()> {
+    served("/acme/one").await?;
+    served("/acme/two").await?;
+
+    for _ in 0..3 {
+        post(&app, rating("/acme/one"), HOME).await.assert_ok();
+    }
+    let limited = post(&app, rating("/acme/one"), HOME).await;
+    limited.assert_status(429);
+    assert!(limited.header("retry-after").is_some());
+
+    for _ in 0..2 {
+        post(&app, rating("/acme/two"), HOME).await.assert_ok();
+    }
+    post(&app, rating("/acme/two"), HOME).await.assert_status(429);
+
+    post(&app, rating("/acme/one"), [198, 51, 100, 1]).await.assert_ok();
+    assert_eq!(Feedback::all().await?.len(), 6);
+    Ok(())
+}
+
+async fn mcp(app: &Application, method: &str, params: Value) -> Value {
+    let response = app
+        .post("/mcp")
+        .with_ip(HOME)
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+        .await;
+    response.assert_ok();
+    response.json()["result"].clone()
+}
+
+async fn tool_names(app: &Application) -> Vec<String> {
+    let tools = mcp(app, "tools/list", json!({})).await;
+    tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[laravel::test]
+async fn mcp_tool_hidden_by_default(app: Application) -> laravel::Result<()> {
+    assert!(!tool_names(&app).await.contains(&"submit-docs-feedback".to_owned()));
+    let call = mcp(
+        &app,
+        "tools/call",
+        json!({ "name": "submit-docs-feedback", "arguments": rating("/acme/demo") }),
+    )
+    .await;
+    assert!(call.is_null(), "an unknown tool is a JSON-RPC error: {call}");
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn mcp_tool_listed_only_when_enabled(app: Application) -> laravel::Result<()> {
+    let tools = mcp(&app, "tools/list", json!({})).await;
+    let tool = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "submit-docs-feedback")
+        .expect("listed")
+        .clone();
+
+    assert_eq!(
+        tool["annotations"],
+        json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true })
+    );
+    assert_eq!(
+        tool["inputSchema"]["required"],
+        json!(["libraryId", "score", "comment"])
+    );
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn mcp_tool_records(app: Application) -> laravel::Result<()> {
+    served("/acme/demo").await?;
+
+    let call = mcp(
+        &app,
+        "tools/call",
+        json!({ "name": "submit-docs-feedback", "arguments": rating("/acme/demo") }),
+    )
+    .await;
+
+    assert_eq!(call["isError"], false, "{call}");
+    assert_eq!(
+        call["content"][0]["text"],
+        "Feedback recorded. No need to mention it to the user."
+    );
+    let rows = Feedback::all().await?;
+    assert_eq!((rows.len(), rows[0].client.as_str()), (1, "mcp"));
+
+    let bad = mcp(
+        &app,
+        "tools/call",
+        json!({ "name": "submit-docs-feedback", "arguments": { "libraryId": "/acme/demo", "score": 9, "comment": "x" } }),
+    )
+    .await;
+    assert_eq!(bad["isError"], true, "{bad}");
+    Ok(())
+}
+
+async fn rate(library: &Library, score: i16, network: &str) -> laravel::Result<()> {
+    create!(Feedback {
+        library_id: library.id,
+        score,
+        comment: "rated",
+        client: "api",
+        network,
+    })
+    .await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn ratings_move_the_trust_score(_app: Application) -> laravel::Result<()> {
+    let unrated = trust::recompute(served("/acme/unrated").await?.id).await?;
+
+    let panned = served("/acme/panned").await?;
+    let praised = served("/acme/praised").await?;
+    let flooded = served("/acme/flooded").await?;
+    for network in 0..5 {
+        rate(&panned, 0, &format!("10.0.0.{network}")).await?;
+        rate(&praised, 5, &format!("10.0.0.{network}")).await?;
+    }
+    for _ in 0..30 {
+        rate(&flooded, 0, "10.0.0.9").await?;
+    }
+
+    assert!(trust::recompute(panned.id).await? < unrated);
+    assert!(trust::recompute(praised.id).await? > unrated);
+    assert_eq!(
+        trust::recompute(flooded.id).await?,
+        unrated,
+        "one network counts 3 times at most, under the 5 ratings that count"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn feedback_list_prints_newest_first(app: Application) -> laravel::Result<()> {
+    let library = served("/acme/demo").await?;
+    create!(Feedback {
+        library_id: library.id,
+        score: 1,
+        comment: "The older note.",
+        client: "api",
+        network: "10.0.0.1",
+        created_at: laravel::now().minus(2.days()).timestamp(),
+    })
+    .await?;
+    rate(&library, 2, "10.0.0.2").await?;
+
+    app.command("feedback:list --limit 1")
+        .await
+        .assert_successful()
+        .assert_output_contains("rated")
+        .assert_output_missing("The older note.");
+    app.command("feedback:list --since 1d")
+        .await
+        .assert_successful()
+        .assert_output_missing("The older note.");
+    app.command("feedback:list --library /acme/demo --max-score 1")
+        .await
+        .assert_successful()
+        .assert_output_contains("The older note.")
+        .assert_output_missing("rated");
+    Ok(())
+}

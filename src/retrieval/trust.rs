@@ -1,8 +1,10 @@
 //! The trust score: how far an agent may rely on a library, from what is known of it whatever the
 //! query. Stored in `libraries.trust_score`, and shown as its Source Reputation class.
 
+use laravel::db;
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::time::ToSpan;
 
 use crate::models::{FoundVia, Library, LibraryVersion};
 
@@ -21,6 +23,8 @@ pub struct Inputs {
 
 /// Fewer ratings than this leave feedback neutral.
 const MIN_RATINGS: u32 = 5;
+/// A network's ratings of a library that count, its newest, so one client cannot outvote others.
+const COUNTED_PER_NETWORK: i64 = 3;
 
 /// `3·stars + 2·provenance + 2·freshness + 1.5·snippets + 1.5·feedback`, each factor in [0, 1], so
 /// the score is in [0, 10]: stars and snippets on a log scale that is full at 50,000 and 1,000;
@@ -55,7 +59,8 @@ fn unit(value: f64) -> f64 {
     }
 }
 
-/// Scores the library from what is stored of it, and stores the score.
+/// Scores the library from what is stored of it, its ratings of the last year included, and
+/// stores the score.
 pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
     let mut library = Library::find_or_fail(library_id).await?;
     let snippets = LibraryVersion::query()
@@ -64,6 +69,20 @@ pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
         .await?
         .map_or(0, |version| version.total_snippets);
     let now = laravel::now().timestamp();
+    let since = laravel::now().minus(365.days()).timestamp();
+    let rated = db::query!(
+        "SELECT count(*) AS ratings, COALESCE(avg(score), 0)::float8 AS mean FROM (
+             SELECT score, row_number() OVER (PARTITION BY network ORDER BY created_at DESC, id DESC) AS nth
+             FROM feedback WHERE library_id = {library_id} AND created_at > {since}
+         ) counted
+         WHERE nth <= {COUNTED_PER_NETWORK}"
+    )
+    .select()
+    .await?;
+    let (ratings, mean_rating) = match rated.first() {
+        Some(row) => (row.try_get::<i64>("ratings")?, row.try_get::<f64>("mean")?),
+        None => (0, 0.0),
+    };
     let score = score(&Inputs {
         stars: library.stars,
         found_via: library.found_via,
@@ -71,8 +90,8 @@ pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
             .last_indexed_at
             .map(|at| at.diff_in_seconds(&now) as f64 / 86_400.0),
         snippets,
-        ratings: 0,
-        mean_rating: 0.0,
+        ratings: u32::try_from(ratings).unwrap_or(u32::MAX),
+        mean_rating,
     });
     update!(library { trust_score: score }).await?;
     Ok(score)
