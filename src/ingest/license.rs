@@ -7,6 +7,18 @@ use crate::ingest::files;
 /// The words a licence file's name starts or ends with, case aside.
 const FILE_WORDS: [&str; 3] = ["license", "licence", "copying"];
 const FILE_EXTENSIONS: [&str; 3] = [".md", ".txt", ".rst"];
+/// Words of the files that list other projects' licences, which never speak for the project.
+const NOTICE_WORDS: [&str; 7] = [
+    "third",
+    "party",
+    "notice",
+    "notices",
+    "dependencies",
+    "bundled",
+    "vendor",
+];
+/// A file of code, such as a site's `license.js`, is not a licence text.
+const CODE_EXTENSIONS: [&str; 7] = ["js", "ts", "py", "rs", "json", "html", "css"];
 
 /// The license texts' identifying phrases are near the top; this bounds a hostile file's read.
 const MAX_BYTES: u64 = 64 * 1024;
@@ -44,11 +56,16 @@ const LICENSES: [(&str, &str, Option<&str>); 12] = [
 ];
 
 /// Whether `path` is a licence file at the repository root, as projects name them: `LICENSE`,
-/// `licence.md`, `COPYING`, `LICENSE-MIT`, `MIT-LICENSE.txt`.
+/// `licence.md`, `COPYING`, `LICENSE-MIT`, `MIT-LICENSE.txt`. Third-party notices
+/// (`LICENSE-THIRD-PARTY`) and code (`license.js`) are not.
 pub fn is_file(path: &str) -> bool {
     let words = words(path);
     let named = |word: Option<&String>| word.is_some_and(|word| FILE_WORDS.contains(&word.as_str()));
-    !path.contains('/') && (named(words.first()) || named(words.last()))
+    let notice = words.iter().any(|word| NOTICE_WORDS.contains(&word.as_str()));
+    let code = path
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| CODE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()));
+    !path.contains('/') && (named(words.first()) || named(words.last())) && !notice && !code
 }
 
 /// The name's words, lowercase, without its extension: `MIT-LICENSE.txt` is `mit` and `license`.

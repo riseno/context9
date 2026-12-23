@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
 use std::time::Instant;
 
 use laravel::db;
@@ -6,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::eval::metrics::{self, Judged, Summary};
 use crate::eval::question::{self, Expected, Kind, Question, Split};
+use crate::models::Library;
 use crate::retrieval::{self, ContextOutcome, ContextRequest};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -207,6 +209,35 @@ pub async fn check(questions: &[Question]) -> laravel::Result<Vec<String>> {
         }
     }
     Ok(failures)
+}
+
+/// A corpus library's licence as stored, beside the one `eval/libraries.json` expects.
+#[derive(Debug, Deserialize)]
+pub struct Licence {
+    pub slug: String,
+    /// `None` where the repository has no licence file `license::detect` reads, so the host's
+    /// licence, if any, is stored and not checked.
+    #[serde(rename = "license")]
+    pub expected: Option<String>,
+    #[serde(skip)]
+    pub stored: Option<String>,
+}
+
+impl Licence {
+    pub fn matches(&self) -> bool {
+        self.expected.is_none() || self.expected == self.stored
+    }
+}
+
+/// Every library of the corpus file with its stored licence (`None` for one not added).
+pub async fn licences(corpus: &Path) -> laravel::Result<Vec<Licence>> {
+    let mut licences: Vec<Licence> = serde_json::from_slice(&std::fs::read(corpus)?)?;
+    for licence in &mut licences {
+        licence.stored = Library::first_where(Library::slug.eq(&licence.slug))
+            .await?
+            .and_then(|library| library.license);
+    }
+    Ok(licences)
 }
 
 /// A library's served default version: each document's path and its snippets' titles.

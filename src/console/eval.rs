@@ -62,22 +62,45 @@ pub async fn eval_run(
     Ok(u8::from(!fell.is_empty()))
 }
 
-/// Check that every eval question's library and expected sections are in the index.
+/// Check that every eval question's library and expected sections are in the index, and that
+/// every corpus library is stored with the licence the corpus file expects.
 #[command("eval:check")]
 pub async fn eval_check(
     /// The directory of question files.
     #[arg(long, default_value = "eval/questions")]
     questions: PathBuf,
+    /// The corpus file.
+    #[arg(long, default_value = "eval/libraries.json")]
+    corpus: PathBuf,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let asked = question::load(&questions)?;
-    let failures = run::check(&asked).await?;
+    let mut failures = run::check(&asked).await?;
+    let licences = run::licences(&corpus).await?;
+    let shown = |licence: &Option<String>| licence.clone().unwrap_or_else(|| "-".to_owned());
+    console.table(
+        ["library", "expected licence", "stored licence"],
+        licences
+            .iter()
+            .map(|licence| [licence.slug.clone(), shown(&licence.expected), shown(&licence.stored)]),
+    );
+    failures.extend(licences.iter().filter(|licence| !licence.matches()).map(|licence| {
+        format!(
+            "{}: licence {} stored, {} expected",
+            licence.slug,
+            shown(&licence.stored),
+            shown(&licence.expected)
+        )
+    }));
     for failure in &failures {
         console.error(failure);
     }
     match failures.len() {
         0 => {
-            console.success(format!("{} questions, every expected section indexed.", asked.len()));
+            console.success(format!(
+                "{} questions, every expected section indexed, every licence as expected.",
+                asked.len()
+            ));
             Ok(0)
         }
         failed => {

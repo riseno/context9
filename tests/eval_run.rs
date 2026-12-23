@@ -141,3 +141,35 @@ async fn check_names_an_inactive_library_and_an_unmatched_heading(_app: Applicat
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[laravel::test]
+async fn licences_compare_stored_with_expected(_app: Application) -> laravel::Result<()> {
+    seed().await?;
+    for (slug, license) in [("/acme/mit", Some("MIT")), ("/acme/host", Some("Unlicense"))] {
+        create!(Library::factory() { slug, license: license.map(str::to_owned), state: LibraryState::Active }).await?;
+    }
+    let dir = question_dir("licences", json!([]));
+    let corpus = dir.join("libraries.json");
+    std::fs::write(
+        &corpus,
+        json!([
+            { "slug": "/acme/demo", "license": "MIT" },
+            { "slug": "/acme/mit", "license": "MIT" },
+            { "slug": "/acme/host", "license": null },
+            { "slug": "/acme/missing", "license": "MIT" },
+        ])
+        .to_string(),
+    )?;
+
+    let licences = run::licences(&corpus).await?;
+
+    let failing: Vec<&str> = licences
+        .iter()
+        .filter(|licence| !licence.matches())
+        .map(|licence| licence.slug.as_str())
+        .collect();
+    assert_eq!(failing, ["/acme/demo", "/acme/missing"]);
+    assert_eq!(licences[2].stored.as_deref(), Some("Unlicense"));
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
