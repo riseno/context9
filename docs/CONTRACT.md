@@ -6,13 +6,14 @@ Sources, 2026-12-23: anonymous calls to the hosted API (`scripts/capture-contrac
 
 ## Routes and parameters
 
-All routes are under `/api`. M1 serves the first two.
+All routes are under `/api`. M1 serves the first two; M2 adds the operator-only add route.
 
 | Route | Parameters | Response |
 | --- | --- | --- |
 | `GET /v2/libs/search` | `libraryName`, `query` (both required) | `200` JSON `{results, searchFilterApplied}` |
 | `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
-| `POST /v2/add/repo/{github,gitlab,bitbucket,git}`, `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
+| `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}`; ours, see below |
+| `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
 
@@ -136,7 +137,19 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
 
-Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a normal answer for an unknown library.
+Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a tool error (`isError: true`) for an unknown library.
+
+## Adding a repository (ours)
+
+`POST /api/v2/add/repo/{provider}` is context9's own route, not a Context7 one: upstream's shape is unknown, so this is operator-only until public submissions (M5). It registers a git library and queues `IndexLibraryVersion` (unique key `index.{version_id}`); nothing is cloned in the request. `provider` is `github` (the URL must be on github.com), `gitlab` (gitlab.com), `bitbucket` (bitbucket.org) or `git` (any public host). Throttled at 10 requests a minute per client (bucket `add`). Error bodies use the shape above and never repeat the request:
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 404 | `not_found` | `INGEST_ADMIN_TOKEN` is unset (the route is off) |
+| 401 | `unauthorized` | the bearer token is missing or wrong (compared as SHA-256 digests) |
+| 400 | `invalid_request` | unknown provider, a body without a `url` string, a URL that is not public https, not on the provider's host or not `https://host/owner/name`, or a `ref` that is not a branch or tag name |
+| 409 | `conflict` | the library is already added, or its ID belongs to another repository |
+| 429 | `rate_limited` | throttled |
 
 ## MCP tools
 

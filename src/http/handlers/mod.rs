@@ -1,6 +1,7 @@
 pub mod context;
 pub mod libs;
 pub mod mcp;
+pub mod repos;
 pub mod welcome;
 
 use context9_core::{LibraryIdError, NOT_FOUND_TEXT};
@@ -22,6 +23,18 @@ pub enum ApiError {
     #[error("{}", NOT_FOUND_TEXT)]
     #[status(404)]
     NotFound,
+    #[error("Not found.")]
+    #[status(404)]
+    Disabled,
+    #[error("A valid admin token is required.")]
+    #[status(401)]
+    Unauthorized,
+    #[error("{0}")]
+    #[status(400)]
+    InvalidRequest(&'static str),
+    #[error("{0}")]
+    #[status(409)]
+    Conflict(String),
 }
 
 impl ApiError {
@@ -30,6 +43,10 @@ impl ApiError {
             Self::Blank(_) => "validation_error",
             Self::InvalidLibraryId(_) => "invalid_library_id",
             Self::NotFound => "library_not_found",
+            Self::Disabled => "not_found",
+            Self::Unauthorized => "unauthorized",
+            Self::InvalidRequest(_) => "invalid_request",
+            Self::Conflict(_) => "conflict",
         }
     }
 }

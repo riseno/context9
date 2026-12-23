@@ -39,6 +39,9 @@ pub struct Ingest {
     /// The pause between two requests to a host.
     #[env("INGEST_CRAWL_DELAY_MS", default = 500)]
     pub crawl_delay_ms: u64,
+    /// The bearer token for `POST /api/v2/add/repo/{provider}`; empty turns the route off.
+    #[env("INGEST_ADMIN_TOKEN", default = "")]
+    pub admin_token: String,
 }
 
 impl Ingest {
