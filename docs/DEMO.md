@@ -19,7 +19,7 @@ git clone <this repository> context9 && cd context9
 scripts/demo.sh | tee demo-transcript.md
 ```
 
-The script prints Markdown, so the tee'd file reads as a transcript. The first run builds the server (several minutes) and downloads the model (274 MB); indexing both versions then takes under a minute on a laptop CPU, as the tag reuses the vectors of the text it shares with `main`. A second run skips what is already there and reuses a server already answering on the port. Compose keeps its data under `CONTEXT9_DATA_DIR` (`./storage/docker` unless you set it).
+The script prints Markdown, so the tee'd file reads as a transcript. The first run builds the server (several minutes) and downloads the model (274 MB); indexing both versions then takes one to two minutes on a laptop CPU, the tag the shorter part, as it reuses the vectors of the text it shares with `main`. A second run skips what is already there and reuses a server already answering on the port. Compose keeps its data under `CONTEXT9_DATA_DIR` (`./storage/docker` unless you set it).
 
 ## Connect Claude Code
 
