@@ -331,3 +331,40 @@ fn many_parameters_are_bounded() {
     assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
     assert!(info_titled(&doc, "GET /p").content.contains("| p0 | query |"));
 }
+
+#[test]
+fn large_valid_yaml_spec_is_indexed() {
+    // About 4 MB, under the 5 MB spec cap, and more nodes than serde-saphyr's default budget.
+    let mut source = String::from("openapi: 3.0.0\ninfo:\n  title: Big\n  version: '1'\npaths:\n");
+    for index in 0..40_000 {
+        source.push_str(&format!(
+            "  /op/{index}:\n    get:\n      summary: Operation {index}\n      responses:\n        '200':\n          description: ok\n"
+        ));
+    }
+    assert!((4_000_000..5_000_000).contains(&source.len()), "{}", source.len());
+
+    assert_eq!(openapi_info(&source).expect("loads").title, "Big");
+    let doc = parse_openapi(&source, &options());
+    let infos: Vec<&Snippet> = doc
+        .snippets
+        .iter()
+        .filter(|snippet| snippet.kind == SnippetKind::Info)
+        .collect();
+    assert_eq!(infos.len(), 2001);
+    assert!(
+        infos[2000].content.contains("38000 more operations were not indexed"),
+        "{}",
+        infos[2000].content
+    );
+}
+
+#[test]
+fn yaml_over_the_node_budget_says_too_large() {
+    let source = format!("openapi: 3.0.0\nx: [{}1]\n", "1,".repeat(2_000_000));
+    assert!(source.len() < 5_000_000);
+
+    assert_eq!(
+        openapi_info(&source).err().as_deref(),
+        Some("spec is too large to index")
+    );
+}

@@ -1,9 +1,11 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
 use std::ffi::OsString;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 use context9_parser::{Format, ParseOptions, SnippetKind, example_language, parse_markdown};
+use laravel::http::client::reqwest::Url;
 use laravel::process::Process;
 use laravel::task;
 use laravel::time::ToSpan;
@@ -24,6 +26,16 @@ pub struct Checkout {
     pub warnings: Vec<String>,
     /// Only the root README and examples were checked out, as the repository has no other docs.
     pub fallback: bool,
+}
+
+/// A remote git is allowed to contact: the https URL as [`net::check_url`] parsed it, plus the
+/// addresses it checked, which git must use instead of resolving the host again.
+#[derive(Debug, Clone)]
+pub struct Remote {
+    pub url: String,
+    /// `host:port:address[,address]` for `http.curloptResolve`; `None` for a local URL or an IP
+    /// address, which git does not resolve.
+    pub pin: Option<String>,
 }
 
 impl Drop for Checkout {
@@ -70,7 +82,8 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
 /// the ref's name. A tag names the commit it points at, not the tag object.
 pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(String, String)> {
     let config = Ingest::current();
-    let url = &check_url(url, &config).await?;
+    let remote = remote(url, &config).await?;
+    let url = remote.url.as_str();
     // In order of preference.
     let wanted: Vec<String> = match git_ref {
         Some(name) => vec![
@@ -82,7 +95,7 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
     };
     let mut args = vec!["ls-remote", "--symref", "--", url];
     args.extend(wanted.iter().map(String::as_str));
-    let output = run_git(&config, args).await?;
+    let output = run_git_remote(&config, &remote, args).await?;
 
     let mut name = git_ref.map(str::to_owned);
     let mut best: Option<(usize, &str)> = None;
@@ -110,7 +123,8 @@ pub async fn resolve_ref(url: &str, git_ref: Option<&str>) -> laravel::Result<(S
 /// ingestion reads are checked out.
 pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<Checkout> {
     let config = Ingest::current();
-    let url = &check_url(url, &config).await?;
+    let remote = remote(url, &config).await?;
+    let url = remote.url.as_str();
     let dir = work_dir(&config).join(laravel::str::ulid().to_string().to_lowercase());
     let mut checkout = Checkout {
         dir,
@@ -128,7 +142,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         args.extend(["--branch", name]);
     }
     args.extend(["--", url, &dir]);
-    clone_within_cap(&config, args, &checkout.dir).await?;
+    clone_within_cap(&config, git_remote(&config, &remote, args)?, &checkout.dir).await?;
     checkout.warnings = check_out_docs(&config, &dir).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
@@ -327,37 +341,89 @@ async fn check_out(config: &Ingest, dir: &str, paths: &[String], bytes: u64) -> 
     Ok(())
 }
 
-/// The URL to give git: a local one as it is (`INGEST_ALLOW_LOCAL`), else the https URL as
-/// [`net::check_url`] parsed it, so git connects to the host that was checked.
-async fn check_url(url: &str, config: &Ingest) -> laravel::Result<String> {
+/// The remote for `url`: a local one as it is (`INGEST_ALLOW_LOCAL`), else the https URL as
+/// [`net::check_url`] parsed it, so git connects to the host that was checked, pinned to the
+/// addresses it checked.
+async fn remote(url: &str, config: &Ingest) -> laravel::Result<Remote> {
     let local = url.starts_with("file://") || url.starts_with('/');
     if config.allow_local && local {
-        return Ok(url.to_owned());
+        return Ok(Remote {
+            url: url.to_owned(),
+            pin: None,
+        });
     }
     if !url.starts_with("https://") {
         return Err(laravel::Error::msg(format!(
             "repository URLs must start with https://, got `{url}`"
         )));
     }
-    // ponytail: git resolves the host again, so DNS rebinding can slip past this check; pin the
-    // address with `http.curloptResolve` before public submissions open.
-    let (parsed, _) = net::check_url(url).await?;
-    Ok(parsed.into())
+    let (parsed, addresses) = net::check_url(url).await?;
+    let named = parsed
+        .host_str()
+        .is_some_and(|host| host.trim_matches(['[', ']']).parse::<IpAddr>().is_err());
+    let pin = (named && !addresses.is_empty()).then(|| pin_for(&parsed, &addresses));
+    Ok(Remote {
+        url: parsed.into(),
+        pin,
+    })
+}
+
+/// `host:port:address[,address]`, the form `http.curloptResolve` takes, with the URL's port or 443.
+pub fn pin_for(url: &Url, addresses: &[SocketAddr]) -> String {
+    let addresses: Vec<String> = addresses.iter().map(|address| address.ip().to_string()).collect();
+    format!(
+        "{}:{}:{}",
+        url.host_str().unwrap_or_default(),
+        url.port_or_known_default().unwrap_or(443),
+        addresses.join(",")
+    )
+}
+
+/// The size of a clone in progress, measured every poll. Git renames files as it writes, so a
+/// measurement may fail; the last good size stands until three fail in a row.
+#[derive(Debug, Default)]
+pub struct SizePoll {
+    last: u64,
+    failures: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verdict {
+    Within,
+    Exceeded,
+    GiveUp,
+}
+
+impl SizePoll {
+    pub fn observe(&mut self, measured: Option<u64>, cap: u64) -> Verdict {
+        match measured {
+            Some(bytes) => (self.last, self.failures) = (bytes, 0),
+            None => self.failures += 1,
+        }
+        match (self.failures, self.last) {
+            (3.., _) => Verdict::GiveUp,
+            (_, bytes) if bytes > cap => Verdict::Exceeded,
+            _ => Verdict::Within,
+        }
+    }
 }
 
 /// Runs the clone, stopping it once `dir` holds more than `INGEST_MAX_CLONE_BYTES`.
 // ponytail: the size is polled every 200 ms, so a fast transfer can pass the cap before the kill;
 // the check after git exits still fails the clone. Measure the pack stream instead if that matters.
-async fn clone_within_cap(config: &Ingest, args: Vec<&str>, dir: &Path) -> laravel::Result<()> {
+async fn clone_within_cap(config: &Ingest, clone: Process, dir: &Path) -> laravel::Result<()> {
     let exceeds = || laravel::Error::msg(format!("repository transfer exceeds {} bytes", config.max_clone_bytes));
-    let clone = git(config, args)?.start()?;
+    let clone = clone.start()?;
+    let mut poll = SizePoll::default();
     while clone.running() {
         task::sleep(200.milliseconds()).await;
-        // Git renames files as it writes; a failed measurement is retried on the next poll.
-        if size_of(dir).await.unwrap_or(0) > config.max_clone_bytes {
-            clone.stop(1.seconds()).await?;
-            return Err(exceeds());
-        }
+        let error = match poll.observe(size_of(dir).await.ok(), config.max_clone_bytes) {
+            Verdict::Within => continue,
+            Verdict::Exceeded => exceeds(),
+            Verdict::GiveUp => laravel::Error::msg("could not measure the clone size"),
+        };
+        clone.stop(1.seconds()).await?;
+        return Err(error);
     }
     clone.wait().await?.ensure_successful()?;
     if size_of(dir).await? > config.max_clone_bytes {
@@ -376,9 +442,25 @@ async fn run_git(config: &Ingest, args: Vec<&str>) -> laravel::Result<String> {
     Ok(result.output().into_owned())
 }
 
+/// Runs a git command that contacts `remote`, as [`git_remote`] builds it.
+pub async fn run_git_remote(config: &Ingest, remote: &Remote, args: Vec<&str>) -> laravel::Result<String> {
+    let result = git_remote(config, remote, args)?.run().await?.ensure_successful()?;
+    Ok(result.output().into_owned())
+}
+
+/// [`git`] told to connect to the remote's checked addresses (`http.curloptResolve`), so a DNS
+/// answer that changed since the check is never used. Commands on a local checkout need no pin.
+fn git_remote(config: &Ingest, remote: &Remote, args: Vec<&str>) -> laravel::Result<Process> {
+    let pin = remote.pin.as_ref().map(|pin| format!("http.curloptResolve={pin}"));
+    let pinned = pin.iter().flat_map(|pin| ["-c", pin.as_str()]).chain(args);
+    git(config, pinned.collect())
+}
+
 /// `git` with the system and global config ignored, an empty `HOME`, no inherited environment,
 /// only the https (and, when allowed, file) transports, no redirects, no symlinks and no lazy
 /// fetches of blobs a filtered clone left out.
+/// A command that contacts a remote goes through [`git_remote`], which pins the addresses
+/// `net::check_url` checked, so DNS rebinding cannot send git elsewhere.
 fn git(config: &Ingest, args: Vec<&str>) -> laravel::Result<Process> {
     let home = work_dir(config).join("home");
     std::fs::create_dir_all(&home)?;

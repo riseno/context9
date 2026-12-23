@@ -4,8 +4,10 @@ use std::io::Read;
 use std::net::TcpListener;
 use std::process::Command;
 
+use app::config::ingest::Ingest;
+use app::ingest::git::{self, Remote, SizePoll, Verdict};
+use app::ingest::license;
 use app::ingest::repo_config::{DocFilter, RepoConfig};
-use app::ingest::{git, license};
 use laravel::testing::prelude::*;
 use support::git::Repo;
 use support::{MIT, noise};
@@ -286,4 +288,121 @@ async fn git_connects_to_the_host_that_was_checked(_app: Application) {
     assert!(git::clone_shallow(&url, None).await.is_err());
     assert!(checked_hit.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!other_hit.load(std::sync::atomic::Ordering::SeqCst));
+}
+
+/// Accepts connections on a loopback port and counts them, hanging up at once.
+fn counting_listener() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let accepted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = accepted.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            drop(stream);
+        }
+    });
+    (port, accepted)
+}
+
+#[laravel::test]
+async fn git_connects_to_the_pinned_address_not_a_fresh_lookup(_app: Application) {
+    let version = Command::new("git").arg("--version").output().expect("git");
+    let version = String::from_utf8_lossy(&version.stdout).into_owned();
+    let (major, minor) = version
+        .split_whitespace()
+        .nth(2)
+        .and_then(|number| {
+            let mut parts = number.split('.').map(|part| part.parse::<u32>().unwrap_or(0));
+            Some((parts.next()?, parts.next()?))
+        })
+        .expect("a git version");
+    assert!(
+        (major, minor) >= (2, 37),
+        "http.curloptResolve needs git 2.37 or newer, found {version}"
+    );
+
+    let (port, accepted) = counting_listener();
+    let url = format!("https://pinned.invalid:{port}/o/n");
+    let pinned = Remote {
+        url: url.clone(),
+        pin: Some(format!("pinned.invalid:{port}:127.0.0.1")),
+    };
+    let config = Ingest::current();
+    assert!(
+        git::run_git_remote(&config, &pinned, vec!["ls-remote", "--", &url])
+            .await
+            .is_err()
+    );
+    assert!(
+        accepted.load(std::sync::atomic::Ordering::SeqCst) >= 1,
+        "git used the pin"
+    );
+
+    let before = accepted.load(std::sync::atomic::Ordering::SeqCst);
+    let unpinned = Remote {
+        url: url.clone(),
+        pin: None,
+    };
+    let error = git::run_git_remote(&config, &unpinned, vec!["ls-remote", "--", &url])
+        .await
+        .expect_err("pinned.invalid does not resolve");
+    assert!(error.to_string().contains("resolve"), "{error}");
+    assert_eq!(accepted.load(std::sync::atomic::Ordering::SeqCst), before);
+}
+
+/// The bare IPv6 form was checked once against git 2.50.1 and libcurl 8.7.1: git connected to
+/// `::1` with `http.curloptResolve=pinned.invalid:{port}:::1`, as it did with `[::1]` and with a
+/// mixed list `::1,127.0.0.1` when only the IPv4 address listened.
+#[test]
+fn pin_covers_every_checked_address_and_the_port() {
+    let addresses: Vec<std::net::SocketAddr> = vec![
+        "93.184.216.34:443".parse().unwrap(),
+        "[2606:2800:220:1::1]:443".parse().unwrap(),
+    ];
+    let url = "https://example.test/o/n".parse().unwrap();
+    assert_eq!(
+        git::pin_for(&url, &addresses),
+        "example.test:443:93.184.216.34,2606:2800:220:1::1"
+    );
+    let url = "https://example.test:8443/o/n".parse().unwrap();
+    assert_eq!(
+        git::pin_for(&url, &addresses),
+        "example.test:8443:93.184.216.34,2606:2800:220:1::1"
+    );
+}
+
+#[test]
+fn size_poll_keeps_the_last_good_size_when_a_measurement_fails() {
+    let mut poll = SizePoll::default();
+    assert_eq!(poll.observe(Some(50), 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(Some(150), 100), Verdict::Exceeded);
+
+    let mut poll = SizePoll::default();
+    assert_eq!(poll.observe(Some(150), 100), Verdict::Exceeded);
+    assert_eq!(
+        poll.observe(None, 100),
+        Verdict::Exceeded,
+        "a failure does not reset the size to 0"
+    );
+}
+
+#[test]
+fn size_poll_gives_up_after_three_failures_in_a_row() {
+    let mut poll = SizePoll::default();
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::GiveUp);
+}
+
+#[test]
+fn size_poll_resets_the_failure_count_on_a_good_measurement() {
+    let mut poll = SizePoll::default();
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(Some(10), 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::Within);
+    assert_eq!(poll.observe(None, 100), Verdict::GiveUp);
 }

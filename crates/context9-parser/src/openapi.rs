@@ -2,7 +2,7 @@
 //! the document are followed; nothing is fetched.
 
 use serde_json::Value;
-use serde_saphyr::{Error as YamlError, alias_limits, options};
+use serde_saphyr::{Error as YamlError, alias_limits, budget, options};
 
 use crate::{ParseOptions, ParsedDoc, Snippet, SnippetKind, cap_snippets, clean, slug};
 
@@ -85,14 +85,19 @@ pub fn parse_openapi(source: &str, _options: &ParseOptions) -> ParsedDoc {
 }
 
 /// JSON, else YAML with aliases refused (a few lines of them expand to gigabytes), of a 3.x spec.
+/// The YAML budgets hold a typical spec (about 12 nodes per 100 bytes) at the 5 MB spec cap.
 fn load(source: &str) -> Result<Value, String> {
     let spec = match serde_json::from_str::<Value>(source) {
         Ok(spec) => spec,
         Err(_) => {
-            let options = options! { alias_limits: alias_limits! { max_total_replayed_events: 0 } };
+            let options = options! {
+                budget: budget! { max_nodes: 2_000_000, max_events: 8_000_000 },
+                alias_limits: alias_limits! { max_total_replayed_events: 0 },
+            };
             serde_saphyr::from_str_with_options::<Value>(source, options).map_err(|error| {
                 match error.without_snippet() {
                     YamlError::AliasReplayLimitExceeded { .. } => "YAML anchors and aliases are not supported",
+                    _ if error.budget_breach().is_some() => "spec is too large to index",
                     _ => "not valid JSON or YAML",
                 }
                 .to_owned()

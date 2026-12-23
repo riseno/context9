@@ -73,7 +73,7 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | `INGEST_CRAWL_MAX_SECONDS` | `300` | a crawl, checked before each request and between a page's links |
 | `INGEST_CRAWL_DELAY_MS` | `500` | the pause between two requests to a site |
 
-Every HTTP fetch is https only, to public addresses only (checked again on every redirect, and the checked address is the one connected to), with its body cut off at the cap. Snippets are cut to about 4000 tokens. `INGEST_ALLOW_LOCAL=true` permits `file://` repositories and private hosts for tests and demos.
+Every HTTP fetch is https only, to public addresses only (checked again on every redirect), with its body cut off at the cap; git is https only too and follows no redirects. Both connect to the address that was checked, git through `http.curloptResolve`. Snippets are cut to about 4000 tokens. `INGEST_ALLOW_LOCAL=true` permits `file://` repositories and private hosts for tests and demos.
 
 ### Crawling
 
@@ -85,7 +85,6 @@ With `INGEST_ADMIN_TOKEN` set, `POST /api/v2/add/repo/{github,gitlab,bitbucket,g
 
 ### Known limits
 
-- DNS rebinding is closed for HTTP fetches (the checked address is pinned) but not for git clones, as git resolves the host again; it is to be pinned with `http.curloptResolve` before public submissions open.
 - Git doesn't follow redirects (`http.followRedirects=false`), so a renamed GitHub repository must be added by its current URL.
 - The clone byte cap is polled every 200 ms and checked again after the clone, so a very fast transfer can overshoot the cap before git is stopped, but the clone then still fails.
 - Crawls are sequential, stay on one origin and skip URLs with query strings; sites rendered by JavaScript are not supported.
