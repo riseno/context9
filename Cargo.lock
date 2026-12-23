@@ -594,6 +594,7 @@ dependencies = [
  "context9-parser",
  "globset",
  "hex",
+ "hmac",
  "laravel-crawler",
  "laravel-mcp",
  "laravel-rust",

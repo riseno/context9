@@ -1,9 +1,7 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
-use super::ApiError;
-use crate::config::ingest::Ingest;
+use super::{ApiError, operator};
 use crate::ingest::host::Host;
 use crate::ingest::net;
 use crate::ingest::register::{self, RegisterError};
@@ -21,15 +19,7 @@ pub struct AddRepo {
 /// `POST /api/v2/add/repo/{provider}`: adds a git repository and queues its indexing. Operator-only
 /// (`INGEST_ADMIN_TOKEN`) until public submissions open. Errors never repeat the request.
 pub async fn store(Params(provider): Params<String>, request: Request) -> laravel::Result<(StatusCode, Json<Value>)> {
-    let token = Ingest::current().admin_token;
-    if token.is_empty() {
-        return Err(ApiError::Disabled.into());
-    }
-    // Digests of equal length, so the comparison says nothing about the token's length.
-    let given = request.bearer_token().unwrap_or_default();
-    if Sha256::digest(given) != Sha256::digest(&token) {
-        return Err(ApiError::Unauthorized.into());
-    }
+    operator(&request)?;
     let invalid = |message| laravel::Error::from(ApiError::InvalidRequest(message));
     let host = match provider.as_str() {
         "github" => Some(Host::GitHub),

@@ -47,9 +47,13 @@ pub struct Ingest {
     /// Snippets per library across its versions and staged generations.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
-    /// The bearer token for `POST /api/v2/add/repo/{provider}`; empty turns the route off.
+    /// The bearer token for `POST /api/v2/add/repo/{provider}` and `POST /api/v2/refresh`; empty
+    /// turns the routes off.
     #[env("INGEST_ADMIN_TOKEN", default = "")]
     pub admin_token: String,
+    /// The secret GitHub signs webhook deliveries with; empty turns `/api/v2/webhooks/github` off.
+    #[env("INGEST_WEBHOOK_SECRET", default = "")]
+    pub webhook_secret: String,
 }
 
 impl Ingest {
@@ -58,7 +62,7 @@ impl Ingest {
     }
 }
 
-/// Every field but the admin token, which is a secret.
+/// Every field but the admin token and the webhook secret.
 impl fmt::Debug for Ingest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Ingest")
@@ -79,6 +83,7 @@ impl fmt::Debug for Ingest {
             .field("max_versions", &self.max_versions)
             .field("max_library_snippets", &self.max_library_snippets)
             .field("admin_token", &"[redacted]")
+            .field("webhook_secret", &"[redacted]")
             .finish()
     }
 }

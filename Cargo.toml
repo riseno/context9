@@ -24,6 +24,7 @@ context9-core = { path = "crates/context9-core" }
 context9-parser = { path = "crates/context9-parser" }
 globset = "0.4"
 hex = "0.4"
+hmac = "0.13"
 laravel-crawler = { path = "crates/laravel-crawler" }
 laravel-mcp = { path = "crates/laravel-mcp" }
 laravel-rust = { version = "0.5", features = ["database-postgres", "ai"] }

@@ -1,13 +1,18 @@
 pub mod context;
 pub mod libs;
 pub mod mcp;
+pub mod refresh;
 pub mod repos;
+pub mod webhooks;
 pub mod welcome;
 
 use context9_core::{LibraryIdError, NOT_FOUND_TEXT};
 use laravel::errors::Status;
 use laravel::prelude::*;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::config::ingest::Ingest;
 
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
 
@@ -35,6 +40,12 @@ pub enum ApiError {
     #[error("{0}")]
     #[status(409)]
     Conflict(String),
+    #[error("That version of the library is not indexed.")]
+    #[status(404)]
+    VersionNotFound,
+    #[error("A valid signature is required.")]
+    #[status(401)]
+    BadSignature,
 }
 
 impl ApiError {
@@ -47,12 +58,28 @@ impl ApiError {
             Self::Unauthorized => "unauthorized",
             Self::InvalidRequest(_) => "invalid_request",
             Self::Conflict(_) => "conflict",
+            Self::VersionNotFound => "version_not_found",
+            Self::BadSignature => "unauthorized",
         }
     }
 }
 
 pub fn error_body(code: &str, message: &str) -> Json<Value> {
     Json(json!({ "error": code, "message": message }))
+}
+
+/// Lets through the operator holding `INGEST_ADMIN_TOKEN`; the route is off while it is unset.
+fn operator(request: &Request) -> Result<(), ApiError> {
+    let token = Ingest::current().admin_token;
+    if token.is_empty() {
+        return Err(ApiError::Disabled);
+    }
+    // Digests of equal length, so the comparison says nothing about the token's length.
+    let given = request.bearer_token().unwrap_or_default();
+    match Sha256::digest(given) == Sha256::digest(&token) {
+        true => Ok(()),
+        false => Err(ApiError::Unauthorized),
+    }
 }
 
 /// The trimmed parameter, or a `Blank` error when it is missing or blank.

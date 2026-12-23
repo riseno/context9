@@ -6,13 +6,15 @@ Sources, 2026-12-23: anonymous calls to the hosted API (`scripts/capture-contrac
 
 ## Routes and parameters
 
-All routes are under `/api`. M1 serves the first two; M2 adds the operator-only add route.
+All routes are under `/api`. M1 serves the first two; M2 adds the operator-only add route; M3 adds the operator-only refresh route and the GitHub webhook.
 
 | Route | Parameters | Response |
 | --- | --- | --- |
 | `GET /v2/libs/search` | `libraryName`, `query` (both required) | `200` JSON `{results, searchFilterApplied}` |
 | `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
 | `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}` (`/{host}/{owner}~{name}` off GitHub); ours, see below |
+| `POST /v2/refresh` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"libraryId": "/owner/repo", "version": null, "force": false}` | `202` JSON `{"checked": n, "started": m, "failed": f}`; ours, see below |
+| `POST /v2/webhooks/github` | GitHub's `X-Hub-Signature-256` and `X-GitHub-Event` headers; the delivery's JSON body | `202` JSON as for refresh, `200` `{"ok": true}` for `ping`; ours, see below |
 | `POST /v1/refresh`, `POST /v2/feedback` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. A GitHub owner named `llmstxt`, `openapi` or `websites` gets the host-qualified ID `/github.com/{owner}~{name}`, as repositories on other hosts do, so it never shares an ID with an llms.txt, OpenAPI or website library. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
@@ -150,6 +152,28 @@ Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (deriv
 | 400 | `invalid_request` | unknown provider, a body without a `url` string, a URL that is not public https, not on the provider's host or not `https://host/owner/name` (user info, a query, a fragment or a `\` included), or a `ref` that is not a branch or tag name |
 | 409 | `conflict` | the library is already added, or its ID belongs to another repository |
 | 429 | `rate_limited` | throttled |
+
+## Refreshing a library (ours)
+
+`POST /api/v2/refresh` checks a library's versions now, as the scheduled refresh does: a git version starts a run (unique key `index.{version_id}`) only when `git ls-remote` shows its ref at a commit other than the served one; any other source always starts one, which ends without a new generation when the content digest is the same. `force: true` starts a run for every checked version. `version` (or a version in `libraryId`) checks only the version with that label. The body names a library, never a URL. Throttled at 10 requests a minute per client (bucket `refresh`).
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 404 | `not_found` | `INGEST_ADMIN_TOKEN` is unset (the route is off) |
+| 401 | `unauthorized` | the bearer token is missing or wrong |
+| 400 | `invalid_request` | the body is not JSON with a `libraryId` string |
+| 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` |
+| 404 | `library_not_found` | no library has this ID |
+| 404 | `version_not_found` | the library has no version with this label |
+| 429 | `rate_limited` | throttled |
+
+## GitHub webhook (ours)
+
+`POST /api/v2/webhooks/github` is off (`404 not_found`) until `INGEST_WEBHOOK_SECRET` is set, and the same secret goes in the webhook's settings on GitHub, with content type `application/json`. The signature (`X-Hub-Signature-256: sha256=<hex>`, HMAC-SHA256 of the raw body) is verified in constant time before the handler reads anything; a missing or wrong one is `401 unauthorized`. A body over 256 KB is `413` before it is hashed. A JSON-typed body with invalid syntax is `400` from the framework, which checks JSON syntax before any route code runs. Throttled at 60 requests a minute per client (bucket `webhook`).
+
+- `ping`: `200 {"ok": true}`.
+- `push`: the library is found by the ID of `repository.html_url` (`400 invalid_request` without one); each of its versions is checked as by the refresh route, so the payload's `after` SHA and `ref` are never trusted. `202` with the counts; a repository context9 has not added is `202` with `checked: 0`, and nothing is created. A replayed delivery starts no second run.
+- Any other event: `202 {"ignored": true}`.
 
 ## MCP tools
 
