@@ -1,5 +1,5 @@
-use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
-use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
+use app::models::{Document, Library, LibraryOrigin, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, trust};
 use context9_core::ContextSnippet;
 use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake, Request};
@@ -105,8 +105,7 @@ async fn resolve_ranks_exact_name_first(_app: Application) -> laravel::Result<()
     Ok(())
 }
 
-/// A library named exactly so by its ID comes first, the most-starred first; a title only its
-/// owner wrote never ranks above one.
+/// Libraries the name matches equally are ordered by trust, whatever their owners titled them.
 #[laravel::test]
 async fn resolve_ranks_by_trust_before_an_owner_title(_app: Application) -> laravel::Result<()> {
     for (slug, title, stars, snippets) in [
@@ -114,20 +113,71 @@ async fn resolve_ranks_by_trust_before_an_owner_title(_app: Application) -> lara
         ("/evil/django", "django", 150, 500),
         ("/django/django", "django", 84_000, 1),
     ] {
-        let library = create!(Library::factory() { slug, title, stars, state: LibraryState::Active }).await?;
-        create!(LibraryVersion::factory() {
-            library: &library,
-            state: VersionState::Finalized,
-            generation: 1,
-            total_snippets: snippets,
-        })
-        .await?;
+        listed(slug, title, stars, snippets, LibraryOrigin::Operator).await?;
     }
 
     let results = retrieval::resolve_libraries("Django", "models", 10).await?;
 
     let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
     assert_eq!(ids, ["/django/django", "/evil/django", "/acme/django-kit"]);
+    Ok(())
+}
+
+/// An active library serving `snippets`, with its trust score computed.
+async fn listed(slug: &str, title: &str, stars: i64, snippets: i64, origin: LibraryOrigin) -> laravel::Result<()> {
+    let library = create!(Library::factory() { slug, title, stars, origin, state: LibraryState::Active }).await?;
+    create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1,
+        total_snippets: snippets,
+    })
+    .await?;
+    trust::recompute(library.id).await?;
+    Ok(())
+}
+
+async fn first_listed(name: &str) -> laravel::Result<String> {
+    let results = retrieval::resolve_libraries(name, "usage", 10).await?;
+    Ok(results.first().map(|result| result.id.clone()).unwrap_or_default())
+}
+
+#[laravel::test]
+async fn a_closer_name_beats_more_stars(_app: Application) -> laravel::Result<()> {
+    listed("/vuejs/core", "Vue", 50_000, 900, LibraryOrigin::Operator).await?;
+    listed("/vuejs/router", "vue-router", 4_000, 300, LibraryOrigin::Operator).await?;
+
+    assert_eq!(first_listed("vue-router").await?, "/vuejs/router");
+    assert_eq!(first_listed("vue").await?, "/vuejs/core");
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_operator_library_beats_a_starred_on_demand_one_of_the_same_name(_app: Application) -> laravel::Result<()> {
+    listed("/gitlab.com/acme~widget", "widget", 0, 40, LibraryOrigin::Operator).await?;
+    listed("/evil/widget", "widget", 150, 400, LibraryOrigin::OnDemand).await?;
+
+    assert_eq!(first_listed("widget").await?, "/gitlab.com/acme~widget");
+    Ok(())
+}
+
+#[laravel::test]
+async fn trust_orders_within_a_tier(_app: Application) -> laravel::Result<()> {
+    listed("/acme/demo", "demo", 10, 20, LibraryOrigin::Operator).await?;
+    listed("/other/demo", "demo", 9_000, 600, LibraryOrigin::Operator).await?;
+
+    assert_eq!(first_listed("demo").await?, "/other/demo");
+    Ok(())
+}
+
+#[laravel::test]
+async fn no_match_tier_still_returns_similar_libraries(_app: Application) -> laravel::Result<()> {
+    listed("/acme/routing-kit", "Routing Kit", 10, 20, LibraryOrigin::Operator).await?;
+
+    let results = retrieval::resolve_libraries("routing", "usage", 10).await?;
+
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, "/acme/routing-kit");
     Ok(())
 }
 

@@ -9,6 +9,7 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | — | 8/12; first is wrong for vue-router (/remix-run/react-router), tanstack router (/remix-run/react-router), widget (/evil/widget), flask (/flask-team/flask) | `cargo test --test eval_resolve_rank -- --nocapture` |
 | 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | — | 36 / 3 / 0; wrong: regex → /oracle/graal, rspec → /rust-rspec/rspec, widgetry → /evil/widgetry-tools | `cargo test --test eval_resolve_source -- --nocapture` |
 | 2026-12-23 | 10 (P5) | B0 index | the 12 corpus libraries | Source Reputation other than Unknown | 0/12 (no trust score stored) | 12/12, all High (operator-added, indexed today): requests 9.05, ripgrep 8.98, commander.js 8.94, click 8.87, ky 8.55, django 8.42, chalk 8.32, itsdangerous 7.94, serde 7.94, picocolors 7.55, tomli 7.40, markupsafe 7.38 | `library:trust` |
+| 2026-12-23 | 11 (R1) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | 8/12 | 12/12; fixed: vue-router, tanstack router (a matching name before more stars), widget, flask (the operator's library before a starred on-demand one) | `cargo test --test eval_resolve_rank -- --nocapture` |
 
 ## Runs
 

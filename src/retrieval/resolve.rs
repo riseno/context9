@@ -1,5 +1,3 @@
-use std::cmp::Reverse;
-
 use context9_core::{SearchResult, version};
 use laravel::db::{self, Json};
 
@@ -12,9 +10,10 @@ pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
 const RANKED: i64 = 50;
 
 /// Active libraries with a served default version whose title or slug resembles `library_name`:
-/// first the ones its ID names (`name::names_id`), then by stars, then by how much the title or
-/// slug resembles the name. A title is its owner's text, so it never outranks either.
-// ponytail: ranks by name and stars and ignores `query`; rank by snippet relevance once names often tie.
+/// first the ones the name matches (`name::is_match`), within that operator libraries before
+/// on-demand ones, then by trust score, then by how much the title or slug resembles the name.
+/// Stars count only through the trust score.
+// ponytail: ignores `query`; rank by snippet relevance once names often tie.
 pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> laravel::Result<Vec<SearchResult>> {
     let name = library_name.trim().to_lowercase();
     let pattern = format!("%{}%", escape_like(&name));
@@ -23,6 +22,7 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
                   v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score, l.benchmark_score,
+                  l.id, l.origin,
                   COALESCE((SELECT json_agg(o.label) FROM library_versions o
                             WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions,
                   GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) AS score
@@ -37,10 +37,31 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     .select()
     .await?;
 
-    let mut results = rows.iter().map(search_result).collect::<laravel::Result<Vec<_>>>()?;
-    results.sort_by_key(|result| (Reverse(name::names_id(library_name, &result.id)), Reverse(result.stars)));
-    results.truncate(usize::try_from(limit).unwrap_or(0));
-    Ok(results)
+    let mut ranked = rows
+        .iter()
+        .map(|row| {
+            let result = search_result(row)?;
+            let unmatched = !name::is_match(library_name, &result.title, &result.id);
+            let on_demand = row.try_get::<LibraryOrigin>("origin")? == LibraryOrigin::OnDemand;
+            let similarity: f32 = row.try_get("score")?;
+            let id: u64 = row.try_get("id")?;
+            Ok((
+                (unmatched, on_demand),
+                result.trust_score.unwrap_or(-1.0),
+                similarity,
+                id,
+                result,
+            ))
+        })
+        .collect::<laravel::Result<Vec<_>>>()?;
+    ranked.sort_by(|a, b| {
+        (a.0.cmp(&b.0))
+            .then(b.1.total_cmp(&a.1))
+            .then(b.2.total_cmp(&a.2))
+            .then(a.3.cmp(&b.3))
+    });
+    ranked.truncate(usize::try_from(limit).unwrap_or(0));
+    Ok(ranked.into_iter().map(|(.., result)| result).collect())
 }
 
 /// [`resolve_libraries`], and unless an operator's library is exactly the name (`name::is_match`),
