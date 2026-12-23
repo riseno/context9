@@ -8,6 +8,7 @@ pub mod ingest;
 pub mod listeners;
 pub mod mcp_tools;
 pub mod models;
+pub mod ondemand;
 pub mod retrieval;
 pub mod routes;
 #[path = "../database/seeders/mod.rs"]
