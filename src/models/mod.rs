@@ -1,3 +1,13 @@
+mod document;
+mod index_run;
+mod library;
+mod library_version;
+mod snippet;
 mod user;
 
+pub use document::{Document, DocumentFactory};
+pub use index_run::IndexRun;
+pub use library::{Library, LibraryFactory, LibraryState};
+pub use library_version::{LibraryVersion, LibraryVersionFactory, VersionState};
+pub use snippet::{Snippet, SnippetFactory, SnippetKind};
 pub use user::{User, UserFactory};

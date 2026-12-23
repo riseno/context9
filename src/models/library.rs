@@ -1,0 +1,55 @@
+use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::LibraryVersion;
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryState {
+    Queued,
+    Active,
+    Disallowed,
+}
+
+#[model]
+pub struct Library {
+    pub id: u64,
+    /// `/owner/repo`, lowercase.
+    pub slug: String,
+    #[default]
+    pub kind: String,
+    pub title: String,
+    pub description: String,
+    pub repo_url: String,
+    pub default_branch: Option<String>,
+    pub license: Option<String>,
+    pub stars: Option<i64>,
+    pub trust_score: Option<f64>,
+    #[default]
+    pub state: LibraryState,
+    pub config: Option<serde_json::Value>,
+    pub rules: Option<serde_json::Value>,
+    pub last_indexed_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[has_many]
+    pub versions: HasMany<LibraryVersion>,
+}
+
+#[factory(Library)]
+pub struct LibraryFactory;
+
+impl LibraryFactory {
+    fn definition(fake: &mut Faker) -> impl IntoCreate<Library> {
+        let name = fake.unique().slug();
+        create!(Library {
+            slug: format!("/acme/{name}"),
+            title: name.clone(),
+            description: fake.sentence(),
+            repo_url: format!("https://github.com/acme/{name}"),
+        })
+    }
+}

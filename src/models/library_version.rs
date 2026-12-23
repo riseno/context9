@@ -1,0 +1,57 @@
+use laravel::model::{BelongsTo, Faker, HasMany, IntoCreate, create, factory, model};
+use laravel::prelude::*;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
+
+use crate::models::{Library, Snippet};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum VersionState {
+    Queued,
+    Indexing,
+    Finalized,
+    Error,
+}
+
+#[model]
+pub struct LibraryVersion {
+    pub id: u64,
+    pub library_id: u64,
+    pub label: String,
+    pub git_ref: Option<String>,
+    pub commit_sha: Option<String>,
+    #[default]
+    pub is_default: bool,
+    #[default]
+    pub state: VersionState,
+    pub error: Option<String>,
+    /// The generation readers are served; 0 until the first index run finalizes.
+    #[default]
+    pub generation: i32,
+    #[default]
+    pub total_snippets: i64,
+    #[default]
+    pub total_tokens: i64,
+    pub indexed_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub library: BelongsTo<Library>,
+    #[has_many]
+    pub snippets: HasMany<Snippet>,
+}
+
+#[factory(LibraryVersion)]
+pub struct LibraryVersionFactory;
+
+impl LibraryVersionFactory {
+    fn definition(_fake: &mut Faker) -> impl IntoCreate<LibraryVersion> {
+        create!(LibraryVersion {
+            library: Library::factory(),
+            label: "latest",
+            is_default: true,
+        })
+    }
+}
