@@ -17,6 +17,9 @@ pub struct Retrieval {
     /// Added to the score of a snippet in the requested language.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 0.02)]
     pub language_boost: f64,
+    /// Added, times the share of a snippet's title words the query holds, to its score.
+    #[env("RETRIEVAL_TITLE_BOOST", default = 0.0)]
+    pub title_boost: f64,
     /// Multiplies the score of a release-history snippet ([`is_history`]) unless the query asks
     /// about versions.
     ///
@@ -49,6 +52,7 @@ impl Retrieval {
             "fts_weight" => self.fts_weight = number()?,
             "language_boost" => self.language_boost = number()?,
             "history_weight" => self.history_weight = number()?,
+            "title_boost" => self.title_boost = number()?,
             "per_section" => self.per_section = value.parse().map_err(|_| bad())?,
             "candidates" => {
                 self.candidates = value.parse().ok().filter(|count| *count > 0).ok_or_else(bad)?;

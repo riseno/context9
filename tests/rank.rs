@@ -389,3 +389,37 @@ async fn history_is_never_filtered(_app: Application) -> laravel::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn title_overlap_counts_shared_words() {
+    let query = "sign a value with a salt";
+
+    assert_eq!(rank::title_overlap(query, "The Salt"), 0.5);
+    assert_eq!(rank::title_overlap(query, "Tokens"), 0.0);
+    assert_eq!(rank::title_overlap(query, ""), 0.0);
+    assert_eq!(rank::title_overlap(query, "A b"), 0.0);
+    assert_eq!(rank::title_overlap("rotate the salts", "Salt, salt: SALT"), 1.0);
+    assert_eq!(rank::title_overlap("salt", &"salt ".repeat(10_000)), 1.0);
+}
+
+fn tied() -> Vec<Ranked> {
+    vec![in_file("docs/guide.md", "Tokens"), in_file("docs/guide.md", "The Salt")]
+}
+
+#[laravel::test]
+async fn title_boost_orders_ties(_app: Application) -> laravel::Result<()> {
+    assert_eq!(
+        ordered(tied(), "sign a value with a salt", &with(&[("title_boost", "0.01")])),
+        ["The Salt", "Tokens"]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn zero_boost_changes_nothing(_app: Application) -> laravel::Result<()> {
+    assert_eq!(
+        ordered(tied(), "sign a value with a salt", &with(&[("title_boost", "0")])),
+        ["Tokens", "The Salt"]
+    );
+    Ok(())
+}

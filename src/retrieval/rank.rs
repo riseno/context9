@@ -1,7 +1,7 @@
 //! How retrieval orders the snippets its rankings found, and what it knows about a snippet
 //! beyond its scores.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use context9_core::ContextSnippet;
 
@@ -72,6 +72,25 @@ pub fn is_version_query(query: &str) -> bool {
     })
 }
 
+/// The share of `title`'s words of three or more characters that `query` holds too, case and a
+/// plural `s` aside; 0.0 when the title has none.
+pub fn title_overlap(query: &str, title: &str) -> f64 {
+    fn stems(text: &str) -> HashSet<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() >= 3)
+            .map(|word| {
+                let word = word.to_lowercase();
+                word.strip_suffix('s').map(str::to_owned).unwrap_or(word)
+            })
+            .collect()
+    }
+    let title = stems(title);
+    if title.is_empty() {
+        return 0.0;
+    }
+    title.intersection(&stems(query)).count() as f64 / title.len() as f64
+}
+
 /// A snippet a ranking found, with its document and the score it is ordered by.
 #[derive(Debug, Clone)]
 pub struct Ranked {
@@ -88,12 +107,15 @@ pub fn fuse(vector_rank: Option<i64>, fts_rank: Option<i64>, tuning: &Retrieval)
 }
 
 /// `rows` best first by score, ties in their order. Release history is weighed down unless
-/// `query` asks about versions, and a snippet in the requested `language` is boosted.
+/// `query` asks about versions; a title sharing the query's words, and a snippet in the requested
+/// `language`, are boosted.
 pub fn order(mut rows: Vec<Ranked>, query: &str, language: Option<&str>, tuning: &Retrieval) -> Vec<Ranked> {
-    if !is_version_query(query) {
-        for row in rows.iter_mut().filter(|row| is_history(&row.snippet.source_file)) {
+    let asks_version = is_version_query(query);
+    for row in &mut rows {
+        if !asks_version && is_history(&row.snippet.source_file) {
             row.score *= tuning.history_weight;
         }
+        row.score += tuning.title_boost * title_overlap(query, &row.snippet.title);
     }
     if let Some(language) = language.map(str::to_lowercase) {
         for row in &mut rows {
