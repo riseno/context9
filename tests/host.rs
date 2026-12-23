@@ -86,6 +86,7 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
             stars: Some(1200),
             default_branch: Some("trunk".into()),
             license: Some("MIT".into()),
+            ..RepoMeta::default()
         }
     );
 
@@ -95,6 +96,24 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
     );
     let meta = host::metadata("https://github.com/acme/other.git").await?;
     assert_eq!((meta.description, meta.license, meta.stars), (None, None, Some(3)));
+    Ok(())
+}
+
+#[laravel::test(app = remote_only)]
+async fn metadata_reads_size_and_archived(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with(
+        "api.github.com/repos/acme/demo",
+        json_body(json!({ "stargazers_count": 1, "size": 2048, "archived": true, "license": null })),
+    );
+    let meta = host::metadata("https://github.com/acme/demo").await?;
+    assert_eq!((meta.size_kb, meta.archived, meta.license), (Some(2048), true, None));
+
+    let _http = client::fake().with(
+        "api.github.com/repos/acme/demo",
+        json_body(json!({ "stargazers_count": 1 })),
+    );
+    let meta = host::metadata("https://github.com/acme/demo").await?;
+    assert_eq!((meta.size_kb, meta.archived), (None, false));
     Ok(())
 }
 
@@ -118,6 +137,7 @@ async fn metadata_gitlab(_app: Application) -> laravel::Result<()> {
             stars: Some(7),
             default_branch: Some("main".into()),
             license: Some("Apache-2.0".into()),
+            ..RepoMeta::default()
         }
     );
     Ok(())
@@ -138,6 +158,7 @@ async fn metadata_bitbucket(_app: Application) -> laravel::Result<()> {
             stars: None,
             default_branch: Some("master".into()),
             license: None,
+            ..RepoMeta::default()
         }
     );
     Ok(())
@@ -182,6 +203,7 @@ async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> larave
         stars: Some(9),
         default_branch: Some("trunk".into()),
         license: Some("MIT".into()),
+        ..RepoMeta::default()
     };
     assert_eq!(pipeline::apply_metadata(&mut library, Ok(meta.clone())), None);
     assert_eq!(library.description, "Kept.", "an existing description stays");

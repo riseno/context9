@@ -10,7 +10,7 @@ use laravel::task;
 
 use crate::config::ingest::Ingest;
 
-const USER_AGENT: &str = "context9bot/0.1";
+pub(crate) const USER_AGENT: &str = "context9bot/0.1";
 
 #[derive(Debug, Clone)]
 pub struct Page {

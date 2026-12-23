@@ -1,0 +1,127 @@
+{
+  "response": {
+    "numFound": 31,
+    "docs": [
+      {
+        "id": "org.robolectric:junit",
+        "g": "org.robolectric",
+        "a": "junit",
+        "latestVersion": "4.15.1"
+      },
+      {
+        "id": "au.com.dius.pact.provider:junit",
+        "g": "au.com.dius.pact.provider",
+        "a": "junit",
+        "latestVersion": "4.7.0-beta.1"
+      },
+      {
+        "id": "au.com.dius.pact.consumer:junit",
+        "g": "au.com.dius.pact.consumer",
+        "a": "junit",
+        "latestVersion": "4.7.0-beta.1"
+      },
+      {
+        "id": "org.eclipse.edc:junit",
+        "g": "org.eclipse.edc",
+        "a": "junit",
+        "latestVersion": "0.13.0"
+      },
+      {
+        "id": "com.buschmais.jqassistant.plugin:junit",
+        "g": "com.buschmais.jqassistant.plugin",
+        "a": "junit",
+        "latestVersion": "2.7.0"
+      },
+      {
+        "id": "io.avaje:junit",
+        "g": "io.avaje",
+        "a": "junit",
+        "latestVersion": "1.5"
+      },
+      {
+        "id": "org.avaje:junit",
+        "g": "org.avaje",
+        "a": "junit",
+        "latestVersion": "1.3"
+      },
+      {
+        "id": "com.braisgabin.detekt:junit",
+        "g": "com.braisgabin.detekt",
+        "a": "junit",
+        "latestVersion": "0.0.6"
+      },
+      {
+        "id": "org.eclipse.dataspaceconnector:junit",
+        "g": "org.eclipse.dataspaceconnector",
+        "a": "junit",
+        "latestVersion": "0.0.1-milestone-6"
+      },
+      {
+        "id": "cz.pumpitup.pn5.reporting:junit",
+        "g": "cz.pumpitup.pn5.reporting",
+        "a": "junit",
+        "latestVersion": "0.5.16"
+      },
+      {
+        "id": "org.avaje.composite:junit",
+        "g": "org.avaje.composite",
+        "a": "junit",
+        "latestVersion": "5.1"
+      },
+      {
+        "id": "junit:junit",
+        "g": "junit",
+        "a": "junit",
+        "latestVersion": "4.13.2"
+      },
+      {
+        "id": "org.apache.tuweni:junit",
+        "g": "org.apache.tuweni",
+        "a": "junit",
+        "latestVersion": "1.3.0"
+      },
+      {
+        "id": "com.airbnb.okreplay:junit",
+        "g": "com.airbnb.okreplay",
+        "a": "junit",
+        "latestVersion": "1.6.0"
+      },
+      {
+        "id": "io.github.henryssondaniel.teacup.engine:junit",
+        "g": "io.github.henryssondaniel.teacup.engine",
+        "a": "junit",
+        "latestVersion": "1.1.4"
+      },
+      {
+        "id": "com.yugabyte:junit",
+        "g": "com.yugabyte",
+        "a": "junit",
+        "latestVersion": "4.12-yb-1"
+      },
+      {
+        "id": "com.jslsolucoes:junit",
+        "g": "com.jslsolucoes",
+        "a": "junit",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "com.google.monitoring-client:junit",
+        "g": "com.google.monitoring-client",
+        "a": "junit",
+        "latestVersion": "1.0.2"
+      },
+      {
+        "id": "io.github.kvlabs.filemock:junit",
+        "g": "io.github.kvlabs.filemock",
+        "a": "junit",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "com.airbnb.walkman:junit",
+        "g": "com.airbnb.walkman",
+        "a": "junit",
+        "latestVersion": "1.0.3"
+      }
+    ]
+  }
+}

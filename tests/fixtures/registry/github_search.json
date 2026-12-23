@@ -1,0 +1,45 @@
+{
+  "total_count": 77,
+  "items": [
+    {
+      "full_name": "pallets/itsdangerous",
+      "name": "itsdangerous",
+      "html_url": "https://github.com/pallets/itsdangerous",
+      "stargazers_count": 3146,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "full_name": "discord/itsdangerous-rs",
+      "name": "itsdangerous-rs",
+      "html_url": "https://github.com/discord/itsdangerous-rs",
+      "stargazers_count": 72,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "full_name": "mattbasta/itsdangerous-php",
+      "name": "itsdangerous-php",
+      "html_url": "https://github.com/mattbasta/itsdangerous-php",
+      "stargazers_count": 14,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "full_name": "iromli/go-itsdangerous",
+      "name": "go-itsdangerous",
+      "html_url": "https://github.com/iromli/go-itsdangerous",
+      "stargazers_count": 10,
+      "fork": false,
+      "archived": false
+    },
+    {
+      "full_name": "WeBankPartners/wecube-plugins-itsdangerous",
+      "name": "wecube-plugins-itsdangerous",
+      "html_url": "https://github.com/WeBankPartners/wecube-plugins-itsdangerous",
+      "stargazers_count": 8,
+      "fork": false,
+      "archived": false
+    }
+  ]
+}

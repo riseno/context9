@@ -1,7 +1,10 @@
 //! Package registries asked by exact name for a package's source repository and homepage. Every
 //! field they return is the package author's text, read as untrusted.
 
+use std::time::Duration;
+
 use laravel::http::client::reqwest::Url;
+use laravel::task;
 use serde_json::Value;
 
 use crate::ingest::{net, register};
@@ -11,6 +14,8 @@ use crate::ondemand::name;
 const MAX_BYTES: u64 = 256 * 1024;
 /// Longer "URLs" in package metadata are not repository links.
 const MAX_URL_CHARS: usize = 500;
+/// Maven Central's search often times out where the other registries answer in a second.
+const MAVEN_SECONDS: u64 = 3;
 
 /// In the order that breaks a tie between registries that disagree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,16 +26,19 @@ pub enum Registry {
     Packagist,
     RubyGems,
     Go,
+    /// `group/artifact`, or a bare artifact through Maven Central's search.
+    Maven,
 }
 
 impl Registry {
-    pub const ALL: [Registry; 6] = [
+    pub const ALL: [Registry; 7] = [
         Registry::Npm,
         Registry::PyPi,
         Registry::Crates,
         Registry::Packagist,
         Registry::RubyGems,
         Registry::Go,
+        Registry::Maven,
     ];
 }
 
@@ -49,7 +57,11 @@ pub fn url(registry: Registry, name: &str) -> Option<String> {
         return None;
     }
     let plain = |part: &str| !part.is_empty() && !part.contains(['/', '@']);
-    let segments: Vec<String> = match registry {
+    let crate_name = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    let go_module = name.split('/').next().is_some_and(|host| host.contains('.')) && !name.contains('@');
+    let (base, segments): (&str, Vec<String>) = match registry {
         Registry::Npm => {
             let scoped = name
                 .strip_prefix('@')
@@ -58,36 +70,25 @@ pub fn url(registry: Registry, name: &str) -> Option<String> {
             if !plain(name) && !scoped {
                 return None;
             }
-            vec![name.to_owned(), "latest".to_owned()]
+            ("https://registry.npmjs.org", vec![name.to_owned(), "latest".to_owned()])
         }
-        Registry::PyPi if plain(name) => vec![name.to_owned(), "json".to_owned()],
-        Registry::Crates
-            if name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')) =>
-        {
-            vec![name.to_owned()]
-        }
+        Registry::PyPi if plain(name) => ("https://pypi.org/pypi", vec![name.to_owned(), "json".to_owned()]),
+        Registry::Crates if crate_name => ("https://crates.io/api/v1/crates", vec![name.to_owned()]),
         Registry::Packagist => {
             let (vendor, package) = name.split_once('/')?;
             if !plain(vendor) || !plain(package) {
                 return None;
             }
-            vec![vendor.to_lowercase(), format!("{}.json", package.to_lowercase())]
+            let path = vec![vendor.to_lowercase(), format!("{}.json", package.to_lowercase())];
+            ("https://repo.packagist.org/p2", path)
         }
-        Registry::RubyGems if plain(name) => vec![format!("{name}.json")],
-        Registry::Go if name.split('/').next().is_some_and(|host| host.contains('.')) && !name.contains('@') => {
-            name.split('/').map(go_escape).chain(["@latest".to_owned()]).collect()
+        Registry::RubyGems if plain(name) => ("https://rubygems.org/api/v1/gems", vec![format!("{name}.json")]),
+        Registry::Go if go_module => {
+            let path = name.split('/').map(go_escape).chain(["@latest".to_owned()]).collect();
+            ("https://proxy.golang.org", path)
         }
+        Registry::Maven => return maven_url(name),
         _ => return None,
-    };
-    let base = match registry {
-        Registry::Npm => "https://registry.npmjs.org",
-        Registry::PyPi => "https://pypi.org/pypi",
-        Registry::Crates => "https://crates.io/api/v1/crates",
-        Registry::Packagist => "https://repo.packagist.org/p2",
-        Registry::RubyGems => "https://rubygems.org/api/v1/gems",
-        Registry::Go => "https://proxy.golang.org",
     };
     let mut url = Url::parse(base).ok()?;
     url.path_segments_mut().ok()?.extend(&segments);
@@ -157,6 +158,7 @@ pub fn parse(registry: Registry, body: &Value, name: &str) -> Option<Found> {
             text(&body["homepage_uri"]),
         ),
         Registry::Go => (vec![text(&body["Origin"]["URL"]), github_module(name)], None),
+        Registry::Maven => return None,
     };
     Some(Found {
         registry,
@@ -233,6 +235,13 @@ pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Fo
             homepage: None,
         }));
     }
+    if registry == Registry::Maven {
+        return Ok(task::timeout(Duration::from_secs(MAVEN_SECONDS), maven(name))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten());
+    }
     let Some(url) = url(registry, name) else {
         return Ok(None);
     };
@@ -243,4 +252,95 @@ pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Fo
     };
     let body: Value = serde_json::from_slice(&page.body)?;
     Ok(parse(registry, &body, name))
+}
+
+/// A Maven coordinate part: letters, digits, `.`, `_` and `-`.
+fn maven_part(part: &str) -> bool {
+    !part.is_empty()
+        && part
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// `group/artifact`'s `maven-metadata.xml`, or the search for a bare artifact.
+fn maven_url(name: &str) -> Option<String> {
+    match name.split_once('/') {
+        Some((group, artifact)) if maven_part(group) && maven_part(artifact) => Some(format!(
+            "https://repo1.maven.org/maven2/{}/{artifact}/maven-metadata.xml",
+            group.replace('.', "/")
+        )),
+        None if maven_part(name) => Url::parse_with_params(
+            "https://search.maven.org/solrsearch/select",
+            [
+                ("q", format!("a:\"{name}\"")),
+                ("rows", "20".to_owned()),
+                ("wt", "json".to_owned()),
+            ],
+        )
+        .ok()
+        .map(String::from),
+        _ => None,
+    }
+}
+
+/// The `<scm>` repository of the latest release's POM. A bare artifact name is taken only for the
+/// artifact whose group is that name or ends with it (`junit:junit`, `com.google.guava:guava`), as
+/// many unrelated groups publish an artifact of a popular name.
+async fn maven(name: &str) -> laravel::Result<Option<Found>> {
+    let Some(url) = maven_url(name) else {
+        return Ok(None);
+    };
+    let Some(page) = net::fetch_optional(&url, MAX_BYTES).await? else {
+        return Ok(None);
+    };
+    let body = String::from_utf8_lossy(&page.body);
+    let (group, artifact, version) = match name.split_once('/') {
+        Some((group, artifact)) => {
+            let version = element(&body, "release").or_else(|| element(&body, "latest"));
+            (group.to_owned(), artifact.to_owned(), version.map(str::to_owned))
+        }
+        None => {
+            let search: Value = serde_json::from_str(&body)?;
+            let doc = search["response"]["docs"].as_array().and_then(|docs| {
+                docs.iter().find(|doc| {
+                    let group = doc["g"].as_str().unwrap_or_default();
+                    doc["a"] == name && (group == name || group.ends_with(&format!(".{name}")))
+                })
+            });
+            let Some(doc) = doc else {
+                return Ok(None);
+            };
+            let text = |key: &str| doc[key].as_str().unwrap_or_default().to_owned();
+            (text("g"), text("a"), Some(text("latestVersion")))
+        }
+    };
+    let Some(version) = version.filter(|version| maven_part(version)) else {
+        return Ok(None);
+    };
+    if !maven_part(&group) || !maven_part(&artifact) {
+        return Ok(None);
+    }
+    let pom = format!(
+        "https://repo1.maven.org/maven2/{}/{artifact}/{version}/{artifact}-{version}.pom",
+        group.replace('.', "/")
+    );
+    let Some(pom) = net::fetch_optional(&pom, MAX_BYTES).await? else {
+        return Ok(None);
+    };
+    // ponytail: text scan, not an XML parser; ceiling: an scm url that lives in a parent POM.
+    let pom = String::from_utf8_lossy(&pom.body);
+    Ok(Some(Found {
+        registry: Registry::Maven,
+        repo_url: element(&pom, "scm")
+            .and_then(|scm| element(scm, "url"))
+            .and_then(clean_repo_url),
+        homepage: None,
+    }))
+}
+
+/// The trimmed text between the first `<tag>` and the `</tag>` after it.
+fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
+    let start = xml.find(&format!("<{tag}>"))? + tag.len() + 2;
+    let end = start + xml[start..].find(&format!("</{tag}>"))?;
+    Some(xml[start..end].trim())
 }

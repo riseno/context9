@@ -1,8 +1,12 @@
 //! Where a git repository is hosted: links to its files and its public metadata.
 
-use laravel::http::client::reqwest::Url;
+use std::time::Duration;
+
+use laravel::http::client::{self, reqwest, reqwest::Url};
 use serde_json::Value;
 
+use crate::config::ingest::Ingest;
+use crate::config::ondemand::OnDemand;
 use crate::ingest::{license, net};
 
 const MAX_BYTES: u64 = 1_000_000;
@@ -55,6 +59,9 @@ pub struct RepoMeta {
     pub default_branch: Option<String>,
     /// An SPDX identifier.
     pub license: Option<String>,
+    /// The repository's size in KB, on GitHub.
+    pub size_kb: Option<i64>,
+    pub archived: bool,
 }
 
 /// The repository's description, stars, default branch and license from its host's public API.
@@ -70,10 +77,16 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
         Host::Bitbucket => format!("https://api.bitbucket.org/2.0/repositories/{owner}/{name}"),
         Host::Other => return Ok(RepoMeta::default()),
     };
-    let Some(page) = net::fetch_optional(&api, MAX_BYTES).await? else {
+    let body = match host {
+        Host::GitHub => github_api(&api).await?,
+        _ => match net::fetch_optional(&api, MAX_BYTES).await? {
+            Some(page) => Some(serde_json::from_slice(&page.body)?),
+            None => None,
+        },
+    };
+    let Some(body) = body else {
         return Ok(RepoMeta::default());
     };
-    let body: Value = serde_json::from_slice(&page.body)?;
     let text = |value: &Value| -> Option<String> {
         let text = value.as_str()?.trim();
         (!text.is_empty()).then(|| text.chars().take(500).collect())
@@ -87,6 +100,8 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
                 .as_str()
                 .filter(|id| *id != "NOASSERTION")
                 .map(|id| license::known(id).unwrap_or(id).to_owned()),
+            size_kb: body["size"].as_i64(),
+            archived: body["archived"].as_bool().unwrap_or(false),
         },
         Host::GitLab => RepoMeta {
             description: text(&body["description"]),
@@ -96,6 +111,7 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
                 .as_str()
                 .and_then(license::known)
                 .map(str::to_owned),
+            ..RepoMeta::default()
         },
         // Bitbucket has no stars and no license field.
         Host::Bitbucket | Host::Other => RepoMeta {
@@ -104,6 +120,36 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
             ..RepoMeta::default()
         },
     })
+}
+
+/// A GitHub API answer, `None` for a 404. With `GITHUB_TOKEN` set the request carries it as a
+/// bearer token: through the HTTP client directly, as `net` sends no headers, to api.github.com
+/// only and following no redirect. Without one, through `net` like any other request.
+pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
+    let token = OnDemand::current().github_token;
+    if token.is_empty() {
+        return match net::fetch_optional(url, MAX_BYTES).await? {
+            Some(page) => Ok(Some(serde_json::from_slice(&page.body)?)),
+            None => Ok(None),
+        };
+    }
+    if !url.starts_with("https://api.github.com/") {
+        return Err(laravel::Error::msg("the GitHub token is only sent to api.github.com"));
+    }
+    let response = client::get(url)
+        .token(&token)
+        .user_agent(net::USER_AGENT)
+        .timeout(Duration::from_secs(Ingest::current().http_timeout_seconds))
+        .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+        .await?;
+    match response.status().as_u16() {
+        404 => Ok(None),
+        status if status >= 300 => Err(laravel::Error::msg(format!("request failed with status {status}"))),
+        _ if response.bytes().len() as u64 > MAX_BYTES => Err(laravel::Error::msg(format!(
+            "response is larger than {MAX_BYTES} bytes"
+        ))),
+        _ => Ok(Some(response.json()?)),
+    }
 }
 
 /// The repository's owner and name, when they are plain enough to put in an API path.
