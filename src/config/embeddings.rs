@@ -6,6 +6,10 @@ pub struct Embeddings {
     /// Base URL of the OpenAI-compatible API; requests go to `{url}/embeddings`.
     #[env("EMBEDDINGS_URL", default = "http://127.0.0.1:11434/v1")]
     pub url: String,
+    /// A second server for query embeddings, so a query never waits behind an index run's
+    /// batches; empty sends queries to `url` too.
+    #[env("EMBEDDINGS_QUERY_URL", default = "")]
+    pub query_url: String,
     #[env("EMBEDDINGS_MODEL", default = "nomic-embed-text")]
     pub model: String,
     /// Sent as a bearer token when set.

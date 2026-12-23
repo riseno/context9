@@ -14,6 +14,7 @@ use crate::config::embeddings::Embeddings;
 use crate::config::enrich::Enrichment;
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
+const QUERY_EMBEDDINGS_PROVIDER: &str = "query-embeddings";
 pub const ENRICHMENT_PROVIDER: &str = "enrichment";
 
 /// What a text is, for models that embed documents and queries differently.
@@ -24,10 +25,18 @@ pub enum Input {
 }
 
 /// Adds the embeddings server as the provider `embeddings` and makes it the default for
-/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), and the enrichment
-/// model as `enrichment` when it is enabled.
+/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), the query server as
+/// `query-embeddings` when it is set, and the enrichment model as `enrichment` when it is enabled.
 pub fn register(ai: &mut Ai, env: &Env) {
     let config = Embeddings::from_env(env);
+    if !config.query_url.is_empty() {
+        ai.add_provider(
+            QUERY_EMBEDDINGS_PROVIDER,
+            OpenAiCompatible::new(config.query_url)
+                .api_key(config.api_key.clone())
+                .embedding_model(config.model.clone()),
+        );
+    }
     ai.add_provider(
         EMBEDDINGS_PROVIDER,
         OpenAiCompatible::new(config.url)
@@ -76,15 +85,16 @@ pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector
         Input::Document => &config.document_prefix,
         Input::Query => &config.query_prefix,
     };
-    let seconds = match input {
-        Input::Document => config.timeout_seconds,
+    let (seconds, provider) = match input {
+        Input::Document => (config.timeout_seconds, EMBEDDINGS_PROVIDER),
         // An agent is waiting on the answer.
-        Input::Query => config.query_timeout_seconds,
+        Input::Query if !config.query_url.is_empty() => (config.query_timeout_seconds, QUERY_EMBEDDINGS_PROVIDER),
+        Input::Query => (config.query_timeout_seconds, EMBEDDINGS_PROVIDER),
     };
     let timeout = i64::try_from(seconds).unwrap_or(i64::MAX);
     // The framework's embedding cache stays off: it is keyed by input text and expires.
     let response = laravel::ai::embeddings(texts.iter().map(|text| format!("{prefix}{text}")))
-        .provider(EMBEDDINGS_PROVIDER)
+        .provider(provider)
         .model(&config.model)
         .batch(config.batch_size.max(1))
         .timeout(timeout.seconds())

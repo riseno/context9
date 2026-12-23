@@ -33,6 +33,20 @@ services:
   # `docker compose --profile app up -d --wait` adds context9 itself, from one image: the
   # migrations once, then the server, the queue worker and the scheduler. Plain `docker compose
   # up` stays Postgres and Ollama, for running context9 on the host (scripts/stack.sh).
+
+  # A second Ollama on the same models, for query embeddings only: on `embeddings` an agent's
+  # query waited behind an index run's batches, past the request's 30 seconds. It keeps the model
+  # loaded, and leaves pruning the shared models directory to `embeddings`.
+  query-embeddings:
+    profiles: ["app"]
+    image: ollama/ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_NOPRUNE: "1"
+    volumes:
+      - ${CONTEXT9_DATA_DIR:-./storage/docker}/ollama:/root/.ollama
+
   migrate:
     profiles: ["app"]
     build: .
@@ -42,6 +56,7 @@ services:
     environment: &app-environment
       DATABASE_URL: postgres://postgres:password@postgres:5432/context9
       EMBEDDINGS_URL: http://embeddings:11434/v1
+      EMBEDDINGS_QUERY_URL: http://query-embeddings:11434/v1
       INGEST_WORK_DIR: /var/lib/context9/ingest
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8000"
