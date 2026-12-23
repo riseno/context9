@@ -55,6 +55,22 @@ fn pinning_needs_git_2_37() {
     }
 }
 
+fn default_work_dir() -> Application {
+    app::testing::configure()
+        .with_env("APP_BASE_PATH", ".")
+        .with_env("INGEST_WORK_DIR", "storage/app/ingest")
+        .create()
+}
+
+/// Git reads a relative path given after `-C` from that directory, as the checkout's path list.
+#[laravel::test(app = default_work_dir)]
+fn the_default_work_dir_is_made_absolute(_app: Application) {
+    let dir = git::work_dir(&Ingest::current());
+
+    assert!(dir.is_absolute(), "{}", dir.display());
+    assert!(dir.ends_with("storage/app/ingest"));
+}
+
 fn small_caps() -> Application {
     app::testing::configure()
         .with_env("INGEST_MAX_FILE_BYTES", "1000")

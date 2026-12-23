@@ -267,8 +267,10 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec
     Ok(files)
 }
 
-pub(crate) fn work_dir(config: &Ingest) -> PathBuf {
-    laravel::config().app.base_path.join(&config.work_dir)
+/// Absolute, as git reads a relative path given after `-C` from that directory.
+pub fn work_dir(config: &Ingest) -> PathBuf {
+    let dir = laravel::config().app.base_path.join(&config.work_dir);
+    std::path::absolute(&dir).unwrap_or(dir)
 }
 
 const MAX_EXAMPLES: usize = 100;
