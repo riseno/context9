@@ -87,3 +87,37 @@ To repeat a query over MCP (with the server on `SERVER_PORT`, 8000 by default):
 ```shell
 curl -s http://127.0.0.1:8000/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query-docs","arguments":{"libraryId":"/openapi/petstore3.swagger.io-api-v3-openapi.json","query":"How do I find pets by status?"}}}'
 ```
+
+## M3
+
+Run on 2026-12-23 with the compose embedder (`nomic-embed-text` in Ollama on the CPU) and the debug build. The two-version library is a local repository, `/local/m3demo`, added with `INGEST_ALLOW_LOCAL=true`: `docs/routing.md` describes routing "in version 15.4" at the tag `v15.4.3` and "in version 16" on `main`.
+
+```shell
+cargo run -- library:add local/m3demo --url file:///path/to/m3demo.git --sync    # latest: 4 snippets, 16 s
+cargo run -- library:version:add /local/m3demo v15.4.3 --sync                   # 4 snippets, 15 s; embedding reused 1, embedded 3
+```
+
+| `version` asked for | Served | Note in the answer |
+| --- | --- | --- |
+| none | `latest` ("in version 16") | none |
+| `v15.4.3`, `15.4.3` | `v15.4.3` ("in version 15.4") | none |
+| `^15.4.3` | `v15.4.3` | `Note: version ^15.4.3 resolved to v15.4.3.` |
+| `^15` | `v15.4.3` | `Note: version ^15 resolved to v15.4.3.` (JSON: `"status": "resolved"`) |
+| `v14`, `release/1.x` | `latest` | `Note: version v14 is not indexed; showing latest.` |
+
+`resolve-library-id` lists `versions: ["v15.4.3"]`, and `query_stats` counted the day's 13 answers for `/local/m3demo`.
+
+Refresh, with `QUEUE_CONNECTION=sync` so started runs finish in the command:
+
+| Step | Output | The run |
+| --- | --- | --- |
+| `library:refresh /local/m3demo`, nothing moved | `Checked 2 versions: 0 started, 0 failed.` | none |
+| a commit pushed to `main` (a new "Errors" section), `library:refresh /local/m3demo` | `Checked 2 versions: 1 started, 0 failed.` | `latest` generation 2 at the new commit; embedding reused 4, embedded 1 |
+| `library:reindex /local/m3demo --sync` (forced) | `Indexed 5 snippets` | generation 3; embedding reused 5, embedded 0 |
+| `library:refresh /local/m3demo --force` | `Checked 2 versions: 2 started, 0 failed.` | both versions re-indexed with embedded 0 |
+
+Address pinning against a real host: `library:add pallets/itsdangerous --sync` (61 snippets, 86 s) and `library:refresh /pallets/itsdangerous` (`Checked 1 versions: 0 started, 0 failed.`), with a `git` wrapper first on `PATH` that sets `GIT_TRACE_CURL` (context9 runs git with a cleared environment, so the variable has to be set by the wrapper). The check ran `git … -c http.curloptResolve=github.com:443:20.26.58.32 ls-remote --symref -- https://github.com/pallets/itsdangerous HEAD`, and curl logged `Added github.com:443:20.26.58.32 to DNS cache`, `Hostname github.com was found in DNS cache` and `Connected to github.com (20.26.58.32) port 443`: git connected to the address context9 had checked. The first attempt at this add failed: the HTTP client's 30 seconds per request ended a CPU embedding batch early, which the fix in `ai::lift_request_timeout` addresses.
+
+Enrichment, with `ENRICH_ENABLED=true ENRICH_MODEL=qwen2.5:0.5b` on the same Ollama, then `library:reindex /local/m3demo --sync`: the README snippet got the title "Context9 web framework" and a one-sentence description (`enriched = true`); the next three answers timed out at `ENRICH_TIMEOUT_SECONDS` (60), so the step stopped with "enrichment stopped after three failed answers in a row" and the run finalized with the other snippets' own text. On this CPU-only Docker Ollama the chat and embedding models take turns in memory; one answer asked directly took 110 s.
+
+The upstream `@upstash/context7-mcp` check with `version: "^15.4.3"` is recorded in [CONTRACT.md](CONTRACT.md#conformance-check).

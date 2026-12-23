@@ -21,7 +21,7 @@ Status: M1 and M2 are done (local tags `m1` and `m2`). No GitHub remote exists; 
 
 ### 0.2 What "Laravel Rust" is today
 
-Source of truth: `laravel-rust` **0.4.0** (released 2026-12-16, Rust 1.99, edition 2024), docs bundled in the crate (`~/.cargo/registry/src/*/laravel-rust-0.4.0/docs/*.md`, also at laravel.com/rust/docs). Built on Axum + Tokio. Reference app on this machine: `~/code/origin` (Laravel Rust + Inertia/React + ClickHouse, with a hand-rolled MCP server in `src/mcp`). Layout: `src/app.rs`, `src/routes`, `src/http/handlers`, `src/models`, `src/console`, `database/migrations`, tests with `#[laravel::test]`.
+Source of truth: `laravel-rust` **0.4.0** when this plan was written (released 2026-12-16, Rust 1.99, edition 2024); the app is on **0.5.0** now, with docs bundled in the crate (`~/.cargo/registry/src/*/laravel-rust-0.5.0/docs/*.md`, also at laravel.com/rust/docs). Built on Axum + Tokio. Reference app on this machine: `~/code/origin` (Laravel Rust + Inertia/React + ClickHouse, with a hand-rolled MCP server in `src/mcp`). Layout: `src/app.rs`, `src/routes`, `src/http/handlers`, `src/models`, `src/console`, `database/migrations`, tests with `#[laravel::test]`.
 
 Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rust` (scheduler/workers/jobs as k8s resources), `laravel-jit` (GitHub/GitLab/Bitbucket provider clients), `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, `laravel-rust-debugbar`, `laravel-organization`, `laravel-workos`, `laravel-clickhouse`, `laravel-mailers`, and others. They show the package pattern (service provider, migrations, commands, `Fake`s).
 
@@ -34,7 +34,7 @@ Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rus
 | Durable pipelines | `#[workflow]` with persisted `run.step`, `sleep`, `wait_for`, parallel steps | none (steps may resume on another worker, so file state must go through the DB) |
 | Scheduling, console, processes, HTTP client, cache, rate limiter, events, testing fakes | yes (`laravel::process` for `git`, `client::` with retries/streams/fakes) | none |
 | MCP server | Nothing in the framework. `origin/src/mcp` hand-rolls JSON-RPC (2026-07-28 and legacy versions). `rmcp` 3.x (official Rust SDK) is already used with axum by `~/code/k8s-mcp` | **Package: `laravel-mcp`** |
-| LLM/embedding client | Only an OpenAI streaming example in the HTTP client docs | **Package: `laravel-ai`** |
+| LLM/embedding client | Only an OpenAI streaming example in the HTTP client docs | **Package: `laravel-ai`** (M1). Since M3, 0.5's `ai` feature (providers, embeddings, agents, structured output, fakes) does this, and `laravel-ai` is gone |
 | Docs parsing/chunking | Nothing | **Crate: `context9-parser`** (framework-agnostic, publishable) |
 | Website crawler | Nothing | **Package: `laravel-crawler`** (M2) |
 | Git host metadata (stars, license, default branch) | `laravel-jit` has GitHub/GitLab/Bitbucket providers (access management; check whether it exposes repo metadata) | thin client if not |
@@ -67,7 +67,7 @@ Workspace crates:
 - `crates/context9-parser`: md/mdx/rst/html/ipynb to sections and code blocks, plus chunker and token counter. Publishable.
 - `crates/context9-cli`: binary `context9`: `mcp` (stdio proxy to an API URL), `search`, `docs`, `add`. Thin and needs no database, so users install a small binary.
 - Repo root: the Laravel Rust app (package `context9`, lib named `app`, like `origin`): models, handlers, jobs, workflows, console commands; the workspace members are `crates/*`. Server ops use the framework's own `laravel` commands (`laravel library:add …`).
-- Gap packages built in-repo first, extracted to their own repos once stable: `laravel-mcp`, `laravel-ai`, `laravel-crawler`.
+- Gap packages built in-repo first, extracted to their own repos once stable: `laravel-mcp`, `laravel-crawler` (and `laravel-ai` until M3 replaced it with the framework's `ai` feature).
 
 Ingestion (workflow `IndexLibraryVersion`, one run per library version):
 1. **Resolve**: ref to commit SHA (`git ls-remote`); skip if SHA unchanged.
@@ -94,7 +94,7 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 
 | Piece | Choice | Reason |
 | --- | --- | --- |
-| Language/framework | Rust 1.99, `laravel-rust` 0.4 (`database-postgres`, `search` only if T02 says yes), Axum underneath | Owner's mandate; one static binary, low RAM, which keeps hosting free-tier sized |
+| Language/framework | Rust 1.99, `laravel-rust` 0.5 (`database-postgres`, `ai`), Axum underneath | Owner's mandate; one static binary, low RAM, which keeps hosting free-tier sized |
 | DB | PostgreSQL 17 + `pgvector` + built-in FTS + `pg_trgm` | One store for data, jobs, vectors and text; all supported by the framework's builder; self-host is `docker compose up` |
 | Queue | `database` driver (Postgres) | No Redis to run. Move to Redis only if job throughput needs it |
 | Embeddings | Any OpenAI-compatible `/v1/embeddings` server. Default: open-weights model on CPU through Ollama or llama.cpp. Candidate: `nomic-embed-text` v1.5 (768-d, Apache-2.0), or a 384-d `bge-small` if storage matters (decided: 768-d, see §7) | Zero per-token cost; hosted APIs stay swappable by URL |
@@ -106,20 +106,20 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 | Frontend (M5) | Inertia + React + Tailwind (framework default) | Matches the owner's `origin` app |
 | Ops | `laravel-k8s-rust`, `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, Docker Compose | Owner's own packages; compose for self-hosters |
 
-Version/API checking: Laravel Rust APIs here come from the version-matched docs bundled with `laravel-rust` 0.4.0 (what the owner's `AGENTS.md` mandates), not memory. Context7's own quota ran out mid-planning, so **unverified**: exact Ollama embedding request/response fields, pgvector iterative-scan setting names, and rmcp feature flag names. Each task that touches them must verify first (T07, T11, T29).
+Version/API checking: Laravel Rust APIs here come from the version-matched docs bundled with `laravel-rust` (0.4.0 when written, 0.5.0 since; what the owner's `AGENTS.md` mandates), not memory. Context7's own quota ran out mid-planning, so **unverified**: exact Ollama embedding request/response fields, pgvector iterative-scan setting names, and rmcp feature flag names. Each task that touches them must verify first (T07, T11, T29).
 
 ## 3. Data model
 
 All keys are `bigint` identities. `*_at` are timestamps.
 
 - **libraries**: `slug` unique (`/org/project`), `kind` (git|website|llmstxt|openapi), `title`, `description`, `repo_url`, `host`, `default_branch`, `license`, `stars`, `trust_score`, `state` (queued|active|disallowed|redirect), `redirect_to`, `config` jsonb (parsed `context9.json`), `rules` jsonb, `description_embedding vector(N)`, `claimed_by`, `last_indexed_at`.
-- **library_versions**: `library_id`, `label` (`latest`, `v15.4.3`), `git_ref`, `commit_sha`, `is_default`, `state` (queued|indexing|finalized|error), `error`, `total_snippets`, `total_tokens`, `generation` (int, for atomic swap), `indexed_at`. Unique (`library_id`, `label`).
+- **library_versions**: `library_id`, `label` (`latest`, `v15.4.3`), `git_ref`, `commit_sha`, `is_default`, `source` (default|config|operator), `state` (queued|indexing|finalized|error), `error`, `total_snippets`, `total_tokens`, `generation` (int, for atomic swap), `indexed_at`, `checked_at` and `check_failures` (refresh). Unique (`library_id`, `label`).
 - **documents**: `library_version_id`, `path`, `url`, `kind` (md|mdx|rst|html|ipynb|openapi|llms), `content_hash`, `bytes`, `title`.
-- **snippets**: `library_version_id`, `document_id`, `generation`, `kind` (code|info), `title`, `description`, `language`, `code` null, `content`, `source_url`, `token_count`, `position`, `content_hash`, `tsv tsvector` (generated, GIN), `embedding vector(N)` null until embedded, `quality` smallint. Indexes: btree (`library_version_id`, `generation`), GIN on `tsv`; HNSW added in M4.
-- **embedding_cache**: (`content_hash`, `model`) primary key, `embedding`. Re-indexing and new versions re-embed only changed snippets.
+- **snippets**: `library_version_id`, `document_id`, `generation`, `kind` (code|info), `title`, `description`, `language`, `code` null, `content`, `source_url`, `token_count`, `position`, `content_hash`, `embed_hash`, `enriched`, `tsv tsvector` (generated, GIN), `embedding vector(N)` null until embedded, `quality` smallint. Indexes: btree (`library_version_id`, `generation`), GIN on `tsv`; HNSW added in M4.
+- **Embedding reuse** (M3, instead of an `embedding_cache` table): `snippets.embed_hash` is the SHA-256 of the model, the document prefix and the embedded text, and a staged snippet copies the vector of any snippet with the same hash. Re-indexing and new versions embed only changed snippets; vectors live only in `snippets`, so nothing needs evicting.
 - **index_runs**: `library_version_id`, `workflow_run_id`, `stage`, `stats` jsonb, `error`, `started_at`, `finished_at`. Feeds the library status page.
 - **submissions** (M5): `url`, `submitted_by`/`ip_hash`, `status` (pending|accepted|rejected), `reason`.
-- **api_keys, users** (M5), **feedback** (`library_id`, `snippet_id`, `rating`, `comment`, `client`), **query_stats** (daily counters per library; no query text stored, for privacy).
+- **api_keys, users** (M5), **feedback** (`library_id`, `snippet_id`, `rating`, `comment`, `client`), **query_stats** (M3: `library_id`, `day`, `queries`; no query text stored, for privacy).
 - Framework tables: `jobs`, `failed_jobs`, job batches, workflow tables, cache.
 
 Sizing rule of thumb (to be measured in T37): ~7 KB per snippet at 768-d float4 (3 KB vector, ~2 KB text, tsv and indexes); `halfvec` or 384-d cut it by 20–40%.
@@ -130,7 +130,7 @@ Sizing rule of thumb (to be measured in T37): ~7 KB per snippet at 768-d float4 
 | --- | --- | --- |
 | **M1** smallest usable (done) | Index one GitHub repo (Markdown docs, local embeddings) and answer `query-docs` / `resolve-library-id` over MCP on a laptop. Upstream Context7 MCP also works against it | T01–T14 |
 | **M2** more sources (done) | MDX, RST, HTML, ipynb, `context9.json`, llms.txt, OpenAPI, websites, GitLab/Bitbucket, README fallback | T15–T21 |
-| **M3** versions and freshness | Tags/branches as versions, version resolution, embedding cache, scheduled refresh, optional LLM enrichment | T22–T25 |
+| **M3** versions and freshness (done) | Tags/branches as versions, version resolution, embedding reuse, scheduled refresh, optional LLM enrichment | T22–T25 |
 | **M4** ranking quality | Eval harness first, then reranker, library trust score, tuning, HNSW, feedback | T26–T30 |
 | **M5** hosting | Accounts and free keys, web UI, community submission and moderation, caching and rate limits, observability, deploy, capacity report | T31–T37 |
 | **M6** public launch | Docs and client install guides, seeded corpus, security/licence review, open the repo, releases | T38–T41 |
@@ -148,7 +148,7 @@ Rule: M4's eval harness (T26) is cheap, so build it right after M1 if ranking fe
 | Context7-scale | 10k+ libraries, 15M+ snippets | ~100 GB | 2 boxes (primary + replica) | not committed; shrink with 384-d `halfvec`, drop long-tail libraries, or ask sponsors |
 | Indexing compute | 1M snippets, CPU embeddings ~50–150/s | n/a | existing box, off-peak | 3–6 h one-off per 1M; incremental after that thanks to the embedding cache |
 
-Levers: response cache keyed on (library, version, query hash) behind a free CDN (many agents ask the same questions); `embedding_cache`; only re-index when `ls-remote` SHA changes; refresh cadence by popularity; a library cap per stage so growth is a conscious decision.
+Levers: response cache keyed on (library, version, query hash) behind a free CDN (many agents ask the same questions); embedding reuse by `embed_hash`; only re-index when `ls-remote` SHA changes; refresh cadence by popularity; a library cap per stage so growth is a conscious decision.
 
 **Rate limiting without paywalls.** Framework `Throttle` token bucket, per IP for anonymous callers and per key for free keys. No monthly quotas and no tiers that sell access.
 - Anonymous reads: generous burst, steady rate low enough to stop scrapers (start 60/min/IP, tune in T34).
@@ -229,7 +229,7 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T22 Versions.** Goal: index and serve more than the default branch. Scope: tag discovery and `previousVersions`, per-version workflow runs, `/org/project/<v>` and `@<v>` IDs, resolver for ranges (`^15.4.3`) and "closest" fallback with the served version named in output. Deps: T08, T17, T09. Done when: tests for exact, range, missing and fallback cases; `query-docs` reports the version served.
 
-**T23 Embedding cache and incremental reindex.** Goal: cheap re-indexing. Scope: use `embedding_cache` by (`content_hash`, model); skip unchanged documents; measure savings on a two-version repo. Deps: T22. Done when: re-indexing an unchanged repo makes zero embedding calls (test); changed file re-embeds only its snippets.
+**T23 Embedding cache and incremental reindex.** Goal: cheap re-indexing. Scope: use `embedding_cache` by (`content_hash`, model); skip unchanged documents; measure savings on a two-version repo. Deps: T22. Done when: re-indexing an unchanged repo makes zero embedding calls (test); changed file re-embeds only its snippets. Status after M3: built as `snippets.embed_hash` reuse, no separate table.
 
 **T24 Scheduled refresh.** Goal: docs stay current. Scope: scheduler task that compares `ls-remote` SHA, cadence by popularity tier, `POST /v1/refresh`, GitHub webhook endpoint (signature-verified), docs for a GitHub Action. Deps: T08, T22. Done when: tests for cadence and no-op on unchanged SHA; webhook signature tests.
 
@@ -269,7 +269,7 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T39 Seed corpus.** Goal: useful on day one. Scope: generator for top-N libraries from npm/PyPI/crates/Go lists mapped to repos, bulk submit through T33 validation, retry/report failures, curated first 500. Deps: T33, T24. Done when: ≥500 libraries finalized with a quality report (failures, empty docs).
 
-**T40 Launch readiness.** Goal: safe to open. Scope: licence and takedown policy, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT`, issue templates, trademark/name check, dependency audit (`cargo audit`, `cargo deny`), release binaries for macOS/Linux/Windows, publish extracted `laravel-mcp`, `laravel-ai`, `context9-parser`, `laravel-crawler` crates, then make the repo public. Deps: T37, T38, T39. Done when: checklist signed off by the owner; public repo and first release exist.
+**T40 Launch readiness.** Goal: safe to open. Scope: licence and takedown policy, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT`, issue templates, trademark/name check, dependency audit (`cargo audit`, `cargo deny`), release binaries for macOS/Linux/Windows, publish extracted `laravel-mcp`, `context9-parser`, `laravel-crawler` crates, then make the repo public. Deps: T37, T38, T39. Done when: checklist signed off by the owner; public repo and first release exist.
 
 **T41 (dropped).** SQLite lite mode, decision 7.
 
@@ -281,7 +281,7 @@ Parallelism after T01: T02, T03, T05, T06, T07, T11 are independent; T04 follows
 2. **Licensing.** Index only OSI-licensed public sources; honour `disallow`; publish a takedown policy at launch.
 3. **Hosting.** Target $0 at launch (free-tier ARM VM, off-box backups). GitHub Sponsors/OpenCollective welcome; nothing is gated.
 4. **Embeddings.** `nomic-embed-text` v1.5, 768-d, on CPU behind an OpenAI-compatible endpoint. Store as `halfvec(768)` if the framework supports the halfvec ops we need; **it does not in `laravel-rust` 0.4.0** (no `halfvec` in schema builder or query builder), so the column is `vector(768)`. Revisit halfvec in T29 via raw SQL if storage needs it.
-5. **Gap packages.** `laravel-mcp`, `laravel-ai`, `laravel-crawler` are built inside this repo first and extracted later; MIT.
+5. **Gap packages.** `laravel-mcp`, `laravel-ai`, `laravel-crawler` are built inside this repo first and extracted later; MIT. (M3: `laravel-ai` was replaced by `laravel-rust` 0.5's `ai` feature.)
 6. **Auth.** Anonymous read access. An optional free key via GitHub login raises limits only.
 7. **Local mode.** Postgres via `docker compose`; no SQLite mode (T41 is dropped).
 8. **Out of scope.** Experimental code tools, diff/upgrade guides, Docs7/Ask sites, private-repo indexing.

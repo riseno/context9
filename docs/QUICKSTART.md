@@ -21,9 +21,27 @@ The `docs` command prints the snippets that `query-docs` returns; `target/releas
 
 Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; `library:reindex` and `library:remove` take the library ID, such as `/pinojs/pino`. The upstream Context7 MCP server also works against context9: start it with `CONTEXT7_API_URL=http://127.0.0.1:8000/api` (see [CONTRACT.md](CONTRACT.md#conformance-check)).
 
-Embeddings go through `laravel-rust`'s `ai` feature, to an OpenAI-compatible provider named `embeddings` configured by the `EMBEDDINGS_*` settings in `.env.example`; context9 adds the `nomic-embed-text` task prefixes itself and does not retry a failed request (an indexing step is retried by its workflow, and a client retries a failed query).
+Embeddings go through `laravel-rust`'s `ai` feature, to an OpenAI-compatible provider named `embeddings` configured by the `EMBEDDINGS_*` settings in `.env.example`; context9 adds the `nomic-embed-text` task prefixes itself and does not retry a failed request (an indexing step is retried by its workflow, and a client retries a failed query). `EMBEDDINGS_TIMEOUT_SECONDS` bounds one embed call, all of its batches together; the HTTP client's usual 30 seconds per request does not apply to the embeddings or enrichment server, since one batch on a CPU can take longer. A snippet whose model, document prefix and text hash like another snippet's (`snippets.embed_hash`, any version or library) copies that vector instead of being embedded again, so re-indexing an unchanged repository makes no embedding request and a new version embeds only what changed.
 
 Optional enrichment (`ENRICH_ENABLED=true`, off by default until M4's eval shows it helps) asks an OpenAI-compatible chat model (`ENRICH_URL`, `ENRICH_MODEL`, default `llama3.2` on Ollama) for a title and one-sentence description of each snippet whose description is blank or whose title is under 4 characters, at most `ENRICH_MAX_SNIPPETS` (500) per run. The snippet goes to the model as data between tags; an answer is kept only when it is one line, within the length caps, and links nowhere the snippet doesn't. A snippet with the same content as one already enriched copies its label, and three failed answers in a row end the step with a warning while the run goes on with the deterministic text.
+
+## Versions and refresh
+
+```shell
+cargo run -- library:version:add /pinojs/pino v9.0.0 --sync           # a tag or branch as a version
+cargo run -- library:version:discover /pinojs/pino --limit=3 --sync   # the newest release tags not yet added
+cargo run -- library:version:remove /pinojs/pino v9.0.0
+cargo run -- library:refresh /pinojs/pino                             # check every version now; --force re-indexes each
+cargo run -- library:reindex /pinojs/pino --sync                      # index the default version again, changed or not
+```
+
+A git library's default version, `latest`, is indexed from the default branch; every other version from its own tag or branch, and the owner's `previousVersions` adds tags too (see `context9.json` below). A library holds at most `INGEST_MAX_VERSIONS` versions (10, `latest` included) and `INGEST_MAX_LIBRARY_SNIPPETS` snippets (100000) counted across its versions and the generation a run is staging; a run that would pass the snippet cap fails and the served generation keeps serving. A version is listed by `resolve-library-id`, newest first, once its first run has finalized. Websites, llms.txt files and OpenAPI specs have `latest` only.
+
+`query-docs` and `GET /api/v2/context` take `version` as an exact label (`v15.4.3` or `15.4.3`, a branch such as `release/1.x`) or a semver range (`^15.4.3`, `~15.4`, `15`, `v15`), which is served by the highest indexed version in it, else the closest one below it in the same major; anything else is served by `latest`. When the served version is not the one asked for, the answer starts with `Note: version ^15.4.3 resolved to v15.4.3.` or `Note: version v14 is not indexed; showing latest.`; `type=json` answers carry `version.served` and `version.status` (`verified`, `resolved` or `fallback`).
+
+The scheduler (`schedule:run`, from cron every minute) runs `refresh-due` every 15 minutes. It checks the due versions of active libraries, oldest check first, at most `REFRESH_BATCH` (50) per run and none started after `REFRESH_MAX_SECONDS` (600). A library's default git version is due every 6 hours with at least `REFRESH_HOT_QUERIES` (100) served queries in the last 30 days, every 24 hours with at least `REFRESH_WARM_QUERIES` (10), else weekly; other versions and other sources are due weekly. A check that fails doubles the wait, up to 32 times. A git version is checked with `git ls-remote` and re-indexed only when its ref names a commit other than the served one; another source is fetched again, and a run whose content digest is unchanged ends without a new generation or any embedding. Queries are counted per library and day in `query_stats`, without the query text. A refresh never deletes served documents: a failed run leaves the served generation.
+
+`POST /api/v2/refresh` (with `INGEST_ADMIN_TOKEN`) and a signed GitHub webhook (`POST /api/v2/webhooks/github`, with `INGEST_WEBHOOK_SECRET`) start the same checks; see [CONTRACT.md](CONTRACT.md#refreshing-a-library-ours). A GitHub repository whose owner is named `llmstxt`, `openapi` or `websites` gets the ID `/github.com/{owner}~{name}`, so it cannot take a non-git library's ID.
 
 ## Sources
 
@@ -94,3 +112,6 @@ With `INGEST_ADMIN_TOKEN` set, `POST /api/v2/add/repo/{github,gitlab,bitbucket,g
 - `context9.json`'s `branch` is warned about and not applied, and `rules` are stored but not shown to agents yet.
 - Nested GitLab subgroups, AsciiDoc and docs extracted from code comments are not supported.
 - The language boost's size and one `UPDATE` per embedded snippet (review #17) are left for M4.
+- Refresh checks run one at a time, and a tag version is checked weekly although tags rarely move.
+- Embedding reuse needs a live snippet with the same text and model: removing a library discards its vectors, and rows indexed before M3 are embedded once more.
+- Reranking, HNSW, the trust score and the eval harness are M4; enrichment stays off until that eval.

@@ -228,3 +228,12 @@ Upstream description facts context9 keeps, in its own words: call `resolve-libra
 | `query-docs` `{libraryId: "/acme/missing", query: "anything"}` | `isError: true` with our 404 `message` (the client turns API errors into tool errors) |
 
 The server log showed `GET /api/v2/libs/search` and `GET /api/v2/context` (359 ms warm, 1.14 s with a cold model), plus one `GET /api/v2/mcp/experimental-tools` at startup, which context9 does not serve: the client logs `Could not read your experimental tools choice: … HTTP 404` and lists only the two tools above. Nothing else differed.
+
+2026-12-23, M3: the same `@upstash/context7-mcp@4.9.19` over stdio against context9 serving `/local/m3demo` at `latest` (main) and `v15.4.3` (a tag), real embeddings. `tools/list` was unchanged (`query-docs` takes `libraryId`, `query`, `language`, `version`), and every call was `isError: false`:
+
+| `query-docs` `{libraryId: "/local/m3demo", query: "how are routes declared", …}` | Result |
+| --- | --- |
+| `version: "^15.4.3"` | `Note: version ^15.4.3 resolved to v15.4.3.`, then the tag's `### Routing` snippet (`Source:` at the tag's commit) |
+| `version: "15.4.3"` | the tag's snippet, no note |
+| no `version` | `latest`'s snippet, no note |
+| `version: "v14"` | `Note: version v14 is not indexed; showing latest.`, then `latest`'s snippet |
