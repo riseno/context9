@@ -15,8 +15,8 @@ pub enum Status {
     Ready,
     /// Queued or indexing, nothing served yet.
     Pending { eta_seconds: u64 },
-    /// The first run failed, or has not moved for three times `ONDEMAND_STALE_MINUTES`; the next
-    /// lookup after the retry delay starts another.
+    /// The first run failed, and the next lookup after the retry delay starts another; or it has
+    /// not moved for three times `ONDEMAND_STALE_MINUTES`, and the requeue starts it once it is lost.
     Failed { reason: String, retry_in_seconds: u64 },
     /// The first run failed and the retry delay has passed.
     RetryDue,

@@ -194,18 +194,16 @@ not_an_error() { jq -e '(.isError // false) == false' <<<"$1" >/dev/null; }
 resolve_arguments=$(jq -cn --arg name "$unknown_name" --arg q "$unknown_question" '{libraryName: $name, query: $q}')
 printf '```console\n$ tools/call resolve-library-id %s\n' "$resolve_arguments"
 call resolve-library-id "$resolve_arguments"
-listed=$result
-jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$listed" | awk '/^----------$/ { exit } { print }'
-if ! not_an_error "$listed" || ! jq -r '.content[0].text' <<<"$listed" | grep -q -- "- Description: $unknown is being indexed"; then
+jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$result" | awk '/^----------$/ { exit } { print }'
+if ! not_an_error "$result" || ! jq -r '.content[0].text' <<<"$result" | grep -q -- "- Description: $unknown is being indexed"; then
     printf '```\n\nExpected %s listed as being indexed. A server started before this step may run without `ONDEMAND_ENABLED=true`: `scripts/stack.sh down`, then run the demo again.\n' "$unknown" >&2
     exit 1
 fi
 docs_arguments=$(jq -cn --arg id "$unknown" --arg q "$unknown_question" '{libraryId: $id, query: $q}')
 printf '$ tools/call query-docs %s\n' "$docs_arguments"
 call query-docs "$docs_arguments"
-first=$result
-jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$first"
-if ! not_an_error "$first" || ! grep -q 'being indexed' <<<"$first"; then
+jq -r '"isError: \(.isError // false)", .content[0].text' <<<"$result"
+if ! not_an_error "$result" || ! grep -q 'being indexed' <<<"$result"; then
     printf '```\n\nExpected a "being indexed" answer from query-docs.\n' >&2
     exit 1
 fi
