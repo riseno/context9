@@ -562,10 +562,12 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 name = "context9"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "context9-core",
  "context9-parser",
  "hex",
  "laravel-ai",
+ "laravel-mcp",
  "laravel-rust",
  "mimalloc",
  "serde",
@@ -584,7 +586,9 @@ version = "0.1.0"
 name = "context9-core"
 version = "0.1.0"
 dependencies = [
+ "laravel-mcp",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

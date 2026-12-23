@@ -14,10 +14,12 @@ name = "app"
 members = ["crates/*"]
 
 [dependencies]
+async-trait = "0.1"
 context9-core = { path = "crates/context9-core" }
 context9-parser = { path = "crates/context9-parser" }
 hex = "0.4"
 laravel-ai = { path = "crates/laravel-ai" }
+laravel-mcp = { path = "crates/laravel-mcp" }
 laravel-rust = { version = "0.4", features = ["database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }

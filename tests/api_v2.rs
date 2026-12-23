@@ -2,63 +2,12 @@ mod support;
 
 use std::collections::BTreeSet;
 
-use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use context9_core::{NOT_FOUND_TEXT, format_context};
-use laravel::db::Vector;
-use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel_ai::Embedder;
 use serde_json::Value;
-use support::fake_embeddings;
-
-/// An active `/acme/demo` serving one code and one info snippet about routing.
-async fn seed() -> laravel::Result<()> {
-    let library = create!(Library::factory() {
-        slug: "/acme/demo",
-        title: "Demo",
-        default_branch: "main",
-        stars: 120,
-        trust_score: 8.0,
-        state: LibraryState::Active,
-    })
-    .await?;
-    let version = create!(LibraryVersion::factory() {
-        library: &library,
-        state: VersionState::Finalized,
-        generation: 1,
-        total_snippets: 2,
-        indexed_at: laravel::now(),
-    })
-    .await?;
-    let document = create!(Document::factory() {
-        library_version: &version,
-        generation: 1,
-        path: "docs/routing.md",
-        title: "Routing",
-    })
-    .await?;
-    for (kind, content, language) in [
-        (SnippetKind::Code, "route.get(\"/\", home);", Some("rust")),
-        (SnippetKind::Info, "Routing maps paths to handlers in your app.", None),
-    ] {
-        create!(Snippet::factory() {
-            library_version: &version,
-            document: &document,
-            generation: 1,
-            kind,
-            title: "Routing",
-            description: "Define a route.",
-            language: language.map(str::to_owned),
-            code: (kind == SnippetKind::Code).then(|| content.to_owned()),
-            content,
-            source_url: "https://github.com/acme/demo/blob/abc/docs/routing.md#routing",
-            embedding: Vector::from(vec![0.1; 768]),
-        })
-        .await?;
-    }
-    Ok(())
-}
+use support::{fake_embeddings, seed_demo};
 
 /// Every key path in `value`; arrays contribute their first element's keys.
 fn key_paths(value: &Value, prefix: &str, paths: &mut BTreeSet<String>) {
@@ -92,7 +41,7 @@ fn fixture(name: &str) -> Value {
 
 #[laravel::test]
 async fn search_returns_contract_shape(app: Application) -> laravel::Result<()> {
-    seed().await?;
+    seed_demo().await?;
 
     let response = app.get("/api/v2/libs/search?libraryName=demo&query=routing").await;
 
@@ -111,7 +60,7 @@ async fn search_returns_contract_shape(app: Application) -> laravel::Result<()> 
 #[laravel::test]
 async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
-    seed().await?;
+    seed_demo().await?;
 
     let response = app.get("/api/v2/context?libraryId=/acme/demo&query=routing").await;
 
@@ -137,7 +86,7 @@ async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn context_json_matches_fixture_keys(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
-    seed().await?;
+    seed_demo().await?;
 
     let response = app
         .get("/api/v2/context?libraryId=/acme/demo&query=routing&type=json")
@@ -220,7 +169,7 @@ async fn blank_and_missing_params_are_400(app: Application) -> laravel::Result<(
 #[laravel::test]
 async fn version_fallback_adds_note_header(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
-    seed().await?;
+    seed_demo().await?;
 
     let text = app.get("/api/v2/context?libraryId=/acme/demo/v9&query=routing").await;
     let json = app

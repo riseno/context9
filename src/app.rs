@@ -1,6 +1,8 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::prelude::Json;
 use laravel::rate_limit::TooManyAttempts;
 use laravel::{Application, inertia, model};
+use serde_json::json;
 
 use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
@@ -24,17 +26,20 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
+                .routes(|route| route.group(routes::mcp::routes))
                 .health("/up");
         })
         .with_errors(|errors, _| {
             errors.render(|error: &ApiError, _request, status| {
                 Some((status, error_body(error.code(), &error.to_string())))
             });
-            errors.render(|_: &TooManyAttempts, request, status| {
-                request
-                    .path()
-                    .starts_with("/api/")
-                    .then(|| (status, error_body("rate_limited", RATE_LIMITED_TEXT)))
+            errors.render(|_: &TooManyAttempts, request, status| match request.path() {
+                "/mcp" => Some((
+                    status,
+                    Json(json!({ "jsonrpc": "2.0", "error": { "code": -32004, "message": RATE_LIMITED_TEXT } })),
+                )),
+                path if path.starts_with("/api/") => Some((status, error_body("rate_limited", RATE_LIMITED_TEXT))),
+                _ => None,
             });
         })
         .with_middleware(|middleware, _| {

@@ -1,5 +1,6 @@
 pub mod context;
 pub mod libs;
+pub mod mcp;
 pub mod welcome;
 
 use context9_core::{LibraryIdError, NOT_FOUND_TEXT};

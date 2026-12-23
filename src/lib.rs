@@ -5,6 +5,7 @@ pub mod events;
 pub mod http;
 pub mod ingest;
 pub mod listeners;
+pub mod mcp_tools;
 pub mod models;
 pub mod retrieval;
 pub mod routes;

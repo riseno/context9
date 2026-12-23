@@ -2,7 +2,10 @@
 
 pub mod git;
 
+use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use laravel::db::Vector;
 use laravel::http::client::{self, HttpFake, Request};
+use laravel::model::create;
 use serde_json::{Value, json};
 
 pub const MIT: &str =
@@ -17,4 +20,52 @@ pub fn fake_embeddings() -> HttpFake {
             .collect();
         json!({ "data": data })
     })
+}
+
+/// An active `/acme/demo` serving one code and one info snippet about routing.
+pub async fn seed_demo() -> laravel::Result<()> {
+    let library = create!(Library::factory() {
+        slug: "/acme/demo",
+        title: "Demo",
+        default_branch: "main",
+        stars: 120,
+        trust_score: 8.0,
+        state: LibraryState::Active,
+    })
+    .await?;
+    let version = create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1,
+        total_snippets: 2,
+        indexed_at: laravel::now(),
+    })
+    .await?;
+    let document = create!(Document::factory() {
+        library_version: &version,
+        generation: 1,
+        path: "docs/routing.md",
+        title: "Routing",
+    })
+    .await?;
+    for (kind, content, language) in [
+        (SnippetKind::Code, "route.get(\"/\", home);", Some("rust")),
+        (SnippetKind::Info, "Routing maps paths to handlers in your app.", None),
+    ] {
+        create!(Snippet::factory() {
+            library_version: &version,
+            document: &document,
+            generation: 1,
+            kind,
+            title: "Routing",
+            description: "Define a route.",
+            language: language.map(str::to_owned),
+            code: (kind == SnippetKind::Code).then(|| content.to_owned()),
+            content,
+            source_url: "https://github.com/acme/demo/blob/abc/docs/routing.md#routing",
+            embedding: Vector::from(vec![0.1; 768]),
+        })
+        .await?;
+    }
+    Ok(())
 }

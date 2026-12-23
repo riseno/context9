@@ -1,6 +1,8 @@
 use context9_core::SearchResult;
 use laravel::db::{self, Json};
 
+pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
+
 /// Active libraries with a served default version whose title or slug resembles `library_name`,
 /// best match first.
 // ponytail: ranks by name alone and ignores `query`; rank by snippet relevance once names often tie.
