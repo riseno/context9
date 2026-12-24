@@ -375,10 +375,10 @@ async fn odd_characters_in_query_do_not_error(_app: Application) -> laravel::Res
 /// Times `query_context` over 100k snippets in one version, the worst case for the exact vector
 /// scan, and logs the query plan through `auto_explain` (read it with
 /// `docker compose logs postgres`). Numbers go to `docs/spikes/retrieval-latency.md`.
-#[laravel::test]
-#[ignore = "seeds 100k snippets; run with --ignored --nocapture"]
-async fn bench_100k(_app: Application) -> laravel::Result<()> {
-    let _http = fake_query_embeddings();
+/// One version of `BENCH_SNIPPETS` (100,000) snippets with random embeddings and three-word texts
+/// from a 40-word vocabulary, analyzed.
+async fn seed_bench() -> laravel::Result<u64> {
+    let count: i64 = std::env::var("BENCH_SNIPPETS").map_or(100_000, |count| count.parse().expect("a count"));
     let (version, document) = served("/acme/bench", "Bench", "latest", true).await?;
     let (version_id, document_id) = (version.id, document.id);
     let words = "routing middleware queues cache events mail broadcasting storage validation requests \
@@ -392,12 +392,16 @@ async fn bench_100k(_app: Application) -> laravel::Result<()> {
                 w[1 + i % 40] || ' with ' || w[1 + (i / 40) % 40] || ' and ' || w[1 + (i / 1600) % 40],
                 'https://example.com', 50, i, md5(i::text),
                 (SELECT array_agg(random() - 0.5)::vector FROM generate_series(1, 768) WHERE i > 0)
-         FROM generate_series(1, 100000) AS i, (SELECT string_to_array({words}, ' ') AS w) AS vocabulary"
+         FROM generate_series(1, {count}) AS i, (SELECT string_to_array({words}, ' ') AS w) AS vocabulary"
     )
     .statement()
     .await?;
     db::query!("ANALYZE snippets").statement().await?;
+    Ok(version_id)
+}
 
+/// 200 `query_context` calls over five queries: p50, p95 and max in milliseconds.
+async fn time_bench_queries() -> laravel::Result<(f64, f64, f64)> {
     let queries = [
         "routing middleware",
         "cache events",
@@ -416,15 +420,90 @@ async fn bench_100k(_app: Application) -> laravel::Result<()> {
         millis.push(started.elapsed().as_secs_f64() * 1000.0);
     }
     millis.sort_by(f64::total_cmp);
-    println!(
-        "bench_100k: p50 {:.1} ms, p95 {:.1} ms, max {:.1} ms over 200 queries",
-        millis[99], millis[189], millis[199]
-    );
+    Ok((millis[99], millis[189], millis[199]))
+}
+
+/// The 50 nearest snippets of the version to each of five query vectors, as the vector CTE of
+/// `query_context` picks them.
+async fn nearest_50(version_id: u64) -> laravel::Result<Vec<Vec<i64>>> {
+    let mut nearest = Vec::new();
+    for axis_index in 0..5 {
+        let query = Vector::from(axis(axis_index));
+        let rows = db::query!(
+            "SELECT id FROM snippets
+             WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND generation = 1
+             ORDER BY embedding <=> {query} LIMIT 50"
+        )
+        .select()
+        .await?;
+        nearest.push(
+            rows.iter()
+                .map(|row| row.try_get("id"))
+                .collect::<laravel::Result<_>>()?,
+        );
+    }
+    Ok(nearest)
+}
+
+#[laravel::test]
+#[ignore = "seeds 100k snippets; run with --ignored --nocapture"]
+async fn bench_100k(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    seed_bench().await?;
+
+    let (p50, p95, max) = time_bench_queries().await?;
+    println!("bench_100k: p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms over 200 queries");
 
     db::query!("LOAD 'auto_explain'").statement().await?;
     db::query!("SET auto_explain.log_min_duration = 0").statement().await?;
     db::query!("SET auto_explain.log_analyze = on").statement().await?;
     db::query!("SET auto_explain.log_buffers = on").statement().await?;
+    retrieval::query_context(&request("/acme/bench", "routing middleware"), DEFAULT_TOKEN_BUDGET).await?;
+    db::query!("RESET auto_explain.log_min_duration").statement().await?;
+    Ok(())
+}
+
+/// `bench_100k`, then again with an HNSW index on the embeddings and pgvector's iterative scan
+/// (pgvector 1.0: `hnsw.iterative_scan` is off, relaxed_order or strict_order, the default), and
+/// the top-50 recall of the index against the exact scan.
+#[laravel::test]
+#[ignore = "seeds 100k snippets and builds an HNSW index; run with --ignored --nocapture"]
+async fn bench_100k_hnsw(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let version_id = seed_bench().await?;
+    let exact = nearest_50(version_id).await?;
+    let (p50, p95, max) = time_bench_queries().await?;
+    println!("bench_100k_hnsw: exact scan p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms over 200 queries");
+
+    // A small build memory, in this backend: a 1 GB build ran the 8 GB Docker VM out of memory,
+    // and parallel workers need more shared memory than Docker's 64 MB /dev/shm.
+    db::query!("SET maintenance_work_mem = '256MB'").statement().await?;
+    db::query!("SET max_parallel_maintenance_workers = 0")
+        .statement()
+        .await?;
+    let started = std::time::Instant::now();
+    db::query!("CREATE INDEX snippets_embedding_hnsw ON snippets USING hnsw (embedding vector_cosine_ops)")
+        .statement()
+        .await?;
+    let built = started.elapsed().as_secs_f64();
+    db::query!("ANALYZE snippets").statement().await?;
+    db::query!("SET hnsw.iterative_scan = strict_order").statement().await?;
+
+    let approximate = nearest_50(version_id).await?;
+    let found: usize = exact
+        .iter()
+        .zip(&approximate)
+        .map(|(exact, approximate)| exact.iter().filter(|id| approximate.contains(id)).count())
+        .sum();
+    let (p50, p95, max) = time_bench_queries().await?;
+    println!(
+        "bench_100k_hnsw: index built in {built:.1} s; p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms over 200 queries; top-50 recall {:.3} over 5 queries",
+        found as f64 / 250.0
+    );
+
+    db::query!("LOAD 'auto_explain'").statement().await?;
+    db::query!("SET auto_explain.log_min_duration = 0").statement().await?;
+    db::query!("SET auto_explain.log_analyze = on").statement().await?;
     retrieval::query_context(&request("/acme/bench", "routing middleware"), DEFAULT_TOKEN_BUDGET).await?;
     db::query!("RESET auto_explain.log_min_duration").statement().await?;
     Ok(())
