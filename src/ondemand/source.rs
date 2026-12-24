@@ -43,7 +43,8 @@ pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
 pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Option<Source>> {
     let config = OnDemand::current();
     let bound = Duration::from_secs(config.resolve_seconds);
-    let (started, deadline) = (Instant::now(), Instant::now() + bound);
+    let started = Instant::now();
+    let deadline = started + bound;
     let left = || deadline.saturating_duration_since(Instant::now());
     let answers = task::map(registries.iter().copied(), registries.len().max(1), async |registry| {
         let half_left = (started + bound / 2).saturating_duration_since(Instant::now());
@@ -142,11 +143,11 @@ pub fn pick(mut candidates: Vec<Candidate>, min_stars: i64) -> Option<String> {
     let stars = |candidate: &Candidate| candidate.stars.unwrap_or(0);
     candidates.retain(|candidate| stars(candidate) >= min_stars);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(stars(candidate)));
-    let most = candidates.first().map(stars)?;
+    let top = candidates.first().map(stars)?;
     if candidates
         .iter()
         .find(|candidate| candidate.name_matches)
-        .is_some_and(|named| stars(named).saturating_mul(NAME_MATCH_RATIO) > most)
+        .is_some_and(|named| stars(named).saturating_mul(NAME_MATCH_RATIO) > top)
     {
         candidates.retain(|candidate| candidate.name_matches);
     }

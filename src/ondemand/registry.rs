@@ -210,9 +210,8 @@ fn github_module(module: &str) -> Option<String> {
 /// The `https://host/owner/name` clone URL of a repository link as package metadata writes it:
 /// `git+https://…`, `git://…`, `http://…`, `github:o/r`, `o/r`, `git@github.com:o/r.git`, with any
 /// `.git`, `#fragment`, `/tree/…`, `/blob/…`, `/issues…`, `/tags`, `/releases/…` or `/archive/…`
-/// dropped. Refuses `ssh://`, user info,
-/// whitespace, a query, a port, a host that is an address or ends in a dot, a path that is not
-/// `owner/name`, and anything but a URL or shorthand.
+/// dropped. Refuses `ssh://`, user info, whitespace, a query, a port, a host that is an address or
+/// ends in a dot, a path that is not `owner/name`, and anything but a URL or shorthand.
 pub fn clean_repo_url(raw: &str) -> Option<String> {
     if raw.is_empty() || raw.len() > MAX_URL_CHARS || raw.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return None;
@@ -345,20 +344,18 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
         }
         None => {
             let search: MavenSearch = serde_json::from_str(&body)?;
-            let mut docs: Vec<MavenDoc> = search
+            fn group(doc: &MavenDoc) -> &str {
+                doc.g.0.as_deref().unwrap_or_default()
+            }
+            let doc = search
                 .response
                 .docs
                 .into_iter()
                 .filter(|doc| {
-                    let group = doc.g.0.as_deref().unwrap_or_default();
+                    let group = group(doc);
                     doc.a.0.as_deref() == Some(name) && (group == name || group.ends_with(&format!(".{name}")))
                 })
-                .collect();
-            docs.sort_by_key(|doc| {
-                let group = doc.g.0.as_deref().unwrap_or_default();
-                SELF_SERVICE_GROUPS.iter().any(|prefix| group.starts_with(prefix))
-            });
-            let doc = docs.into_iter().next();
+                .min_by_key(|doc| SELF_SERVICE_GROUPS.iter().any(|prefix| group(doc).starts_with(prefix)));
             let Some(doc) = doc else {
                 return Ok(None);
             };

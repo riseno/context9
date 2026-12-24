@@ -42,10 +42,12 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
         .iter()
         .map(|row| {
             let result = search_result(row)?;
-            let tier = match () {
-                _ if name::names_id(library_name, &result.id) => 0,
-                _ if name::is_match(library_name, &result.title, &result.id) => 1,
-                _ => 2,
+            let tier = if name::names_id(library_name, &result.id) {
+                0
+            } else if name::is_match(library_name, &result.title, &result.id) {
+                1
+            } else {
+                2
             };
             let on_demand = row.try_get::<LibraryOrigin>("origin")? == LibraryOrigin::OnDemand;
             let similarity: f32 = row.try_get("score")?;
@@ -69,10 +71,10 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     Ok(ranked.into_iter().map(|(.., result)| result).collect())
 }
 
-/// [`resolve_libraries`], and unless an operator's library has the name as its ID (`name::names_id`;
-/// a title is the owner's), an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the
-/// wait in its description and `totalSnippets` -1; a served library the name resolves to is listed
-/// first. Any other lookup (nothing found, refused, over quota, the pending cap reached) lists only
+/// [`resolve_libraries`], and unless an operator's library has the name as its ID
+/// (`name::names_id`; a title is the owner's), an on-demand lookup: a library on its way is listed
+/// first as `initial` (or `error`), with the wait in its description and `totalSnippets` -1; a
+/// served library the name resolves to is listed first. Any other lookup (nothing found, refused, over quota, the pending cap reached) lists only
 /// the libraries the name is: a near name such as `laravel-aws` for `laravel-gcp` would read as the
 /// answer. The lookup is returned too, for the callers to word a quota or capacity stop.
 pub async fn resolve_with_on_demand(

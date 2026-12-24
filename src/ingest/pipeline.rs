@@ -201,8 +201,8 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
 }
 
 /// Fills the library from its host's metadata: the stars, the license and the repository's creation
-/// time, and the default branch and description where the library has none. A failure is a warning, never a failed run, and
-/// changes nothing.
+/// time, and the default branch and description where the library has none. A failure is a
+/// warning, never a failed run, and changes nothing.
 pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>) -> Option<String> {
     let Ok(metadata) = metadata else {
         return Some("could not fetch repository metadata".to_owned());
