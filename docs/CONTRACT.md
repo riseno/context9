@@ -208,7 +208,7 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 
 ## Feedback
 
-`POST /api/v2/feedback` takes the body upstream's client sends for its experimental `submit-docs-feedback` tool, and context9's own `/mcp` lists the same tool with the same arguments. Both are off by default: with `FEEDBACK_ENABLED` unset the route answers as an unknown path and the tool is not listed (a call to it is a JSON-RPC "Unknown tool" error). Ratings are anonymous: no query text is kept (the body's `query` is accepted and dropped), only the score, issue, tool, comment, the client (`api` or `mcp`) and the caller's network for the limits. A rating of the last 365 days counts toward the library's trust score, at most the newest 3 per network (Decision 6 of the M4 plan).
+`POST /api/v2/feedback` takes the body upstream's client sends for its experimental `submit-docs-feedback` tool, and context9's own `/mcp` lists the same tool with the same arguments. Both are off by default: with `FEEDBACK_ENABLED` unset the route answers as an unknown path and the tool is not listed (a call to it is a JSON-RPC "Unknown tool" error). Ratings are anonymous: no query text is kept (the body's `query` is accepted and dropped), only the score, issue, tool, comment, the client (`api` or `mcp`) and the caller's network for the limits. A rating of the last 365 days counts toward the library's trust score, at most the newest 3 per network (an IPv4 address or an IPv6 /48; Decision 6 of the M4 plan). The daily limits hold for an IPv4 address, and for an IPv6 /64 and its /48 alike, and the route is throttled to 60 requests a minute like the other public routes.
 
 | Field | Rule |
 | --- | --- |

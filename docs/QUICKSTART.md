@@ -140,7 +140,7 @@ Set `GITHUB_TOKEN` (a token without scopes is enough) to raise the GitHub API fr
 
 ### Feedback
 
-With `FEEDBACK_ENABLED=true`, agents may rate the docs they were served, through `POST /api/v2/feedback` (what upstream's client sends with its experimental tools on) or context9's own MCP tool `submit-docs-feedback`; [CONTRACT.md](CONTRACT.md#feedback) has the fields and answers. A network may send `FEEDBACK_PER_LIBRARY_PER_NETWORK_PER_DAY` (3) ratings of one library and `FEEDBACK_PER_NETWORK_PER_DAY` (50) in all a day. Ratings feed the trust score behind Source Reputation once a library has five, at most three per network counted. `laravel feedback:list` shows them newest first (`--library /owner/name`, `--max-score 2`, `--since 7d`, `--limit 20`).
+With `FEEDBACK_ENABLED=true`, agents may rate the docs they were served, through `POST /api/v2/feedback` (what upstream's client sends with its experimental tools on) or context9's own MCP tool `submit-docs-feedback`; [CONTRACT.md](CONTRACT.md#feedback) has the fields and answers. A network may send `FEEDBACK_PER_LIBRARY_PER_NETWORK_PER_DAY` (3) ratings of one library and `FEEDBACK_PER_NETWORK_PER_DAY` (50) in all a day, where an IPv4 address is a network, and so are an IPv6 /64 and the /48 around it (a /48 is one site's, and holds 65,536 /64s); the route also takes at most 60 requests a minute. Ratings feed the trust score behind Source Reputation once a library has five, at most three per network counted (an IPv6 /48 as one network), and are worth a third of the point an owner can move. `laravel feedback:list` shows them newest first (`--library /owner/name`, `--max-score 2`, `--since 7d`, `--limit 20`).
 
 ### Known limits
 

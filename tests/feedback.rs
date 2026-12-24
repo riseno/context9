@@ -1,3 +1,5 @@
+use std::net::{IpAddr, Ipv6Addr};
+
 use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
 use app::retrieval::trust;
 use laravel::model::create;
@@ -35,7 +37,7 @@ fn rating(library_id: &str) -> Value {
     })
 }
 
-async fn post(app: &Application, body: Value, ip: [u8; 4]) -> TestResponse {
+async fn post(app: &Application, body: Value, ip: impl Into<IpAddr>) -> TestResponse {
     app.post("/api/v2/feedback").with_ip(ip).json(body).await
 }
 
@@ -154,6 +156,69 @@ async fn limits(app: Application) -> laravel::Result<()> {
 
     post(&app, rating("/acme/one"), [198, 51, 100, 1]).await.assert_ok();
     assert_eq!(Feedback::all().await?.len(), 6);
+    Ok(())
+}
+
+/// The review's M4: twenty /64s of one IPv6 /48 rated a library sixty times, as twenty networks.
+/// A /48, one site's, is limited and counted as one network, and so is each of its /64s.
+#[laravel::test(app = enabled)]
+async fn an_ipv6_48_is_one_network(app: Application) -> laravel::Result<()> {
+    served("/acme/demo").await?;
+    let site = |subnet: u16, host: u16| Ipv6Addr::new(0x2001, 0xdb8, 0x1234, subnet, 0, 0, 0, host);
+
+    let mut recorded = 0;
+    for subnet in 0..20 {
+        for _ in 0..3 {
+            if post(&app, rating("/acme/demo"), site(subnet, 1)).await.status() == 200 {
+                recorded += 1;
+            }
+        }
+    }
+
+    assert_eq!(recorded, 3, "the day's ratings of one library from one network");
+    let networks: Vec<String> = Feedback::all().await?.into_iter().map(|row| row.network).collect();
+    assert_eq!(networks, ["2001:db8:1234::/48"; 3]);
+    post(
+        &app,
+        rating("/acme/demo"),
+        Ipv6Addr::new(0x2001, 0xdb8, 0x5678, 0, 0, 0, 0, 1),
+    )
+    .await
+    .assert_ok();
+    Ok(())
+}
+
+#[laravel::test(app = five_per_network)]
+async fn a_64_shares_its_limits(app: Application) -> laravel::Result<()> {
+    served("/acme/demo").await?;
+    for host in 1..=3 {
+        post(
+            &app,
+            rating("/acme/demo"),
+            Ipv6Addr::new(0x2001, 0xdb8, 0x1234, 7, 0, 0, 0, host),
+        )
+        .await
+        .assert_ok();
+    }
+
+    post(
+        &app,
+        rating("/acme/demo"),
+        Ipv6Addr::new(0x2001, 0xdb8, 0x1234, 7, 0, 0, 0, 4),
+    )
+    .await
+    .assert_status(429);
+    Ok(())
+}
+
+/// A rating of a library nobody serves was answered before any limit was consulted.
+#[laravel::test(app = enabled)]
+async fn unknown_libraries_are_throttled_too(app: Application) -> laravel::Result<()> {
+    for _ in 0..60 {
+        post(&app, rating("/acme/unknown"), HOME).await.assert_status(404);
+    }
+
+    post(&app, rating("/acme/unknown"), HOME).await.assert_status(429);
     Ok(())
 }
 

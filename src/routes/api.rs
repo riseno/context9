@@ -20,6 +20,7 @@ pub fn routes(route: &mut Router) {
     route
         .post("/v2/feedback", feedback::store)
         .middleware(feedback::feedback_enabled)
+        .middleware(Throttle::per_minute(60).bucket("feedback"))
         .middleware(LimitBody::bytes(feedback::MAX_BODY_BYTES))
         .middleware(record_client_network);
     route

@@ -1,3 +1,5 @@
+use std::net::{IpAddr, Ipv6Addr};
+
 use context9_core::LibraryId;
 use laravel::model::{create, model};
 use laravel::rate_limit::{self, Limit};
@@ -21,8 +23,8 @@ pub struct Feedback {
     pub comment: String,
     /// `api` or `mcp`.
     pub client: String,
-    /// The client's network (an IPv4 address or an IPv6 /64), for the limits and for counting a
-    /// network's ratings of a library once.
+    /// The client's network (an IPv4 address or an IPv6 /48), for counting a network's ratings of a
+    /// library once.
     pub network: String,
     pub created_at: Timestamp,
 }
@@ -58,8 +60,8 @@ pub enum Recorded {
     },
 }
 
-/// Stores a validated rating of a served library from `client`, within the client network's daily
-/// limits. Control characters in the comment are stored as spaces.
+/// Stores a validated rating of a served library from `client`, within the daily limits of each of
+/// the client's [`networks`]. Control characters in the comment are stored as spaces.
 pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
     let Ok(id) = rating.library_id.trim().parse::<LibraryId>() else {
         return Ok(Recorded::NotFound);
@@ -68,20 +70,23 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
         return Ok(Recorded::NotFound);
     };
     let limits = Limits::current();
-    let network = ondemand::client_network();
-    for (key, per_day) in [
-        (
-            format!("feedback:{network}:{}", library.id),
-            limits.per_library_per_network_per_day,
-        ),
-        (format!("feedback:{network}"), limits.per_network_per_day),
-    ] {
-        if let Err(limited) = rate_limit::attempt(&key, Limit::per_day(per_day.max(1))).await? {
-            return Ok(Recorded::Limited {
-                retry_after_seconds: limited.retry_after().as_secs().max(1),
-            });
+    let mut networks = networks();
+    for network in &networks {
+        for (key, per_day) in [
+            (
+                format!("feedback:{network}:{}", library.id),
+                limits.per_library_per_network_per_day,
+            ),
+            (format!("feedback:{network}"), limits.per_network_per_day),
+        ] {
+            if let Err(limited) = rate_limit::attempt(&key, Limit::per_day(per_day.max(1))).await? {
+                return Ok(Recorded::Limited {
+                    retry_after_seconds: limited.retry_after().as_secs().max(1),
+                });
+            }
         }
     }
+    let network = networks.pop().unwrap_or_default();
     let comment: String = rating
         .comment
         .chars()
@@ -98,4 +103,17 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
     })
     .await?;
     Ok(Recorded::Yes)
+}
+
+/// The networks the client's ratings are limited by: its IPv4 address, or its IPv6 /64 and the /48
+/// around it, one site's, which holds 65,536 /64s. The last is the one they are counted under.
+fn networks() -> Vec<String> {
+    let ip = laravel::context::get_hidden::<String>("client_ip").and_then(|ip| ip.parse().ok());
+    match ip {
+        Some(IpAddr::V6(ip)) => {
+            let site = Ipv6Addr::from(u128::from(ip) & !(u128::MAX >> 48));
+            vec![ondemand::client_network(), format!("{site}/48")]
+        }
+        _ => vec![ondemand::client_network()],
+    }
 }
