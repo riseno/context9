@@ -8,12 +8,8 @@ pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
 
     let throttle = || Throttle::per_minute(60).bucket("api");
-    route
-        .get("/v2/libs/search", libs::search)
-        .middleware(throttle());
-    route
-        .get("/v2/context", context::show)
-        .middleware(throttle());
+    route.get("/v2/libs/search", libs::search).middleware(throttle());
+    route.get("/v2/context", context::show).middleware(throttle());
     route
         .post("/v2/feedback", feedback::store)
         .middleware(feedback::feedback_enabled)

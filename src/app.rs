@@ -64,11 +64,11 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .with_middleware(|middleware, _| {
-            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES") {
-                if !proxies.is_empty() {
-                    let cidrs: Vec<&str> = proxies.split(',').map(str::trim).collect();
-                    middleware.trust_proxies(cidrs);
-                }
+            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES")
+                && !proxies.is_empty()
+            {
+                let cidrs: Vec<&str> = proxies.split(',').map(str::trim).collect();
+                middleware.trust_proxies(cidrs);
             }
 
             middleware.web(|web| {
