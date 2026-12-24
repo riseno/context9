@@ -494,6 +494,26 @@ fn remote_only() -> Application {
     capped("INGEST_ALLOW_LOCAL", "false")
 }
 
+/// The review's L7: a robots.txt that redirects to a private address is refused for good, like
+/// any URL the crawl refuses, not tried again for hours.
+#[laravel::test(app = remote_only)]
+async fn a_robots_txt_redirected_to_a_private_address_is_refused(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "93.184.216.34/robots.txt",
+            client::response()
+                .status(302)
+                .header("location", "https://10.0.0.5/robots.txt"),
+        )
+        .with("*", 404);
+    let version = website_version("https://93.184.216.34/docs/").await?;
+
+    let error = failure(&app, &version).await?;
+
+    assert!(error.contains("private or local"), "{error}");
+    Ok(())
+}
+
 #[laravel::test(app = remote_only)]
 async fn private_start_url_is_refused(app: Application) -> laravel::Result<()> {
     let http = client::fake();

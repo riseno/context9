@@ -201,12 +201,14 @@ impl Crawl {
     }
 }
 
-/// 4xx (none there) allows everything; 5xx or no answer refuses the crawl.
+/// 4xx (none there) allows everything; 5xx or no answer refuses the crawl, and a refused URL
+/// refuses it for good.
 async fn robots(start: &Url, max_bytes: u64) -> laravel::Result<Robots> {
     let url = start.join("/robots.txt")?;
     match net::get(url.as_str(), max_bytes).await {
         Ok(Ok(page)) => Ok(Robots::parse(&String::from_utf8_lossy(&page.body), AGENT)),
         Ok(Err(status)) if (400..500).contains(&status) => Ok(Robots::allow_all()),
+        Err(error) if error.is::<net::Refused>() => Err(net::fatal_if_refused(error)),
         // The step tries again: a robots.txt that does not answer now may answer later.
         _ => Err(laravel::Error::msg("robots.txt is unavailable; not crawling")),
     }
