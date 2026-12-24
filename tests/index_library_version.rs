@@ -533,8 +533,10 @@ async fn invalid_or_self_redirect_is_a_warning_and_indexes(app: Application) -> 
 async fn finalize_keeps_disallowed_state(_app: Application) -> laravel::Result<()> {
     let version = version_for("unused").await?;
     let mut library = Library::find_or_fail(version.library_id).await?;
+    // By the owner: a disallow by anyone else ends the run instead.
     update!(library {
-        state: LibraryState::Disallowed
+        state: LibraryState::Disallowed,
+        config: Some(json!({ "disallow": true }))
     })
     .await?;
 

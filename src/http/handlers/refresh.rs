@@ -3,7 +3,7 @@ use laravel::prelude::*;
 
 use super::{ApiError, operator, required};
 use crate::ingest::refresh::{self, RunSummary};
-use crate::models::{Library, LibraryVersion};
+use crate::models::{Library, LibraryVersion, Takedown, takedown};
 
 #[laravel::input]
 #[serde(rename_all = "camelCase")]
@@ -15,7 +15,8 @@ pub struct RefreshLibrary {
 }
 
 /// `POST /api/v2/refresh`: checks a library's versions (or one, by label) for a new commit now and
-/// starts runs for those that moved, or for all with `force`. Operator-only (`INGEST_ADMIN_TOKEN`).
+/// starts runs for those that moved, or for all with `force`; a library taken down is a `409`.
+/// Operator-only (`INGEST_ADMIN_TOKEN`).
 pub async fn store(request: Request) -> laravel::Result<(StatusCode, Json<RunSummary>)> {
     operator(&request)?;
     let body: RefreshLibrary = request
@@ -28,6 +29,9 @@ pub async fn store(request: Request) -> laravel::Result<(StatusCode, Json<RunSum
     let library = Library::first_where(Library::slug.eq(id.slug()))
         .await?
         .ok_or(ApiError::NotFound)?;
+    if Takedown::covers(&library.slug, &library.repo_url).await? {
+        return Err(ApiError::Conflict(takedown::REASON.to_owned()).into());
+    }
     let mut versions = LibraryVersion::query().filter(LibraryVersion::library_id.eq(library.id));
     if let Some(label) = body.version.or(id.version) {
         versions = versions.filter(LibraryVersion::label.eq(label));

@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::guards::ApiKeys;
-use crate::http::handlers::{context, feedback, libs, not_found, refresh, repos, submissions, webhooks};
+use crate::http::handlers::{context, feedback, libs, not_found, refresh, reports, repos, submissions, webhooks};
 use crate::http::middleware::throttle_api;
 
 pub fn routes(route: &mut Router) {
@@ -26,6 +26,10 @@ pub fn routes(route: &mut Router) {
         .post("/v2/submissions", submissions::store)
         .middleware(member())
         .middleware(LimitBody::bytes(submissions::MAX_BODY_BYTES));
+    route
+        .post("/v2/reports", reports::store)
+        .middleware(member())
+        .middleware(LimitBody::bytes(reports::MAX_BODY_BYTES));
     route
         .post("/v2/add/repo/{provider}", repos::store)
         .middleware(Throttle::per_minute(10).bucket("add"));

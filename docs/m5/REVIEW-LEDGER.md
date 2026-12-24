@@ -13,7 +13,7 @@ Every open item from the two reviews before M5 (the on-demand review, `od`, and 
 | **od L6** proxy and IPv6 flood: no `trust_proxies`; a /48 holds 65,536 /64 quotas | **Open** | Task 2 (proxy, network unit), Task 8 (global and daily caps) | the proxy and network unit: Task 2 `2b95e7d`..`d66b4fa`; the IPv6-flood caps are Task 8's, open |
 | **od L8** a run over 45 minutes reads as "indexer is not running" | **Open** | Task 4 | Task 4 `2a4a699`..`a109088` |
 | **od L9** GitHub body read in full before its cap | **Open** | Task 4 | Task 4 `2a4a699`..`a109088` |
-| **od L10** llms.txt fallback has no licence gate or host list | **Open**, decided: not auto-queued in production | Task 4, Task 10 | Task 4 (`ONDEMAND_LLMSTXT` off by default); the moderation path is Task 10's, open |
+| **od L10** llms.txt fallback has no licence gate or host list | **Open**, decided: not auto-queued in production | Task 4, Task 10 | Task 4 (`ONDEMAND_LLMSTXT` off by default, so no lookup queues an llms.txt: `ondemand_caps::llmstxt_fallback_is_off_by_default`); Task 10: such a source comes in only as an operator's library (`library:add --kind llmstxt`), and like any library it can be reported (`POST /api/v2/reports`), disallowed and taken down (`review::disallow`, `review::takedown`; `docs/SECURITY-MODEL.md`, Fetch and crawl safety) |
 | **od L12** release image ships no frontend build | **Open** | Task 1 | Task 1 `ffcd3b8` |
 | **od L13** `served_result` repeats `resolve_libraries`' SELECT | **Open** (nit) | Task 4 | Task 4 `2a4a699`..`a109088` |
 | od "Re-review: no-go for anything reachable from outside" | Stands until the exposure gate passes | Task 23 (hostile-traffic rehearsal), Task 25 | |

@@ -18,6 +18,7 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | `POST /v2/feedback` | JSON `{"libraryId", "score", "comment", "issue"?, "tool"?, "query"?}` | `200` JSON `{"recorded": true}`; off unless `FEEDBACK_ENABLED=true`, see [Feedback](#feedback) |
 | `POST /v2/submissions` | `Authorization: Bearer ctx9sk-…`; JSON `{"repoUrl": "https://github.com/owner/name"}` | `202` JSON `{"state": "queued" or "pending_review", "libraryId"}`, `200` `{"state": "existing", "libraryId"}`; ours, see [Submissions](#submissions-ours) |
 | `GET /v2/submissions` | `Authorization: Bearer ctx9sk-…` | `200` JSON `{"submissions": [...]}`, the caller's own; ours, see [Submissions](#submissions-ours) |
+| `POST /v2/reports` | `Authorization: Bearer ctx9sk-…`; JSON `{"slug": "/owner/name", "reason", "text"?}` | `201` JSON `{"state": "received", "libraryId"}`; ours, see [Reports](#reports-ours) |
 | `POST /v1/refresh` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. A GitHub owner named `llmstxt`, `openapi` or `websites` gets the host-qualified ID `/github.com/{owner}~{name}`, as repositories on other hosts do, so it never shares an ID with an llms.txt, OpenAPI or website library; the migration that moved such repositories leaves nothing at the old ID, so a client holding one resolves the ID again. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
@@ -165,7 +166,7 @@ Reads need no key: every read route above answers an anonymous caller. A free AP
 
 `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` and `POST /mcp` each count calls in a bucket of their own, so a caller that spent its minute on one still has the others. A call with a key counts against the key; any other call, and one whose `ctx9sk-` key is refused, counts against the client network: an IPv4 address, or an IPv6 /48, so the 65,536 /64s of one site are one caller. A key's calls spend nothing of its network's. A count refills steadily (a token bucket): a caller may spend its minute at once, then gets a call back every second without a key, ten a second with one.
 
-On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `GET` and `POST /v2/submissions` count a key's calls in their own bucket at `LIMIT_KEY_PER_MINUTE`, and `LIMIT_SUBMISSIONS_PER_DAY` a user's [submissions](#submissions-ours); `LIMIT_REPORTS_PER_DAY` counts their reports, a route not served yet.
+On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `GET` and `POST /v2/submissions` count a key's calls in their own bucket at `LIMIT_KEY_PER_MINUTE`, and `LIMIT_SUBMISSIONS_PER_DAY` a user's [submissions](#submissions-ours); `POST /v2/reports` counts its own bucket the same way, and `LIMIT_REPORTS_PER_DAY` a user's [reports](#reports-ours), within everyone's 500 a day.
 
 | Setting | Default | What it limits |
 | --- | --- | --- |
@@ -222,7 +223,7 @@ The texts:
 
 - pending: `{id} is being indexed. This is not an error. Ask again in about {n} seconds with the same library ID; until then there is no documentation to return.` `{n}` is `ONDEMAND_ETA_SECONDS` less the time since the library was queued, at least 15.
 - failed: `Indexing {id} failed: {reason}. It will be tried again in about {m} minutes. This is not an error in your request.` (`1 minute` in the singular). The first lookup `ONDEMAND_RETRY_MINUTES` after the failure starts a new run. A library with nothing served answers as failed with the reason `the indexer is not running` once its version has not changed, and no on-demand run has moved (started, saved an embedding batch, ended), for three times `ONDEMAND_STALE_MINUTES`.
-- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is not public`, `the repository is archived`, `the repository is 5 GB or more`, `the repository has fewer than {n} stars` or, for a first run past a cap, `over the limit of {n} snippets across the library's versions` (or `{n} documentation files`, `{n} bytes of documentation`).
+- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is not public`, `the repository is archived`, `the repository is 5 GB or more`, `the repository has fewer than {n} stars`, for a first run past a cap `over the limit of {n} snippets across the library's versions` (or `{n} documentation files`, `{n} bytes of documentation`), the operator's reason for a library they disallowed, or `removed at the owner's request` for one taken down, which no lookup of its ID or its repository brings back.
 - limited: `New libraries are being added at a limited rate. Try this lookup again in about {m} minutes.` (`1 minute` in the singular).
 
 The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and ignores `state`, so the pending entry reads as an ordinary result whose description says to ask again; context9's own tool text leaves the line out the same way. The client treats any `2xx` from `/v2/context` as the answer, so the `202` body reaches the agent as the tool's text with `isError: false`.
@@ -249,12 +250,25 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 | `202` | `{"state": "pending_review", "libraryId": "/owner/name"}` | it waits for an operator, or already did |
 | `200` | `{"state": "existing", "libraryId": "/owner/name"}` | a library has the ID |
 | `401` | `unauthorized`, `WWW-Authenticate: Bearer` | no key (or a bearer token that is not a `ctx9sk-` key), or a refused key ([Authentication](#authentication)) |
-| `422` | `{"error": "rejected", "message": "<reason>"}` | it cannot be indexed: on-demand's reasons ([above](#unknown-libraries-on-demand)), `the repository does not exist or is not public`, `it is not a repository URL, such as https://github.com/owner/name`, `the GitHub account is not 30 days old yet`, or the stored reason of a rejection in the last 30 days |
+| `422` | `{"error": "rejected", "message": "<reason>"}` | it cannot be indexed: on-demand's reasons ([above](#unknown-libraries-on-demand)), `the repository does not exist or is not public`, `it is not a repository URL, such as https://github.com/owner/name`, `the GitHub account is not 30 days old yet`, `removed at the owner's request` (a takedown of its ID or its URL), or the stored reason of a rejection in the last 30 days (an operator's, or the checks') |
 | `422` | `{"message", "errors": {"repoUrl": [...]}}` | `repoUrl` is missing or over 300 characters |
 | `429` | `rate_limited`, `Retry-After` | the GitHub account's `LIMIT_SUBMISSIONS_PER_DAY`, the key's minute, or, for a repository a registry names, the on-demand quota |
 | `503` | `busy`, `Retry-After` | 200 submissions wait for review, `ONDEMAND_MAX_PENDING` is reached, or the GitHub API did not answer; nothing is kept |
 
-`GET /api/v2/submissions` answers the caller's own newest 50: `{"submissions": [{"repoUrl", "libraryId", "state", "reason", "createdAt"}]}`, `state` being `queued`, `pending_review`, `approved`, `rejected`, `indexed` or `failed`. A queued or approved submission shows its library's state: `indexed` once served, `failed` (with the reason) when its first run failed or the library was removed, `rejected` when it was withdrawn.
+`GET /api/v2/submissions` answers the caller's own newest 50: `{"submissions": [{"repoUrl", "libraryId", "state", "reason", "createdAt"}]}`, `state` being `queued`, `pending_review`, `approved`, `rejected`, `indexed` or `failed`. A queued or approved submission shows its library's state: `indexed` once served, `failed` (with the reason) when its first run failed or the library was removed, `rejected` when it was withdrawn. An operator's review leaves its reason: why it was rejected, or the approval's note while the library waits for its first run.
+
+## Reports (ours)
+
+`POST /api/v2/reports` is context9's own route: a signed-in user's API key reports a library to the operator (a browser's form comes later, on a web route with a session). The body is JSON `{"slug": "/owner/name", "reason": "abuse" | "licence" | "private" | "injection" | "other", "text": "…"}`, `text` optional and at most 1,000 characters, the body at most 8 KB. The text is kept without control characters (but newlines and tabs), zero-width characters and bidirectional overrides; the reporter is kept as their user id only. [SECURITY-MODEL](SECURITY-MODEL.md#moderation) has what the operator does with it.
+
+| Status | Body | When |
+| --- | --- | --- |
+| `201` | `{"state": "received", "libraryId": "/owner/name"}` | kept |
+| `401` | `unauthorized`, `WWW-Authenticate: Bearer` | no key, or a refused one |
+| `404` | `library_not_found` | no library has this ID |
+| `413` | | the body is over 8 KB |
+| `422` | `{"message", "errors": {...}}` | `slug` missing, `reason` not one of the five, `text` over 1,000 characters |
+| `429` | `rate_limited`, `Retry-After` | the GitHub account's `LIMIT_REPORTS_PER_DAY` (5), everyone's 500 a day, or the key's minute |
 
 ## Refreshing a library (ours)
 
@@ -268,14 +282,17 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` |
 | 404 | `library_not_found` | no library has this ID |
 | 404 | `version_not_found` | the library has no version with this label |
+| 409 | `conflict`, `removed at the owner's request` | the library was taken down |
 | 429 | `rate_limited` | throttled |
+
+A library disallowed by an operator, the licence check or a cap is checked like any other, and its runs fail at once with the reason: only `library:remove` ends such a disallow. Only the owner's `disallow` is lifted by a run, once their `context9.json` drops it.
 
 ## GitHub webhook (ours)
 
 `POST /api/v2/webhooks/github` is off (`404 not_found`) until `INGEST_WEBHOOK_SECRET` is set, and the same secret goes in the webhook's settings on GitHub, with content type `application/json`. The signature (`X-Hub-Signature-256: sha256=<hex>`, HMAC-SHA256 of the raw body) is verified in constant time before the handler reads anything; a missing or wrong one is `401 unauthorized`. A body over 2 MB is `413` before it is hashed. A JSON-typed body with invalid syntax is `400` from the framework, which checks JSON syntax before any route code runs. Throttled at 60 requests a minute per client (bucket `webhook`).
 
 - `ping`: `200 {"ok": true}`.
-- `push`: the library is found by the ID of `repository.html_url` (`400 invalid_request` without one); each of its versions is checked as by the refresh route, so the payload's `after` SHA and `ref` are never trusted. `202` with the counts; a repository context9 has not added is `202` with `checked: 0`, and nothing is created. A replayed delivery starts no second run.
+- `push`: the library is found by the ID of `repository.html_url` (`400 invalid_request` without one); each of its versions is checked as by the refresh route, so the payload's `after` SHA and `ref` are never trusted. `202` with the counts; a repository context9 has not added, and a library disallowed by an operator, the licence check or a cap (a takedown among them), are `202` with `checked: 0`, and nothing is created. A library its owner disallowed or moved is checked, so their push lifts either once their `context9.json` does. A replayed delivery starts no second run.
 - Any other event: `202 {"ignored": true}`.
 
 ## Feedback

@@ -1,6 +1,7 @@
 //! A repository a signed-in user asks to have indexed, checked as an on-demand lookup is: one a
 //! registry names is queued as a lookup would queue it, and any other waits for an operator.
 
+pub mod review;
 mod validate;
 
 use laravel::db;
@@ -10,14 +11,14 @@ use laravel::time::{Dates, ToSpan};
 
 use crate::config::limits::Limits;
 use crate::ingest::register::{self, Repo};
-use crate::models::{Library, Submission, SubmissionState, User};
+use crate::models::{Library, Submission, SubmissionState, Takedown, User, takedown};
 use crate::ondemand::registry::clean_repo_url;
 use crate::ondemand::status::{self, Status};
 
 /// Submissions waiting for an operator; past it, a submission is answered as busy.
 const MAX_PENDING_REVIEW: u64 = 200;
 const NOT_A_REPO: &str = "it is not a repository URL, such as https://github.com/owner/name";
-const TOO_YOUNG: &str = "the GitHub account is not 30 days old yet";
+pub(crate) const TOO_YOUNG: &str = "the GitHub account is not 30 days old yet";
 const REMOVED: &str = "the library was removed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,8 +44,8 @@ pub enum Submitted {
 }
 
 /// Submits `repo_url` for `user`, whose GitHub account must be 30 days old, as for a key. A library
-/// already there, an open submission of the repository, or its rejection in the last 30 days
-/// answers at once and costs nothing; anything else spends one of the GitHub account's
+/// already there, an open submission of the repository, its rejection in the last 30 days, or a
+/// takedown answers at once and costs nothing; anything else spends one of the GitHub account's
 /// `LIMIT_SUBMISSIONS_PER_DAY` (so signing in anew lifts nothing), whatever the checks answer.
 pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
     if !user.old_enough_for_keys() {
@@ -57,6 +58,13 @@ pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
             reason: NOT_A_REPO.to_owned(),
         });
     };
+    // Here, not left to the checks: `validate` answers a refusal of `request::add` with the
+    // floor-free precheck's answer, which knows no takedown.
+    if Takedown::covers(&repo.slug, &repo.url).await? {
+        return Ok(Submitted::Rejected {
+            reason: takedown::REASON.to_owned(),
+        });
+    }
     if let Some(answer) = answered(&repo.slug).await? {
         return Ok(answer);
     }

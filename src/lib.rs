@@ -13,6 +13,7 @@ pub mod observability;
 pub mod ondemand;
 pub mod retrieval;
 pub mod routes;
+pub mod safety;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod social;

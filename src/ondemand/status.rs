@@ -22,7 +22,7 @@ pub enum Status {
     Failed { reason: String, retry_in_seconds: u64 },
     /// The first run failed and the retry delay has passed.
     RetryDue,
-    /// Disallowed: by its owner, or by the licence check.
+    /// Disallowed: by its owner, an operator (a takedown among them), the licence check or a cap.
     Rejected { reason: String },
 }
 

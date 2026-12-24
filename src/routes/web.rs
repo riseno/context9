@@ -2,7 +2,8 @@ use laravel::auth::Authenticate;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, auth, keys, web_not_found, welcome};
+use crate::http::guards;
+use crate::http::handlers::{account, admin, auth, keys, web_not_found, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
@@ -22,6 +23,17 @@ pub fn routes(route: &mut Router) {
                 .post("/account/keys", keys::store)
                 .middleware(Throttle::per_hour(20).bucket("keys"));
             route.delete("/account/keys/{id}", keys::destroy);
+        });
+
+    route
+        .prefix("/admin")
+        .middleware((Authenticate, guards::operator, Throttle::per_minute(60).bucket("admin")))
+        .group(|route| {
+            route.get("/reports", admin::reports);
+            route.post("/submissions/{id}/approve", admin::approve);
+            route.post("/submissions/{id}/reject", admin::reject);
+            route.post("/libraries/{org}/{project}/disallow", admin::disallow);
+            route.post("/libraries/{org}/{project}/takedown", admin::takedown);
         });
 
     route.fallback(web_not_found);

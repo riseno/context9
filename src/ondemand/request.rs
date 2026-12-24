@@ -20,7 +20,7 @@ use crate::http::middleware::client_network::client_network;
 use crate::ingest::host::{self, Host};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
-use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
+use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, Takedown, VersionState, takedown};
 use crate::ondemand::source::{self, Resolved, Source};
 use crate::ondemand::status::{self, Status};
 use crate::ondemand::{name, policy};
@@ -338,8 +338,9 @@ where
 /// Why the operator's policy refuses a library.
 pub(crate) const NOT_ALLOWED: &str = "it is not allowed on this server";
 
-/// The found source as a library: an existing one's status, else the operator's policy and the
-/// GitHub API's view (with at least `min_stars`), then the library row and its first run.
+/// The found source as a library: refused when taken down, an existing one's status, else the
+/// operator's policy and the GitHub API's view (with at least `min_stars`), then the library row
+/// and its first run.
 pub(crate) async fn add(
     kind: LibraryKind,
     target: &str,
@@ -351,6 +352,9 @@ pub(crate) async fn add(
         return Ok(Lookup::Unknown);
     };
     locked(&format!("ondemand:add:{slug}"), || async {
+        if Takedown::covers(&slug, target).await? {
+            return Ok(rejected(&slug, takedown::REASON));
+        }
         if let Some(lookup) = existing(&slug, config).await? {
             return Ok(lookup);
         }

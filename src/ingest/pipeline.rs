@@ -1,7 +1,9 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use context9_parser::{MAX_TITLE_CHARS, ParseOptions, SnippetKind, clean};
+use std::collections::BTreeMap;
+
+use context9_parser::{MAX_TITLE_CHARS, ParseOptions, ParsedDoc, SnippetKind, clean};
 use laravel::db::{self, values};
 use laravel::model::{create, update};
 use laravel::{task, workflow};
@@ -17,9 +19,12 @@ use crate::ingest::source::{self, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
 use crate::ingest::{files, license, register};
 use crate::models::{
-    Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionState,
+    Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, Takedown,
+    VersionState, takedown,
 };
+use crate::ondemand::status;
 use crate::retrieval::trust;
+use crate::safety::{self, Flag};
 use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -52,6 +57,10 @@ pub struct Staged {
     /// written to the version on finalize.
     #[serde(default = "configured_space")]
     pub embedding_space: String,
+    /// How many snippets the screen flagged, by kind; the library's counts once the default
+    /// version's run finalizes.
+    #[serde(default)]
+    pub flags: BTreeMap<String, u64>,
 }
 
 /// For a run staged before the space was recorded: it hashed in the bare model, which is the space
@@ -96,6 +105,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         .delete()
         .await?;
 
+    refuse_withdrawn(&library, &version).await?;
     if !version.is_default && matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
         return Err(workflow::fatal(laravel::Error::msg(
             "the library is disallowed or moved by its owner",
@@ -164,9 +174,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         ),
         None => (library.config.clone(), library.rules.clone()),
     };
-    // The source's title and description are the owner's text: Postgres refuses NUL, and the title
-    // is one line of a `string` column. An on-demand library keeps its repository's name, so its
-    // owner cannot title it after another library.
+    // The source's title and description are the owner's text: the description is screened as
+    // snippets are (a NUL shown as the parser shows it), and the title is one line of a `string`
+    // column. An on-demand library keeps its repository's name, so its owner cannot title it after
+    // another library.
     let title = fetch
         .title
         .as_deref()
@@ -175,7 +186,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     let description = fetch.description.clone().unwrap_or(fresh.description);
     update!(library {
         title: title.unwrap_or(fresh.title),
-        description: description.replace('\0', "\u{FFFD}"),
+        description: safety::screen(&description.replace('\0', "\u{FFFD}")).text,
         license: fetch.license.clone().or(fresh.license),
         stars: fresh.stars,
         repo_created_at: fresh.repo_created_at,
@@ -275,7 +286,7 @@ pub fn licence_refusal(
 }
 
 /// Deletes every version's documents and marks the library `Disallowed`, keeping `config`.
-async fn withdraw(library: &mut Library, config: Option<serde_json::Value>) -> laravel::Result<()> {
+pub(crate) async fn withdraw(library: &mut Library, config: Option<serde_json::Value>) -> laravel::Result<()> {
     let versions = LibraryVersion::query().filter(LibraryVersion::library_id.eq(library.id));
     // Snippets cascade with their documents.
     Document::query()
@@ -394,12 +405,14 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
             let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
             let (format, path) = (file.format, file.path.clone());
-            // Reading and parsing hostile input is blocking work, kept off the worker's async thread.
-            let (content_hash, parsed) = task::spawn_blocking(move || -> laravel::Result<_> {
+            // Reading, parsing and screening hostile input is blocking work, kept off the worker's
+            // async thread.
+            let (content_hash, parsed, flags) = task::spawn_blocking(move || -> laravel::Result<_> {
                 let bytes = files::read_bounded(&abs, max_bytes)?;
                 let text = String::from_utf8_lossy(&bytes);
-                let parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
-                Ok((sha256(&bytes), parsed))
+                let mut parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
+                let flags = screen_parsed(&mut parsed);
+                Ok((sha256(&bytes), parsed, flags))
             })
             .await??;
             if held + staged.snippets + parsed.snippets.len() as u64 > config.max_library_snippets {
@@ -453,6 +466,9 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
                     .collect();
                 db::table("snippets").insert(rows).await?;
             }
+            for flag in flags {
+                *staged.flags.entry(flag.as_str().to_owned()).or_default() += 1;
+            }
             staged.documents += 1;
             staged.snippets += parsed.snippets.len() as u64;
             staged.tokens += parsed
@@ -491,6 +507,8 @@ pub async fn embed(version_id: u64, staged: &Staged) -> laravel::Result<Embedded
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     let library_id = db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
+        let mut library = Library::find_or_fail(version.library_id).await?;
+        refuse_withdrawn(&library, &version).await?;
         if staged.unchanged {
             update!(version {
                 state: VersionState::Finalized,
@@ -515,7 +533,6 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             .await?;
         }
         // The owner's `disallow` or `redirect` stands until a run finds it gone.
-        let mut library = Library::find_or_fail(version.library_id).await?;
         if !version.is_default {
             update!(library {
                 last_indexed_at: laravel::now()
@@ -540,6 +557,24 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
                 .delete()
                 .await?;
         }
+        // The library's flag counts are its default version's, as served.
+        if version.is_default && !staged.unchanged {
+            let id = library.id;
+            db::query!("DELETE FROM library_flags WHERE library_id = {id}")
+                .statement()
+                .await?;
+            let counts: Vec<_> = staged
+                .flags
+                .iter()
+                .map(|(kind, count)| {
+                    let count = i64::try_from(*count).unwrap_or(i64::MAX);
+                    values! { library_id: id, kind: kind.as_str(), count: count }
+                })
+                .collect();
+            if !counts.is_empty() {
+                db::table("library_flags").insert(counts).await?;
+            }
+        }
 
         let runs =
             IndexRun::query().filter(IndexRun::library_version_id.eq(version_id) & IndexRun::finished_at.is_null());
@@ -557,6 +592,46 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         laravel::report(error);
     }
     Ok(())
+}
+
+/// Whether the library is disallowed by an operator, the licence check or a cap, which only its
+/// removal ends; the owner's `disallow` is lifted by the first run that finds it gone.
+pub(crate) fn withdrawn(library: &Library) -> bool {
+    let by_owner = library.config.as_ref().and_then(|config| config.get("disallow"));
+    library.state == LibraryState::Disallowed && by_owner.and_then(serde_json::Value::as_bool) != Some(true)
+}
+
+/// Ends a run of a library taken down or [`withdrawn`], with the reason its lookups answer: before
+/// it fetches, and again before it serves, for a run already going when the library was withdrawn.
+async fn refuse_withdrawn(library: &Library, version: &LibraryVersion) -> laravel::Result<()> {
+    let reason = match Takedown::covers(&library.slug, &library.repo_url).await? {
+        true => takedown::REASON.to_owned(),
+        false if withdrawn(library) => status::reason(version.error.as_deref()),
+        false => return Ok(()),
+    };
+    Err(workflow::fatal(laravel::Error::msg(reason)))
+}
+
+/// Screens what the document will serve, in place ([`safety::screen`]): its title and each
+/// snippet's text. Returns each snippet's flags, a kind once per snippet.
+fn screen_parsed(parsed: &mut ParsedDoc) -> Vec<Flag> {
+    if let Some(title) = &mut parsed.title {
+        *title = safety::screen(title).text;
+    }
+    let mut flags = Vec::new();
+    for snippet in &mut parsed.snippets {
+        let mut found = Vec::new();
+        let texts = [&mut snippet.title, &mut snippet.description, &mut snippet.content];
+        for text in texts.into_iter().chain(snippet.code.as_mut()) {
+            let screened = safety::screen(text);
+            *text = screened.text;
+            found.extend(screened.flags);
+        }
+        found.sort();
+        found.dedup();
+        flags.extend(found);
+    }
+    flags
 }
 
 /// Marks the version's last run failed and deletes what it staged. The served generation, if

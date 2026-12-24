@@ -10,14 +10,14 @@ use crate::ondemand::request::{self, Lookup, NOT_ALLOWED};
 use crate::ondemand::{policy, source};
 use crate::submissions::Submitted;
 
-const NOT_FOUND: &str = "the repository does not exist or is not public";
+pub(super) const NOT_FOUND: &str = "the repository does not exist or is not public";
 
 /// The repository queued as on-demand would queue it, waiting for review, or refused. Only a
 /// GitHub repository is queued unreviewed, as the star floor is read from GitHub's API, and none
 /// while on-demand is off; a repository elsewhere waits for review unchecked.
 pub(super) async fn validate(repo: &Repo) -> laravel::Result<Submitted> {
     let config = OnDemand::current();
-    if !policy::slug_allowed(&repo.slug, &config) || !policy::host_allowed(&repo.url, &config) {
+    if !allowed(repo, &config) {
         return Ok(rejected(NOT_ALLOWED));
     }
     let named = match config.enabled && Host::from_url(&repo.url) == Host::GitHub {
@@ -50,6 +50,12 @@ pub(super) async fn validate(repo: &Repo) -> laravel::Result<Submitted> {
         Some(Lookup::Throttled { retry_after_seconds }) => Submitted::Throttled { retry_after_seconds },
         Some(Lookup::Busy | Lookup::Disabled) => Submitted::Busy,
     })
+}
+
+/// Whether the operator's policy lets the repository in: `ONDEMAND_HOSTS`, `ONDEMAND_DENY` and
+/// `ONDEMAND_ALLOW`.
+pub(super) fn allowed(repo: &Repo, config: &OnDemand) -> bool {
+    policy::slug_allowed(&repo.slug, config) && policy::host_allowed(&repo.url, config)
 }
 
 /// Whether a refusal is the repository's own (its licence, size, visibility, state) and so kept

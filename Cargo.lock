@@ -599,6 +599,7 @@ dependencies = [
  "laravel-mcp",
  "laravel-rust",
  "mimalloc",
+ "regex",
  "serde",
  "serde_json",
  "sha2",

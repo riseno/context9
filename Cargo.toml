@@ -29,6 +29,7 @@ laravel-crawler = { path = "crates/laravel-crawler" }
 laravel-mcp = { path = "crates/laravel-mcp" }
 laravel-rust = { version = "0.5", features = ["database-postgres", "ai"] }
 mimalloc = "0.1"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"

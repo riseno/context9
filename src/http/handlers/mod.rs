@@ -1,4 +1,5 @@
 pub mod account;
+pub mod admin;
 pub mod auth;
 pub mod context;
 pub mod feedback;
@@ -6,6 +7,7 @@ pub mod keys;
 pub mod libs;
 pub mod mcp;
 pub mod refresh;
+pub mod reports;
 pub mod repos;
 pub mod submissions;
 pub mod webhooks;

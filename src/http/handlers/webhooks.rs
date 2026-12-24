@@ -7,7 +7,7 @@ use sha2::Sha256;
 use super::ApiError;
 use crate::config::ingest::Ingest;
 use crate::ingest::refresh::{self, RunSummary};
-use crate::ingest::register;
+use crate::ingest::{pipeline, register};
 use crate::models::Library;
 
 /// Nearly every GitHub delivery fits (a large push can pass 256 KB); a larger body gets a `413`
@@ -25,8 +25,10 @@ struct Repository {
 }
 
 /// `POST /api/v2/webhooks/github`: a `push` checks the stored library's versions as the scheduled
-/// refresh would. The payload's SHA and ref are never trusted; only its repository URL names the
-/// library. Nothing is read before the signature verifies.
+/// refresh would, and one its owner disallowed or moved too, which the push may lift; one an
+/// operator, the licence check or a cap disallowed ([`pipeline::withdrawn`]) not at all. The
+/// payload's SHA and ref are never trusted; only its repository URL names the library. Nothing is
+/// read before the signature verifies.
 pub async fn github(request: Request) -> laravel::Result<(StatusCode, Json<Value>)> {
     let secret = Ingest::current().webhook_secret;
     if secret.is_empty() {
@@ -66,7 +68,8 @@ async fn push(body: &[u8]) -> laravel::Result<RunSummary> {
     let invalid = || ApiError::InvalidRequest("a push payload names its repository's `html_url`");
     let push: Push = serde_json::from_slice(body).map_err(|_| invalid())?;
     let repo = register::parse_repo(&push.repository.html_url).map_err(|_| invalid())?;
-    let Some(library) = Library::first_where(Library::slug.eq(repo.slug)).await? else {
+    let library = Library::first_where(Library::slug.eq(repo.slug)).await?;
+    let Some(library) = library.filter(|library| !pipeline::withdrawn(library)) else {
         return Ok(RunSummary::default());
     };
     let versions = library.versions().get().await?;

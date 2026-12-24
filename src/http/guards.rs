@@ -1,7 +1,9 @@
-use laravel::auth::RequestGuard;
+use laravel::auth::{Auth, RequestGuard};
 use laravel::container::singleton;
+use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
+use crate::config::production::Production;
 use crate::http::handlers::ApiError;
 use crate::http::middleware::throttle;
 use crate::models::{User, api_key};
@@ -41,4 +43,20 @@ pub(crate) const KEY_ID: &str = "api_key_id";
 /// The key the current request authenticated with, for code that has no request.
 pub fn current_key() -> Option<KeyId> {
     laravel::context::get_hidden(KEY_ID).map(KeyId)
+}
+
+/// Lets through a signed-in user whose GitHub id is in `OPERATOR_GITHUB_IDS`, read on each request
+/// and never kept in the session, so an id taken off the list stops at its first request after the
+/// restart; anyone else signed in gets a `403`. It runs after `Authenticate`, which sends a guest
+/// to sign in.
+#[middleware]
+pub async fn operator(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
+    let config = laravel::config();
+    let operators = &config.section::<Production>().operator_github_ids;
+    let user = auth.user().await?;
+    laravel::abort_unless(
+        user.is_some_and(|user| operators.contains(&user.github_id.to_string())),
+        403,
+    )?;
+    Ok(next.run(request).await)
 }
