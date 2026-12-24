@@ -74,6 +74,7 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
             "description": "A demo library.",
             "stargazers_count": 1200,
             "default_branch": "trunk",
+            "created_at": "2015-01-02T03:04:05Z",
             "license": { "key": "mit", "spdx_id": "MIT" }
         })),
     );
@@ -86,6 +87,7 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
             stars: Some(1200),
             default_branch: Some("trunk".into()),
             license: Some("MIT".into()),
+            created_at: Some("2015-01-02T03:04:05Z".parse()?),
             ..RepoMeta::default()
         }
     );
@@ -205,11 +207,13 @@ async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> larave
         stars: Some(9),
         default_branch: Some("trunk".into()),
         license: Some("MIT".into()),
+        created_at: Some("2015-01-02T03:04:05Z".parse()?),
         ..RepoMeta::default()
     };
     assert_eq!(pipeline::apply_metadata(&mut library, Ok(meta.clone())), None);
     assert_eq!(library.description, "Kept.", "an existing description stays");
     assert_eq!(library.stars, Some(9));
+    assert_eq!(library.repo_created_at, meta.created_at);
     assert_eq!(library.default_branch.as_deref(), Some("trunk"));
     library.description = String::new();
     pipeline::apply_metadata(&mut library, Ok(meta));

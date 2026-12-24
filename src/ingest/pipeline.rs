@@ -164,6 +164,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         description: description.replace('\0', "\u{FFFD}"),
         license: fetch.license.clone().or(fresh.license),
         stars: fresh.stars,
+        repo_created_at: fresh.repo_created_at,
         default_branch,
         config,
         rules
@@ -199,8 +200,8 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
     }
 }
 
-/// Fills the library from its host's metadata: the stars and the license, and the default branch
-/// and description where the library has none. A failure is a warning, never a failed run, and
+/// Fills the library from its host's metadata: the stars, the license and the repository's creation
+/// time, and the default branch and description where the library has none. A failure is a warning, never a failed run, and
 /// changes nothing.
 pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>) -> Option<String> {
     let Ok(metadata) = metadata else {
@@ -208,6 +209,9 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
     };
     if metadata.stars.is_some() {
         library.stars = metadata.stars;
+    }
+    if metadata.created_at.is_some() {
+        library.repo_created_at = metadata.created_at;
     }
     if library.default_branch.is_none() {
         library.default_branch = metadata.default_branch;

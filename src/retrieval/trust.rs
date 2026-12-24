@@ -15,6 +15,8 @@ pub struct Inputs {
     pub found_via: FoundVia,
     /// Days since the library was last indexed; `None`: never.
     pub last_indexed_days: Option<f64>,
+    /// Days since its repository was created; `None`: not known.
+    pub repo_age_days: Option<f64>,
     /// The default version's.
     pub snippets: i64,
     pub ratings: u32,
@@ -26,21 +28,23 @@ const MIN_RATINGS: u32 = 5;
 /// A network's ratings of a library that count, its newest, so one client cannot outvote others.
 const COUNTED_PER_NETWORK: i64 = 3;
 
-/// `3·stars + 2·provenance + 2·freshness + 1.5·snippets + 1.5·feedback`, each factor in [0, 1], so
-/// the score is in [0, 10]: stars and snippets on a log scale that is full at 50,000 and 1,000;
-/// provenance 1 for a library an operator added or a registry names, 0.4 for one a GitHub search
-/// or its ID found; freshness 1 within 90 days of the last index, falling to 0 at 730; feedback
-/// neutral until five ratings, then their mean drawn towards neutral by five neutral ones.
+/// `4.5·stars + 2·age + 1·snippets + 1.5·operator + 1·owner`, each factor in [0, 1], so the score
+/// is in [0, 10], weighted to what a library's owner cannot set: stars on a log scale full at
+/// 50,000; the repository's age, full at three years (0.5 while not known); snippets on a log
+/// scale full at 50, so a flood of short sections buys nothing; and 1 when an operator added it.
+/// What an owner can move is worth one point together: 0.4 when a registry names the repository,
+/// 0.3 freshness (full within a year of the last index, 0 at two years, so a push buys nothing
+/// but staying current) and 0.3 feedback (neutral until five ratings, then their mean drawn towards
+/// neutral by five neutral ones).
 pub fn score(inputs: &Inputs) -> f64 {
     let log = |count: i64, full: f64| unit((count.max(0) as f64).ln_1p() / full.ln_1p());
     let stars = inputs.stars.map_or(0.0, |stars| log(stars, 50_000.0));
-    let provenance = match inputs.found_via {
-        FoundVia::Operator | FoundVia::Registry => 1.0,
-        FoundVia::Search | FoundVia::Id => 0.4,
-    };
+    let age = inputs.repo_age_days.map_or(0.5, |days| unit(days / (3.0 * 365.0)));
+    let operator = f64::from(u8::from(inputs.found_via == FoundVia::Operator));
+    let registry = f64::from(u8::from(inputs.found_via == FoundVia::Registry));
     let freshness = inputs
         .last_indexed_days
-        .map_or(0.0, |days| unit((730.0 - days) / (730.0 - 90.0)));
+        .map_or(0.0, |days| unit((730.0 - days) / (730.0 - 365.0)));
     let feedback = match inputs.ratings {
         ratings if ratings < MIN_RATINGS => 0.5,
         ratings => {
@@ -48,7 +52,8 @@ pub fn score(inputs: &Inputs) -> f64 {
             unit((inputs.mean_rating / 5.0 * n + 0.5 * prior) / (n + prior))
         }
     };
-    3.0 * stars + 2.0 * provenance + 2.0 * freshness + 1.5 * log(inputs.snippets, 1000.0) + 1.5 * feedback
+    let owner = 0.4 * registry + 0.3 * freshness + 0.3 * feedback;
+    4.5 * stars + 2.0 * age + log(inputs.snippets, 50.0) + 1.5 * operator + owner
 }
 
 /// `value` within [0, 1], and NaN as 0.
@@ -88,6 +93,9 @@ pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
         found_via: library.found_via,
         last_indexed_days: library
             .last_indexed_at
+            .map(|at| at.diff_in_seconds(&now) as f64 / 86_400.0),
+        repo_age_days: library
+            .repo_created_at
             .map(|at| at.diff_in_seconds(&now) as f64 / 86_400.0),
         snippets,
         ratings: u32::try_from(ratings).unwrap_or(u32::MAX),

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use laravel::http::client::{self, reqwest, reqwest::Url};
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 use crate::config::ingest::Ingest;
@@ -60,9 +61,11 @@ pub struct RepoMeta {
     /// An SPDX identifier.
     pub license: Option<String>,
     pub archived: bool,
+    pub created_at: Option<Timestamp>,
 }
 
-/// The repository's description, stars, default branch and license from its host's public API.
+/// The repository's description, stars, default branch, license and creation time from its host's
+/// public API.
 /// Other hosts give `RepoMeta::default()` without any request. Callers treat an error as a warning.
 pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
     Ok(find(repo_url).await?.unwrap_or_default())
@@ -94,6 +97,7 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
         let text = value.as_str()?.trim();
         (!text.is_empty()).then(|| text.chars().take(500).collect())
     };
+    let created_at = |value: &Value| value.as_str().and_then(|at| at.parse().ok());
     Ok(Some(match host {
         Host::GitHub => RepoMeta {
             description: text(&body["description"]),
@@ -104,6 +108,7 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
                 .filter(|id| *id != "NOASSERTION")
                 .map(|id| license::known(id).unwrap_or(id).to_owned()),
             archived: body["archived"].as_bool().unwrap_or(false),
+            created_at: created_at(&body["created_at"]),
         },
         Host::GitLab => RepoMeta {
             description: text(&body["description"]),
@@ -113,12 +118,14 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
                 .as_str()
                 .and_then(license::known)
                 .map(str::to_owned),
+            created_at: created_at(&body["created_at"]),
             ..RepoMeta::default()
         },
         // Bitbucket has no stars and no license field.
         Host::Bitbucket | Host::Other => RepoMeta {
             description: text(&body["description"]),
             default_branch: text(&body["mainbranch"]["name"]),
+            created_at: created_at(&body["created_on"]),
             ..RepoMeta::default()
         },
     }))

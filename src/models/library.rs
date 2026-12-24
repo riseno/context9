@@ -99,6 +99,8 @@ pub struct Library {
     pub config: Option<serde_json::Value>,
     pub rules: Option<serde_json::Value>,
     pub last_indexed_at: Option<Timestamp>,
+    /// When its repository was created on its host; `None` until an index run read it.
+    pub repo_created_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

@@ -15,6 +15,7 @@ fn unknown() -> Inputs {
         stars: None,
         found_via: FoundVia::Search,
         last_indexed_days: None,
+        repo_age_days: None,
         snippets: 0,
         ratings: 0,
         mean_rating: 0.0,
@@ -106,6 +107,98 @@ fn score_properties() {
     };
     assert_eq!(score(rated(4)), score(unknown()));
     assert!(score(rated(50)) < score(unknown()));
+}
+
+/// The review's M3: bought stars, a flood of short sections, fresh pushes and the owner's own
+/// ratings no longer outscore an older, more starred library.
+#[test]
+fn what_an_owner_can_set_does_not_outscore_what_they_cannot() {
+    let squatter = Inputs {
+        stars: Some(100),
+        found_via: FoundVia::Registry,
+        last_indexed_days: Some(1.0),
+        repo_age_days: Some(30.0),
+        snippets: 1000,
+        ratings: 60,
+        mean_rating: 5.0,
+    };
+    let real = Inputs {
+        stars: Some(500),
+        found_via: FoundVia::Registry,
+        last_indexed_days: Some(365.0),
+        repo_age_days: Some(5.0 * 365.0),
+        snippets: 50,
+        ratings: 60,
+        mean_rating: 0.0,
+    };
+
+    assert!(
+        score(squatter) < score(real),
+        "{} against {}",
+        score(squatter),
+        score(real)
+    );
+    assert_eq!(reputation(Some(trust::score(&squatter))), "Low");
+    let flooded = Inputs {
+        stars: Some(0),
+        found_via: FoundVia::Registry,
+        last_indexed_days: Some(1.0),
+        snippets: 1000,
+        ..unknown()
+    };
+    assert_eq!(reputation(Some(trust::score(&flooded))), "Low", "{}", score(flooded));
+}
+
+/// Provenance, freshness and ratings, the inputs an owner can move, are worth one point together.
+#[test]
+fn owner_inputs_are_worth_one_point() {
+    let best = Inputs {
+        found_via: FoundVia::Registry,
+        last_indexed_days: Some(0.0),
+        ratings: 1000,
+        mean_rating: 5.0,
+        ..unknown()
+    };
+    let worst = Inputs {
+        found_via: FoundVia::Search,
+        last_indexed_days: Some(730.0),
+        ratings: 1000,
+        mean_rating: 0.0,
+        ..unknown()
+    };
+
+    let moved = score(best) - score(worst);
+    assert!((0.9..=1.0).contains(&moved), "{moved}");
+}
+
+#[test]
+fn age_counts_and_snippets_are_full_at_fifty() {
+    let aged = |days: f64| Inputs {
+        repo_age_days: Some(days),
+        ..unknown()
+    };
+    assert!(score(aged(30.0)) < score(aged(365.0)));
+    assert!(score(aged(365.0)) < score(aged(3.0 * 365.0)));
+    assert_eq!(score(aged(3.0 * 365.0)), score(aged(10.0 * 365.0)));
+    let snippets = |snippets: i64| Inputs { snippets, ..unknown() };
+    assert!(score(snippets(5)) < score(snippets(50)));
+    assert_eq!(score(snippets(50)), score(snippets(10_000)));
+}
+
+#[laravel::test]
+async fn recompute_reads_the_repository_age(_app: Application) -> laravel::Result<()> {
+    let mut scores = Vec::new();
+    for created in ["2012-01-01T00:00:00Z", "2026-12-01T00:00:00Z"] {
+        let library = create!(Library::factory() {
+            stars: 500,
+            repo_created_at: created.parse::<laravel::time::Timestamp>()?,
+        })
+        .await?;
+        scores.push(trust::recompute(library.id).await?);
+    }
+
+    assert!(scores[0] > scores[1], "{scores:?}");
+    Ok(())
 }
 
 #[test]
