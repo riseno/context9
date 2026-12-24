@@ -27,6 +27,8 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 13 | B1 | tune | hit@5 / MRR | 0.877 / 0.741 (after Task 9) | 0.877 / 0.741 (`RETRIEVAL_CANDIDATES=100`, the rest unchanged) | `eval:run --out eval/runs/t13.json` |
 | 2026-12-23 | 13 | B1 | holdout | hit@5 / MRR | 0.857 / 0.715 | 0.857 / 0.715 | same |
 | 2026-12-23 | 13 | B1 | non-version questions | history share / token waste | 0.134 / 0.936 | 0.066 / 0.937; p50 285 ms, p95 1054 ms | same |
+| 2026-12-24 | 14 (P9) | B1, enriched copy | the 96 questions both arms score | hit@5 / MRR / waste | 0.885 / 0.762 / 0.934 (without) | 0.688 / 0.548 / 0.950 (with llama3.2; 31 more questions lose their expected section to a rewritten title) | `eval:run --out eval/runs/t14-with.json` on `context9_eval_enrich` |
+| 2026-12-24 | 14 (P9) | B1 | all 12 libraries | re-index time | 57 s (without) | 4,376 s (with): removed, `DECISIONS.md` | `library:reindex <slug> --sync` per library |
 
 ## Runs
 

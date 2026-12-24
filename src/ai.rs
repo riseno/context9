@@ -11,10 +11,8 @@ use laravel::http::client::reqwest::Url;
 use laravel::time::ToSpan;
 
 use crate::config::embeddings::Embeddings;
-use crate::config::enrich::Enrichment;
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
-pub const ENRICHMENT_PROVIDER: &str = "enrichment";
 
 /// What a text is, for models that embed documents and queries differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,8 +22,7 @@ pub enum Input {
 }
 
 /// Adds the embeddings server as the provider `embeddings` and makes it the default for
-/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), and the enrichment
-/// model as `enrichment` when it is enabled.
+/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out).
 pub fn register(ai: &mut Ai, env: &Env) {
     let config = Embeddings::from_env(env);
     ai.add_provider(
@@ -35,33 +32,20 @@ pub fn register(ai: &mut Ai, env: &Env) {
             .embedding_model(config.model),
     );
     ai.default_embeddings = EMBEDDINGS_PROVIDER.to_owned();
-
-    let enrichment = Enrichment::from_env(env);
-    if enrichment.enabled {
-        ai.add_provider(
-            ENRICHMENT_PROVIDER,
-            OpenAiCompatible::new(enrichment.url)
-                .api_key(enrichment.api_key)
-                .default_model(enrichment.model),
-        );
-    }
 }
 
 /// Lifts the HTTP client's limit per request (30 seconds by default) off requests to the
-/// embeddings and enrichment servers. The framework bounds an AI call with a total timeout only,
+/// embeddings server. The framework bounds an AI call with a total timeout only,
 /// and a CPU server can take longer than 30 seconds for one batch.
 pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
     let Ok(url) = request.url() else {
         return request;
     };
     // Parsed like the request's URL, so `LOCALHOST` or an explicit default port still matches.
-    let ours = [Embeddings::current().url, Enrichment::current().url]
-        .iter()
-        .filter_map(|base| Url::parse(base).ok())
-        .any(|base| {
-            url.as_str()
-                .starts_with(&format!("{}/", base.as_str().trim_end_matches('/')))
-        });
+    let ours = Url::parse(&Embeddings::current().url).is_ok_and(|base| {
+        url.as_str()
+            .starts_with(&format!("{}/", base.as_str().trim_end_matches('/')))
+    });
     match ours {
         true => request.timeout(0.seconds()),
         false => request,

@@ -72,12 +72,11 @@ Workspace crates:
 Ingestion (workflow `IndexLibraryVersion`, one run per library version):
 1. **Resolve**: ref to commit SHA (`git ls-remote`); skip if SHA unchanged.
 2. **Fetch and parse** (one step, one worker): shallow, blobless, sparse clone via `laravel::process`; apply `context9.json` filters; parse in `task::spawn_blocking`; write `documents` + staged `snippets` rows. Everything after this reads the DB only, since workflow steps can resume on another worker.
-3. **Enrich** (optional, M3): local LLM adds titles and descriptions to snippets that lack good ones.
-4. **Embed**: a job batch of ~64 snippets per job calls the embeddings server; the workflow `wait_for`s the batch's `finally` callback.
-5. **Finalize**: in one transaction, flip the version to `finalized` and delete the previous generation's snippets. Readers never see a half-indexed version.
+3. **Embed**: a job batch of ~64 snippets per job calls the embeddings server; the workflow `wait_for`s the batch's `finally` callback.
+4. **Finalize**: in one transaction, flip the version to `finalized` and delete the previous generation's snippets. Readers never see a half-indexed version.
 Unique jobs (`#[job(unique)]`) stop duplicate indexing of one version. Failures keep the previous finalized generation serving.
 
-**Deterministic extraction first, LLM second.** Context7 uses an LLM to extract titled snippets. Docs are already structured: a snippet is a fenced code block plus its heading path and the prose paragraph before it, or a prose section ("info" snippet). That costs nothing and is reproducible. A local LLM is an optional enrichment step (M3) and is kept only if the eval (M4) shows it helps.
+**Deterministic extraction first, LLM second.** Context7 uses an LLM to extract titled snippets. Docs are already structured: a snippet is a fenced code block plus its heading path and the prose paragraph before it, or a prose section ("info" snippet). That costs nothing and is reproducible. A local LLM enrichment step was built in M3 and dropped in M4, as the eval showed it hurt (`docs/eval/DECISIONS.md`).
 
 Retrieval (`query-docs`):
 1. Resolve `libraryId` + `version` (exact, then closest: same major for ranges like `^15.4.3`, else default). The response says which version it served.
@@ -99,7 +98,7 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 | Queue | `database` driver (Postgres) | No Redis to run. Move to Redis only if job throughput needs it |
 | Embeddings | Any OpenAI-compatible `/v1/embeddings` server. Default: open-weights model on CPU through Ollama or llama.cpp. Candidate: `nomic-embed-text` v1.5 (768-d, Apache-2.0), or a 384-d `bge-small` if storage matters (decided: 768-d, see §7) | Zero per-token cost; hosted APIs stay swappable by URL |
 | Reranker (M4) | Cross-encoder (`bge-reranker` family) behind an HTTP `/rerank` (TEI-style) | Optional, off by default, degrades gracefully |
-| LLM enrichment (M3, optional) | Small local instruct model via Ollama's OpenAI-compatible chat endpoint | No paid dependency; skippable |
+| LLM enrichment | Removed in M4: on the eval it lost hit@5 and MRR and cost up to 100 times a re-index (`docs/eval/DECISIONS.md`) | — |
 | Git | `git` CLI through `laravel::process` | Simplest, battle-tested; no libgit2/gix build weight |
 | MCP | `laravel-mcp`: own dispatch (extracted from `origin/src/mcp`, handles protocol versions) or `rmcp` underneath. Decide in T11 | rmcp is the official SDK and already used by `k8s-mcp`; Origin's code already implements the newest protocol revision |
 | CLI | `clap` + `reqwest`/rustls in `context9-cli` | Small client binary, no DB |
@@ -115,7 +114,7 @@ All keys are `bigint` identities. `*_at` are timestamps.
 - **libraries**: `slug` unique (`/org/project`), `kind` (git|website|llmstxt|openapi), `title`, `description`, `repo_url`, `host`, `default_branch`, `license`, `stars`, `trust_score`, `state` (queued|active|disallowed|redirect), `redirect_to`, `config` jsonb (parsed `context9.json`), `rules` jsonb, `description_embedding vector(N)`, `claimed_by`, `last_indexed_at`.
 - **library_versions**: `library_id`, `label` (`latest`, `v15.4.3`), `git_ref`, `commit_sha`, `is_default`, `source` (default|config|operator), `state` (queued|indexing|finalized|error), `error`, `total_snippets`, `total_tokens`, `generation` (int, for atomic swap), `indexed_at`, `checked_at` and `check_failures` (refresh). Unique (`library_id`, `label`).
 - **documents**: `library_version_id`, `path`, `url`, `kind` (md|mdx|rst|html|ipynb|openapi|llms), `content_hash`, `bytes`, `title`.
-- **snippets**: `library_version_id`, `document_id`, `generation`, `kind` (code|info), `title`, `description`, `language`, `code` null, `content`, `source_url`, `token_count`, `position`, `content_hash`, `embed_hash`, `enriched`, `tsv tsvector` (generated, GIN), `embedding vector(N)` null until embedded, `quality` smallint. Indexes: btree (`library_version_id`, `generation`), GIN on `tsv`; HNSW added in M4.
+- **snippets**: `library_version_id`, `document_id`, `generation`, `kind` (code|info), `title`, `description`, `language`, `code` null, `content`, `source_url`, `token_count`, `position`, `content_hash`, `embed_hash`, `tsv tsvector` (generated, GIN), `embedding vector(N)` null until embedded, `quality` smallint. Indexes: btree (`library_version_id`, `generation`), GIN on `tsv`; HNSW added in M4.
 - **Embedding reuse** (M3, instead of an `embedding_cache` table): `snippets.embed_hash` is the SHA-256 of the model, the document prefix and the embedded text, and a staged snippet copies the vector of any snippet with the same hash. Re-indexing and new versions embed only changed snippets; vectors live only in `snippets`, so nothing needs evicting.
 - **index_runs**: `library_version_id`, `workflow_run_id`, `stage`, `stats` jsonb, `error`, `started_at`, `finished_at`. Feeds the library status page.
 - **submissions** (M5): `url`, `submitted_by`/`ip_hash`, `status` (pending|accepted|rejected), `reason`.
@@ -159,7 +158,7 @@ Levers: response cache keyed on (library, version, query hash) behind a free CDN
 
 **Community-submitted libraries.** Submission without an operator is on-demand ingestion (T42): an agent asking for a library nobody added queues it, through the same checks (public repo on an allowed host, OSI licence, has docs, size caps), per-network and global hourly limits and a cap on pending runs. `POST /v2/add/repo/*` stays operator-only until a web form (T32, T33) feeds the same validation step, then the queue. Owners steer parsing with `context9.json`/`context7.json`. Moderation queue plus report/takedown (`disallow`). Seed corpus from package-registry top lists (T39). Funding for infra via GitHub Sponsors/OpenCollective; nothing is gated on it.
 
-**Safety of ingesting arbitrary input** (applies to T06, T17, T19, T33): `git` with hooks disabled, no submodules, `GIT_TERMINAL_PROMPT=0`, size and time caps, never execute repo content; SSRF guard (block private/link-local ranges, re-check after redirects) for crawler and git URLs; treat `rules` and snippet text as untrusted (they reach agents, so prompt-injection screening and a report path are required); LLM enrichment prompts must not obey document content.
+**Safety of ingesting arbitrary input** (applies to T06, T17, T19, T33): `git` with hooks disabled, no submodules, `GIT_TERMINAL_PROMPT=0`, size and time caps, never execute repo content; SSRF guard (block private/link-local ranges, re-check after redirects) for crawler and git URLs; treat `rules` and snippet text as untrusted (they reach agents, so prompt-injection screening and a report path are required).
 
 ## 6. Task breakdown
 
@@ -233,7 +232,7 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T24 Scheduled refresh.** Goal: docs stay current. Scope: scheduler task that compares `ls-remote` SHA, cadence by popularity tier, `POST /v1/refresh`, GitHub webhook endpoint (signature-verified), docs for a GitHub Action. Deps: T08, T22. Done when: tests for cadence and no-op on unchanged SHA; webhook signature tests.
 
-**T25 Optional LLM enrichment.** Goal: better titles/descriptions where the deterministic ones are weak. Scope: `laravel-ai` chat client (OpenAI-compatible), batch job, hardened prompt that ignores instructions in docs, output validation, cache by content hash, feature flag. Deps: T07, T08. Done when: runs against a local model on a fixture; keep/drop decided with T26 numbers. Status after M3: built behind `ENRICH_ENABLED` (off by default) through `laravel-rust`'s `ai` feature; keep or drop waits on T26's numbers.
+**T25 Optional LLM enrichment.** Goal: better titles/descriptions where the deterministic ones are weak. Scope: `laravel-ai` chat client (OpenAI-compatible), batch job, hardened prompt that ignores instructions in docs, output validation, cache by content hash, feature flag. Deps: T07, T08. Done when: runs against a local model on a fixture; keep/drop decided with T26 numbers. Status after M3: built behind `ENRICH_ENABLED` (off by default) through `laravel-rust`'s `ai` feature. Removed in M4 on T26's numbers (`docs/eval/DECISIONS.md`).
 
 ### M4: ranking quality
 
@@ -290,7 +289,7 @@ Parallelism after T01: T02, T03, T05, T06, T07, T11 are independent; T04 follows
 7. **Local mode.** Postgres via `docker compose`; no SQLite mode (T41 is dropped).
 8. **Out of scope.** Experimental code tools, diff/upgrade guides, Docs7/Ask sites, private-repo indexing.
 9. **Visibility.** The repo stays private/local until M5 is done. The Creator reviews M1 before work continues.
-10. **Extraction.** Deterministic extraction is the default; LLM enrichment only if the M4 eval proves it helps.
+10. **Extraction.** Deterministic extraction only: the M4 eval dropped LLM enrichment (`docs/eval/DECISIONS.md`).
 11. **Toolchain.** Rust 1.99 and `laravel-rust` 0.4 accepted.
 
 The M1 implementation plan is `docs/superpowers/plans/2026-12-23-context9-m1.md`.
