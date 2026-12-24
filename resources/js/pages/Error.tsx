@@ -38,18 +38,10 @@ function explain({ error, retryAfter }: Props): string {
 
 export default function Error(props: Props) {
     return (
-        <div className="flex min-h-screen items-center justify-center bg-white px-6 text-[#1b1b18]">
-            <main className="flex flex-col items-center gap-4 text-[#706f6c]">
-                <div className="flex items-center gap-4">
-                    <span className="border-r border-[#1b1b18]/10 pr-4 text-lg font-medium text-[#1b1b18]">
-                        {props.error.status}
-                    </span>
-                    <p className="text-sm">{explain(props)}</p>
-                </div>
-                <Link href="/" className="text-sm font-medium text-[#1b1b18] underline underline-offset-4">
-                    Go to the home page
-                </Link>
-            </main>
+        <div className="flex flex-col items-start gap-4">
+            <h1 className="font-serif text-5xl tabular-nums">{props.error.status}</h1>
+            <p className="text-lg text-muted">{explain(props)}</p>
+            <Link href="/">Go to the home page</Link>
         </div>
     );
 }

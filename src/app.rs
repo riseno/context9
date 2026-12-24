@@ -1,6 +1,7 @@
 use laravel::auth::social::Provider;
 use laravel::config::ai::Ai;
 use laravel::foundation::ApplicationBuilder;
+use laravel::head::Head;
 use laravel::http::client::Client;
 use laravel::inertia::props;
 use laravel::prelude::*;
@@ -32,6 +33,13 @@ pub fn configure() -> ApplicationBuilder {
         .with_schema(laravel::db::schema!("database/schema"))
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
+        })
+        .with_head(|head, _| {
+            head.defaults(
+                Head::new().title_template("%s · context9").description(
+                    "Up-to-date documentation of open-source libraries, served to coding agents over MCP.",
+                ),
+            );
         })
         .with_routing(|routing, _| {
             routing

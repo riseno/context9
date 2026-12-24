@@ -267,7 +267,7 @@ async fn disallow_ends_serving_at_once(app: Application) -> laravel::Result<()> 
         .form([("reason", reason)])
         .await
         .assert_redirect_to("/admin/queue")
-        .assert_session_has("status", "/acme/demo is disallowed.");
+        .assert_session_has("inertia.flash_data", json!({ "status": "/acme/demo is disallowed." }));
 
     let results = app.get(search).await.json()["results"].clone();
     assert!(

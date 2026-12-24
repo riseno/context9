@@ -3,7 +3,6 @@ use laravel::container::singleton;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
-use crate::config::production::Production;
 use crate::http::handlers::ApiError;
 use crate::http::middleware::throttle;
 use crate::models::{User, api_key};
@@ -51,12 +50,7 @@ pub fn current_key() -> Option<KeyId> {
 /// to sign in.
 #[middleware]
 pub async fn operator(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
-    let config = laravel::config();
-    let operators = &config.section::<Production>().operator_github_ids;
     let user = auth.user().await?;
-    laravel::abort_unless(
-        user.is_some_and(|user| operators.contains(&user.github_id.to_string())),
-        403,
-    )?;
+    laravel::abort_unless(user.is_some_and(|user| user.is_operator()), 403)?;
     Ok(next.run(request).await)
 }

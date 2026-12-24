@@ -33,7 +33,8 @@ pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     let profile = match social::user(Provider::GITHUB).await {
         Ok(profile) => profile,
         Err(social::Error::Denied) => {
-            return Ok(Redirect::to("/").with("status", "GitHub login was cancelled."));
+            inertia::flash("status", "GitHub login was cancelled.")?;
+            return Ok(Redirect::to("/"));
         }
         Err(error) => return Err(error.into()),
     };

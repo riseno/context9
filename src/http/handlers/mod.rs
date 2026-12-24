@@ -6,12 +6,12 @@ pub mod feedback;
 pub mod keys;
 pub mod libs;
 pub mod mcp;
+pub mod pages;
 pub mod refresh;
 pub mod reports;
 pub mod repos;
 pub mod submissions;
 pub mod webhooks;
-pub mod welcome;
 
 use context9_core::{LibraryIdError, NOT_FOUND_TEXT};
 use laravel::errors::Status;

@@ -1,12 +1,29 @@
 use laravel::auth::Authenticate;
+use laravel::head::Head;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::guards;
-use crate::http::handlers::{account, admin, auth, keys, web_not_found, welcome};
+use crate::http::handlers::{account, admin, auth, keys, pages, web_not_found};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.middleware(pages::throttle_pages).group(|route| {
+        route.get("/", pages::home).with_head(
+            Head::new()
+                .exact_title("context9 · library docs for coding agents")
+                .description("Search the libraries context9 serves and connect your coding agent to it over MCP."),
+        );
+        route.get("/about", pages::about).with_head(
+            Head::new()
+                .title("About")
+                .description("What context9 is, what it indexes, how its limits work, and what logging in is for."),
+        );
+        route.get("/takedown", pages::takedown).with_head(
+            Head::new()
+                .title("Takedown policy")
+                .description("How the owner of a project has its documentation removed from context9."),
+        );
+    });
 
     route.middleware(auth::throttle_logins).group(|route| {
         route.get("/auth/github/redirect", auth::redirect);
@@ -17,7 +34,9 @@ pub fn routes(route: &mut Router) {
     route
         .middleware((Authenticate, Throttle::per_minute(60).bucket("account")))
         .group(|route| {
-            route.get("/account", account::show);
+            route
+                .get("/account", account::show)
+                .with_head(Head::new().title("Account"));
             // Each key made is a row that stays once revoked. Revoking stays open, for a leaked key.
             route
                 .post("/account/keys", keys::store)

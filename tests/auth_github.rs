@@ -108,7 +108,7 @@ async fn denied_goes_home_with_a_message(app: Application) {
     app.get("/auth/github/callback")
         .await
         .assert_redirect_to("/")
-        .assert_session_has("status", "GitHub login was cancelled.")
+        .assert_session_has("inertia.flash_data", json!({ "status": "GitHub login was cancelled." }))
         .assert_guest();
     app.assert_database_empty("users").await;
 }

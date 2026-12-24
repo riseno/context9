@@ -1,3 +1,4 @@
+use laravel::inertia;
 use laravel::prelude::*;
 use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
@@ -98,11 +99,13 @@ fn answer(request: &Request, done: laravel::Result<String>, state: &str, did: &s
     let wants_json = request.wants_json();
     match done {
         Ok(slug) if wants_json => Ok(Json(json!({ "state": state, "libraryId": slug })).into_response()),
-        Ok(slug) => Ok(Redirect::back()
-            .with("status", format!("{slug} {did}."))
-            .into_response()),
+        Ok(slug) => {
+            inertia::flash("status", format!("{slug} {did}."))?;
+            Ok(Redirect::back().into_response())
+        }
         Err(error) if !wants_json && error.is::<Refused>() => {
-            Ok(Redirect::back().with("status", error.to_string()).into_response())
+            inertia::flash("status", error.to_string())?;
+            Ok(Redirect::back().into_response())
         }
         Err(error) => Err(error),
     }

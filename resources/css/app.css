@@ -23,9 +23,84 @@
     src: url('/fonts/instrument-serif.woff2') format('woff2');
 }
 
+/* One accent. Every text pair is AA or better in both schemes (ink 15:1, muted 6.8:1, accent 5.7:1
+   and up); `line` only separates, so form controls take `muted` for their edge. */
+:root {
+    color-scheme: light dark;
+    --page: oklch(98.6% 0.004 85);
+    --ink: oklch(23% 0.012 65);
+    --muted: oklch(46% 0.014 65);
+    --line: oklch(88% 0.008 80);
+    --surface: oklch(95.5% 0.006 85);
+    --accent: oklch(52% 0.165 38);
+    --on-accent: oklch(98.6% 0.004 85);
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --page: oklch(18% 0.008 65);
+        --ink: oklch(93% 0.008 80);
+        --muted: oklch(72% 0.012 75);
+        --line: oklch(31% 0.01 65);
+        --surface: oklch(22.5% 0.01 65);
+        --accent: oklch(75% 0.135 48);
+        --on-accent: oklch(18% 0.008 65);
+    }
+}
+
+@theme inline {
+    --color-page: var(--page);
+    --color-ink: var(--ink);
+    --color-muted: var(--muted);
+    --color-line: var(--line);
+    --color-surface: var(--surface);
+    --color-accent: var(--accent);
+    --color-on-accent: var(--on-accent);
+}
+
 @theme {
     --font-sans:
         'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
     --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+
+@layer base {
+    html {
+        background-color: var(--page);
+        color: var(--ink);
+        caret-color: var(--accent);
+        accent-color: var(--accent);
+    }
+
+    body {
+        font-family: var(--font-sans);
+        line-height: 1.6;
+    }
+
+    ::selection {
+        background-color: color-mix(in oklch, var(--accent) 30%, transparent);
+        color: var(--ink);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 2px;
+    }
+
+    a {
+        text-decoration-line: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.22em;
+    }
+
+    a:hover {
+        text-decoration-color: var(--accent);
+    }
+
+    code {
+        font-family: var(--font-mono);
+        font-size: 0.9em;
+    }
 }
