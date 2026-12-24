@@ -314,7 +314,7 @@ async fn library_snippet_cap_counts_every_version_and_generation(app: Applicatio
     assert_eq!(v1.state, VersionState::Error);
     assert_eq!(
         v1.error.as_deref(),
-        Some("library would hold more than 5 snippets across its versions")
+        Some("over the limit of 5 snippets across the library's versions")
     );
     assert_eq!(documents_of(v1.id).await?, 0);
     assert_eq!(snippets_of(latest.id).await?, 3);
@@ -349,7 +349,7 @@ async fn two_versions_staging_at_once_cannot_both_slip_under_the_cap(_app: Appli
         "{first:?} {second:?}"
     );
     let failed = first.err().or(second.err()).expect("one failed");
-    assert!(failed.to_string().contains("more than 5 snippets"), "{failed}");
+    assert!(failed.to_string().contains("over the limit of 5 snippets"), "{failed}");
     Ok(())
 }
 

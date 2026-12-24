@@ -12,7 +12,7 @@ use tokio::sync::Semaphore;
 
 use crate::ai::{self, Input};
 use crate::config::embeddings::Embeddings;
-use crate::models::Snippet;
+use crate::models::{IndexRun, Snippet};
 
 // ponytail: a character cap keeps CPU embedding time bounded; nomic-embed-text truncates at 2048 tokens anyway.
 pub const MAX_EMBED_CHARS: usize = 6000;
@@ -67,7 +67,8 @@ pub async fn reuse(version_id: u64, generation: i32) -> laravel::Result<u64> {
 /// last batch. A batch that fails is sent again in halves, down to one text, as a busy CPU server
 /// can take longer than the timeout for a batch of long snippets. Past `EMBEDDINGS_SLICE_SECONDS`
 /// it stops after a batch with `more` set. Reuse runs before every batch, so a text repeated
-/// within the run is embedded once.
+/// within the run is embedded once. Each saved batch touches the version's unfinished run, which
+/// tells the on-demand status the run is moving.
 pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<Embedded> {
     let config = Embeddings::current();
     let slice = Duration::from_secs(config.slice_seconds);
@@ -114,5 +115,8 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
             update!(snippet { embedding: vector }).await?;
             counts.embedded += 1;
         }
+        let runs =
+            IndexRun::query().filter(IndexRun::library_version_id.eq(version_id) & IndexRun::finished_at.is_null());
+        update!(runs { stage: "embed" }).await?;
     }
 }

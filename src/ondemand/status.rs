@@ -1,5 +1,6 @@
 //! Where a library stands on its way to being served, and what an agent is told meanwhile.
 
+use laravel::db;
 use laravel::time::Timestamp;
 
 use crate::config::ondemand::OnDemand;
@@ -15,8 +16,9 @@ pub enum Status {
     Ready,
     /// Queued or indexing, nothing served yet.
     Pending { eta_seconds: u64 },
-    /// The first run failed, and the next lookup after the retry delay starts another; or it has
-    /// not moved for three times `ONDEMAND_STALE_MINUTES`, and the requeue starts it once it is lost.
+    /// The first run failed, and the next lookup after the retry delay starts another; or neither
+    /// it nor any on-demand run has moved for three times `ONDEMAND_STALE_MINUTES`, and the requeue
+    /// starts it once it is lost.
     Failed { reason: String, retry_in_seconds: u64 },
     /// The first run failed and the retry delay has passed.
     RetryDue,
@@ -59,13 +61,31 @@ pub async fn status_of(slug: &str) -> laravel::Result<Option<Status>> {
     // Nothing has moved for three requeue windows: telling the agent to ask again in 15 seconds
     // would keep it polling a queue nobody works.
     let stale_seconds = config.stale_minutes.saturating_mul(60);
-    if seconds_since(version.updated_at) > stale_seconds.saturating_mul(3) {
+    if seconds_since(last_moved(&version).await?) > stale_seconds.saturating_mul(3) {
         return Ok(Some(Status::Failed {
             reason: "the indexer is not running".to_owned(),
             retry_in_seconds: stale_seconds,
         }));
     }
     Ok(Some(pending(version.created_at)))
+}
+
+/// The latest of the version's last change and the last move of any on-demand run (its start,
+/// each batch its embedding saves, its end): a long run moves itself, and a version waiting on the
+/// `ondemand` queue moves with the runs ahead of it, so either is pending while the worker works.
+// ponytail: reads every on-demand run's `updated_at`; ceiling: index_runs in the hundreds of
+// thousands, then index `updated_at` or prune finished runs.
+async fn last_moved(version: &LibraryVersion) -> laravel::Result<Timestamp> {
+    let run: Option<Timestamp> = db::query!(
+        "SELECT max(r.updated_at) FROM index_runs r
+         JOIN library_versions v ON v.id = r.library_version_id
+         JOIN libraries l ON l.id = v.library_id
+         WHERE l.origin = 'on_demand'"
+    )
+    .scalar::<Option<Timestamp>>()
+    .await?
+    .flatten();
+    Ok(run.map_or(version.updated_at, |run| run.max(version.updated_at)))
 }
 
 fn pending(since: Timestamp) -> Status {

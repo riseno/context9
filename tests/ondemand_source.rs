@@ -540,7 +540,11 @@ async fn a_host_left_out_of_the_setting_is_dropped(_app: Application) -> laravel
     Ok(())
 }
 
-#[laravel::test]
+fn with_llmstxt() -> Application {
+    app::testing::configure().with_env("ONDEMAND_LLMSTXT", "true").create()
+}
+
+#[laravel::test(app = with_llmstxt)]
 async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()> {
     let _http = registries(
         client::fake()

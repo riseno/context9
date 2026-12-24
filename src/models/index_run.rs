@@ -13,6 +13,8 @@ pub struct IndexRun {
     pub error: Option<String>,
     pub started_at: Timestamp,
     pub finished_at: Option<Timestamp>,
+    /// When the run last moved; set on every write, as each batch its embedding saves.
+    pub updated_at: Option<Timestamp>,
 
     #[belongs_to]
     pub library_version: BelongsTo<LibraryVersion>,

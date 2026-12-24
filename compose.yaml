@@ -102,6 +102,17 @@ services:
     volumes: *app-volumes
     depends_on: *app-depends-on
 
+  # On-demand libraries' runs, one at a time, so lookups never hold the operator's worker.
+  worker-ondemand:
+    profiles: ["app"]
+    image: context9
+    restart: unless-stopped
+    command: ["queue:work", "--queue=ondemand", "--concurrency=1"]
+    env_file: .env
+    environment: *app-environment
+    volumes: *app-volumes
+    depends_on: *app-depends-on
+
   scheduler:
     profiles: ["app"]
     image: context9

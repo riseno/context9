@@ -39,7 +39,7 @@ pub async fn add(
             Err(invalid) => return Err(laravel::Error::msg(invalid.to_string())),
         };
     console.info(format!("Added {}.", library.slug));
-    index(IndexLibraryVersion::new(version.id), sync, console).await
+    index(IndexLibraryVersion::new(version.id), &library, sync, console).await
 }
 
 /// Index a library's default version again, even when its source has not changed.
@@ -57,7 +57,7 @@ pub async fn reindex(
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
         .first_or_fail()
         .await?;
-    index(IndexLibraryVersion::forced(version.id), sync, console).await
+    index(IndexLibraryVersion::forced(version.id), &library, sync, console).await
 }
 
 /// Check every version of a library for a new commit now, and start runs for those that moved.
@@ -129,7 +129,7 @@ pub async fn version_add(
         .await
         .map_err(version_error)?;
     console.info(format!("Added {} {}.", library.slug, version.label));
-    index(IndexLibraryVersion::new(version.id), sync, console).await
+    index(IndexLibraryVersion::new(version.id), &library, sync, console).await
 }
 
 /// Remove a version of a library with its snippets; `latest` stays.
@@ -175,7 +175,7 @@ pub async fn version_discover(
             .await
             .map_err(version_error)?;
         console.info(format!("Added {} {tag}.", library.slug));
-        index(IndexLibraryVersion::new(version.id), sync, console).await?;
+        index(IndexLibraryVersion::new(version.id), &library, sync, console).await?;
     }
     Ok(())
 }
@@ -192,13 +192,13 @@ async fn find(slug: &str) -> laravel::Result<Library> {
     Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await
 }
 
-async fn index(run: IndexLibraryVersion, sync: bool, console: &mut Console) -> laravel::Result<()> {
+async fn index(run: IndexLibraryVersion, library: &Library, sync: bool, console: &mut Console) -> laravel::Result<()> {
     let version_id = run.library_version_id;
-    let start = run.start();
+    let start = run.start_once(library.origin);
     let start = if sync { start.on_connection("sync") } else { start };
-    register::ensure_started(start.unique(format!("index.{version_id}")).await?, sync)?;
+    register::ensure_started(start.await?, sync)?;
     if !sync {
-        console.info("Indexing is queued; run `laravel queue:work --queue=indexing` to process it.");
+        console.info("Indexing is queued; run `laravel queue:work --queue=indexing,ondemand` to process it.");
         return Ok(());
     }
 

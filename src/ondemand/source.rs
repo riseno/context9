@@ -1,5 +1,5 @@
-//! Where an unknown library's documentation is: a repository a registry names, else an llms.txt
-//! on a registry's homepage, else a GitHub search hit.
+//! Where an unknown library's documentation is: a repository a registry names, else (with
+//! `ONDEMAND_LLMSTXT`) an llms.txt on a registry's homepage, else a GitHub search hit.
 
 use std::time::{Duration, Instant};
 
@@ -46,12 +46,12 @@ pub async fn resolve(name: &str) -> laravel::Result<Resolved> {
 
 /// Where the library `name` is, asking `registries` at once, within `ONDEMAND_RESOLVE_SECONDS` in
 /// all. Each registry speaks for its own ecosystem, so they never vote: of the repositories they
-/// name on an allowed host, the one [`pick`] picks. With none, the llms.txt of the
-/// homepage when one registry alone knows the name; and only for a name no registry knows, a
-/// GitHub search hit. A registry that fails or is still asking at half the time counts as one
-/// that does not know the name, so the stars of what the others named are read in the rest; but
-/// when nothing is found, any registry or GitHub API call that did not answer makes the answer
-/// [`Resolved::Unanswered`]. Reads only: nothing is stored here.
+/// name on an allowed host, the one [`pick`] picks. With none, the llms.txt of the homepage when
+/// one registry alone knows the name and `ONDEMAND_LLMSTXT` is on; and only for a name no
+/// registry knows, a GitHub search hit. A registry that fails or is still asking at half the time
+/// counts as one that does not know the name, so the stars of what the others named are read in
+/// the rest; but when nothing is found, any registry or GitHub API call that did not answer makes
+/// the answer [`Resolved::Unanswered`]. Reads only: nothing is stored here.
 pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Resolved> {
     let config = OnDemand::current();
     let bound = Duration::from_secs(config.resolve_seconds);
@@ -81,7 +81,9 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
             None => miss(registries_answered && stars_read),
         });
     }
-    if let [only] = found.as_slice() {
+    if config.llmstxt
+        && let [only] = found.as_slice()
+    {
         let homepage = only.homepage.as_deref().unwrap_or_default();
         if let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await {
             return Ok(Resolved::Found(Source::Llmstxt { url }));

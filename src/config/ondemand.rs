@@ -33,8 +33,8 @@ pub struct OnDemand {
     /// How long a name nothing was found for stays unknown.
     #[env("ONDEMAND_MISS_TTL_MINUTES", default = 60)]
     pub miss_ttl_minutes: u64,
-    /// How long a rejected repository stays rejected.
-    #[env("ONDEMAND_REJECT_TTL_HOURS", default = 168)]
+    /// How long a rejected library ID stays rejected, unless a setting it was refused under changes.
+    #[env("ONDEMAND_REJECT_TTL_HOURS", default = 24)]
     pub reject_ttl_hours: u64,
     /// How long the library a name was found to stand for, or its refusal, is remembered before
     /// the name is looked up again, so a wrong answer never sticks.
@@ -50,6 +50,19 @@ pub struct OnDemand {
     /// and an `/owner/name` ID's. The name stays from when only a search hit needed them.
     #[env("ONDEMAND_MIN_STARS_SEARCH", default = 100)]
     pub min_stars_search: i64,
+    /// The most snippets, documentation files and bytes of them a library added on demand may
+    /// hold; the `INGEST_MAX_*` cap stands where it is smaller. A first run over one withdraws the
+    /// library.
+    #[env("ONDEMAND_MAX_SNIPPETS", default = 5000)]
+    pub max_snippets: u64,
+    #[env("ONDEMAND_MAX_FILES", default = 500)]
+    pub max_files: usize,
+    #[env("ONDEMAND_MAX_BYTES", default = 20_000_000)]
+    pub max_bytes: u64,
+    /// Whether a registry homepage's llms.txt is indexed when no repository is found. Off: an
+    /// llms.txt has no licence to check and may be on any host.
+    #[env("ONDEMAND_LLMSTXT", default = false)]
+    pub llmstxt: bool,
     /// GitHub owners whose repositories need no stars: a registry still has to name the
     /// repository (or the caller its ID), and every other check applies. Their trust score is
     /// what their stars make it.
@@ -86,6 +99,10 @@ impl fmt::Debug for OnDemand {
             .field("stale_minutes", &self.stale_minutes)
             .field("min_stars_search", &self.min_stars_search)
             .field("trusted_owners", &self.trusted_owners)
+            .field("max_snippets", &self.max_snippets)
+            .field("max_files", &self.max_files)
+            .field("max_bytes", &self.max_bytes)
+            .field("llmstxt", &self.llmstxt)
             .field("github_token", &"[redacted]")
             .finish()
     }

@@ -103,12 +103,13 @@ async fn the_schedule_has_the_task(app: Application) {
 }
 
 /// Item 207: `workflow:recover` ran every five minutes and gave each run waiting its turn on a busy
-/// queue one more advance, 574 in three hours. It runs only once nothing waits on the queue.
+/// queue one more advance, 574 in three hours. It runs only once nothing waits on either index
+/// queue.
 #[laravel::test(app = database_queue)]
 async fn recovery_waits_for_the_queue_to_drain(_app: Application) -> laravel::Result<()> {
     assert!(workflows::indexing_queue_idle().await?);
     let (_, id) = version(LibraryOrigin::OnDemand, VersionState::Queued).await?;
-    IndexLibraryVersion::new(id).start().await?;
-    assert!(!workflows::indexing_queue_idle().await?);
+    IndexLibraryVersion::new(id).start_once(LibraryOrigin::OnDemand).await?;
+    assert!(!workflows::indexing_queue_idle().await?, "a lookup's run waits");
     Ok(())
 }

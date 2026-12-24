@@ -1,9 +1,14 @@
 use laravel::queue::Queueable;
 use laravel::time::ToSpan;
-use laravel::workflow::{Run, StepFailed, workflow};
+use laravel::workflow::{PendingStart, Run, Started, StepFailed, workflow};
 
 use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::pipeline;
+use crate::models::LibraryOrigin;
+
+/// The queue of on-demand libraries' runs, worked apart from `indexing` so a lookup's run never
+/// waits in front of an operator's.
+pub const ONDEMAND_QUEUE: &str = "ondemand";
 
 /// Indexes one library version: fetch and parse, embed, then swap the served generation. Steps
 /// record only counts, since a later step may run on another worker without the checkout.
@@ -27,6 +32,17 @@ impl IndexLibraryVersion {
         Self {
             library_version_id,
             force: true,
+        }
+    }
+
+    /// The version's run, started unless one is live (`index.{id}`), on the queue of a library of
+    /// `origin`: [`ONDEMAND_QUEUE`] for an on-demand one, `indexing` for an operator's.
+    pub fn start_once(self, origin: LibraryOrigin) -> PendingStart<Self, Started> {
+        let id = self.library_version_id;
+        let start = self.start().unique(format!("index.{id}"));
+        match origin {
+            LibraryOrigin::OnDemand => start.on_queue(ONDEMAND_QUEUE),
+            LibraryOrigin::Operator => start,
         }
     }
 }

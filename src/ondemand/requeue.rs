@@ -8,7 +8,7 @@ use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow::Started;
 
 use crate::config::ondemand::OnDemand;
-use crate::models::{LibraryVersion, VersionState};
+use crate::models::{LibraryOrigin, LibraryVersion, VersionState};
 use crate::workflows::IndexLibraryVersion;
 
 /// Starts the run of every on-demand default version still queued or indexing
@@ -29,10 +29,7 @@ pub async fn requeue_stalled() -> laravel::Result<u64> {
     let mut started = 0;
     for row in &rows {
         let id: u64 = row.try_get("id")?;
-        let run = IndexLibraryVersion::new(id)
-            .start()
-            .unique(format!("index.{id}"))
-            .await?;
+        let run = IndexLibraryVersion::new(id).start_once(LibraryOrigin::OnDemand).await?;
         if let Started::New(_) = run {
             // Restarts the stall clock, unless the new run already moved the version on.
             update!(LibraryVersion::query().filter(

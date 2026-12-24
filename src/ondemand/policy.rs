@@ -2,6 +2,7 @@
 
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use laravel::http::client::reqwest::Url;
+use sha2::{Digest, Sha256};
 
 use crate::config::ondemand::OnDemand;
 use crate::ingest::host::Host;
@@ -57,4 +58,15 @@ fn globs(patterns: &[String]) -> Option<GlobSet> {
         );
     }
     set.build().ok()
+}
+
+/// A hash of the settings that decide whether a found repository is refused: `ONDEMAND_HOSTS`,
+/// `ONDEMAND_DENY`, `ONDEMAND_ALLOW`, `ONDEMAND_MIN_STARS_SEARCH` and `ONDEMAND_TRUSTED_OWNERS`. A
+/// lookup's answer is remembered under it, so changing one of them ends what was remembered.
+pub fn fingerprint(config: &OnDemand) -> String {
+    let settings = format!(
+        "{:?}|{:?}|{:?}|{}|{:?}",
+        config.hosts, config.deny, config.allow, config.min_stars_search, config.trusted_owners
+    );
+    hex::encode(&Sha256::digest(settings)[..8])
 }

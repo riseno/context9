@@ -1,0 +1,340 @@
+//! A lookup's run is bounded by the on-demand caps, queued apart from the operator's runs, and
+//! reported as stopped only once nothing moves.
+
+mod support;
+
+use app::ingest::{embedding, host, pipeline, refresh};
+use app::models::{Document, IndexRun, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::ondemand::status::{self, Status};
+use app::ondemand::{self, Lookup};
+use app::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
+use laravel::{db, queue, workflow};
+use serde_json::json;
+use support::git::Repo;
+use support::{MIT, fake_embeddings};
+
+/// `count` sections of prose in one Markdown file, one snippet each.
+fn sections(count: usize) -> String {
+    (0..count)
+        .map(|i| format!("## Topic {i}\n\nWidget topic {i} explains one more part of the widget API.\n\n"))
+        .collect()
+}
+
+async fn library(repo: &Repo, slug: &str, origin: LibraryOrigin) -> laravel::Result<(Library, LibraryVersion)> {
+    let library = create!(Library {
+        slug,
+        title: "widget",
+        description: "",
+        repo_url: repo.url(),
+        origin,
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true,
+    })
+    .await?;
+    Ok((library, version))
+}
+
+/// Review Focus 2: one lookup must not buy a 100k-snippet run.
+#[laravel::test]
+async fn an_on_demand_run_stops_at_its_snippet_cap(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    let repo = Repo::new(&[("docs/guide.md", &sections(6000)), ("LICENSE", MIT)]);
+    let (library, version) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!((version.generation, version.state), (0, VersionState::Error));
+    let error = version.error.clone().unwrap_or_default();
+    assert!(error.contains("over the limit of 5000 snippets"), "{error}");
+    assert_eq!(
+        Library::find_or_fail(library.id).await?.state,
+        LibraryState::Disallowed,
+        "withdrawn, so no lookup starts it again"
+    );
+    assert_eq!(
+        status::status_of("/acme/widget").await?,
+        Some(Status::Rejected {
+            reason: status::reason(Some(&error))
+        })
+    );
+    let documents = Document::query()
+        .filter(Document::library_version_id.eq(version.id))
+        .count()
+        .await?;
+    assert_eq!(documents, 0, "nothing staged is left");
+    let run = IndexRun::first_where(IndexRun::library_version_id.eq(version.id))
+        .await?
+        .expect("a run");
+    assert_eq!(run.stage, "failed");
+    http.assert_not_sent(|request| request.url().ends_with("/embeddings"));
+    Ok(())
+}
+
+fn small_on_demand_caps() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_MAX_SNIPPETS", "3")
+        .with_env("ONDEMAND_MAX_FILES", "2")
+        .with_env("ONDEMAND_MAX_BYTES", "2000")
+        .create()
+}
+
+#[laravel::test(app = small_on_demand_caps)]
+async fn an_on_demand_run_ignores_the_operator_caps_being_larger(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let one = |text: &str| format!("# One\n\n{text}\n");
+    let cases = [
+        ("snippets", vec![("docs/guide.md".to_owned(), sections(4))]),
+        (
+            "documentation files",
+            (0..3)
+                .map(|i| {
+                    (
+                        format!("docs/{i}.md"),
+                        one(&format!("Widget page {i} explains one more part of the API.")),
+                    )
+                })
+                .collect(),
+        ),
+        (
+            "bytes",
+            vec![("docs/guide.md".to_owned(), one(&"Widgets render forms. ".repeat(100)))],
+        ),
+    ];
+    for (index, (cap, files)) in cases.into_iter().enumerate() {
+        let mut files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        files.push(("LICENSE", MIT));
+        let repo = Repo::new(&files);
+
+        let (_, on_demand) = library(&repo, &format!("/acme/widget-{index}"), LibraryOrigin::OnDemand).await?;
+        app.workflow(IndexLibraryVersion::new(on_demand.id))
+            .await
+            .assert_failed();
+        let error = LibraryVersion::find_or_fail(on_demand.id)
+            .await?
+            .error
+            .unwrap_or_default();
+        assert!(
+            error.contains("over the limit") && error.contains(cap),
+            "{cap}: {error}"
+        );
+
+        let (_, operator) = library(&repo, &format!("/acme/operator-{index}"), LibraryOrigin::Operator).await?;
+        app.workflow(IndexLibraryVersion::new(operator.id))
+            .await
+            .assert_completed();
+    }
+    Ok(())
+}
+
+fn small_operator_cap() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_MAX_LIBRARY_SNIPPETS", "2")
+        .create()
+}
+
+#[laravel::test(app = small_operator_cap)]
+async fn the_operator_cap_holds_when_it_is_the_smaller(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[("docs/guide.md", &sections(3)), ("LICENSE", MIT)]);
+    let (_, version) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
+
+    let error = LibraryVersion::find_or_fail(version.id)
+        .await?
+        .error
+        .unwrap_or_default();
+    assert!(error.contains("over the limit of 2 snippets"), "{error}");
+    Ok(())
+}
+
+/// Review Focus 2: an owner listing nine tags gets one run for a lookup, not ten.
+#[laravel::test]
+async fn a_lookup_never_queues_more_than_one_version(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let tags: Vec<String> = (1..=9).map(|minor| format!("v1.{minor}.0")).collect();
+    let listed: Vec<_> = tags.iter().map(|tag| json!({ "tag": tag })).collect();
+    let config = json!({ "previousVersions": listed }).to_string();
+    let repo = Repo::new(&[
+        ("docs/guide.md", &sections(2)),
+        ("LICENSE", MIT),
+        ("context9.json", &config),
+    ]);
+    for tag in &tags {
+        repo.tag(tag);
+    }
+    let (library, version) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
+    let workflows = workflow::fake();
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+
+    let versions = LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id))
+        .count()
+        .await?;
+    assert_eq!(versions, 1);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+fn database_queue() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .with_env("ONDEMAND_ENABLED", "true")
+        .create()
+}
+
+async fn queued_on() -> laravel::Result<Vec<String>> {
+    db::query!("SELECT queue FROM jobs ORDER BY id")
+        .select_as::<String>()
+        .await
+}
+
+#[laravel::test(app = database_queue)]
+async fn on_demand_runs_use_their_own_queue(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "repository": "github:acme/widget" }),
+        )
+        .with(
+            "api.github.com/repos/acme/widget",
+            json!({ "stargazers_count": 500, "archived": false, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("*", 404);
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    assert_eq!(queued_on().await?, [ONDEMAND_QUEUE]);
+
+    let repo = Repo::new(&[("docs/guide.md", &sections(1))]);
+    app.command(&format!("library:add acme/demo --url {}", repo.url()))
+        .await
+        .assert_successful();
+    assert_eq!(queued_on().await?, [ONDEMAND_QUEUE, "indexing"]);
+    Ok(())
+}
+
+async fn pending_on(queue_name: &str) -> laravel::Result<u64> {
+    let manager = queue::manager();
+    let sizes = manager.sizes(manager.default_connection(), queue_name).await?;
+    Ok(sizes.map_or(0, |sizes| sizes.pending))
+}
+
+#[laravel::test(app = database_queue)]
+async fn a_full_on_demand_queue_does_not_delay_an_operator_run(_app: Application) -> laravel::Result<()> {
+    for _ in 0..20 {
+        let library = create!(Library::factory() { origin: LibraryOrigin::OnDemand }).await?;
+        let version = create!(LibraryVersion::factory() { library: &library }).await?;
+        refresh::check_versions(&library, &[version], true).await?;
+    }
+    let operator = create!(Library::factory() { origin: LibraryOrigin::Operator }).await?;
+    let version = create!(LibraryVersion::factory() { library: &operator }).await?;
+    refresh::check_versions(&operator, &[version], true).await?;
+
+    assert_eq!(pending_on(ONDEMAND_QUEUE).await?, 20);
+    assert_eq!(
+        pending_on("indexing").await?,
+        1,
+        "the operator's refresh waits behind no lookup's run"
+    );
+    Ok(())
+}
+
+fn on_demand() -> Application {
+    app::testing::configure().with_env("ONDEMAND_ENABLED", "true").create()
+}
+
+/// Review ledger L10: an llms.txt has no licence to check and may be on any host.
+#[laravel::test(app = on_demand)]
+async fn llmstxt_fallback_is_off_by_default(_app: Application) -> laravel::Result<()> {
+    let http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "homepage": "https://docs.test/widget" }),
+        )
+        .with(
+            "docs.test/llms.txt",
+            "# Widget\n\n- [Guide](https://docs.test/guide.md)\n",
+        )
+        .with("*", 404);
+    let workflows = workflow::fake();
+
+    assert_eq!(ondemand::request_by_name("widget").await?, Lookup::Unknown);
+
+    workflows.assert_nothing_started();
+    assert_eq!(Library::query().count().await?, 0);
+    http.assert_not_sent(|request| request.url().ends_with("/llms.txt"));
+    Ok(())
+}
+
+/// Review ledger L8: a run past three stale windows read as "the indexer is not running" while
+/// its embedding was still saving batches.
+#[laravel::test]
+async fn a_long_run_is_not_reported_as_stopped(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[("docs/guide.md", &sections(3)), ("LICENSE", MIT)]);
+    let (_, version) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
+    let staged = pipeline::fetch_and_stage(version.id, "a-long-run", false).await?;
+
+    app.travel(175.minutes());
+    embedding::embed_pending(version.id, staged.generation).await?;
+    app.travel(5.minutes());
+    assert!(
+        matches!(status::status_of("/acme/widget").await?, Some(Status::Pending { .. })),
+        "three hours in, its embedding saved a batch five minutes ago"
+    );
+
+    app.travel(46.minutes());
+    assert_eq!(
+        status::status_of("/acme/widget").await?,
+        Some(Status::Failed {
+            reason: "the indexer is not running".to_owned(),
+            retry_in_seconds: 900,
+        })
+    );
+    Ok(())
+}
+
+fn with_token() -> Application {
+    app::testing::configure().with_env("GITHUB_TOKEN", "t").create()
+}
+
+/// Review ledger L9: the token path read GitHub's whole answer before checking its size.
+#[laravel::test(app = with_token)]
+async fn github_api_body_over_1mb_is_refused_without_reading_it_all(_app: Application) -> laravel::Result<()> {
+    let padding = format!("{}\n", " ".repeat(1023)).repeat(2048);
+    let _http = client::fake()
+        .with(
+            "api.github.com/repos/acme/declared",
+            client::response()
+                .header("content-length", "50000000")
+                .json(json!({ "stargazers_count": 500 })),
+        )
+        .with(
+            "api.github.com/repos/acme/undeclared",
+            client::response().body(format!("{padding}{{}}")),
+        );
+
+    for name in ["declared", "undeclared"] {
+        let answer = host::github_api(&format!("https://api.github.com/repos/acme/{name}")).await;
+        let error = answer.expect_err(name).to_string();
+        assert!(error.contains("larger than 1000000 bytes"), "{name}: {error}");
+    }
+    Ok(())
+}

@@ -83,7 +83,7 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
     if !config.enabled {
         return Ok(Lookup::Disabled);
     }
-    let key = format!("ondemand:name:{}", name.to_lowercase());
+    let key = format!("ondemand:name:{}:{}", policy::fingerprint(&config), name.to_lowercase());
     if let Some(lookup) = remembered(&key).await? {
         return Ok(lookup);
     }
@@ -118,7 +118,7 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     let Some((owner, name)) = name::github_repo(id).filter(|_| config.enabled) else {
         return Ok(Lookup::Disabled);
     };
-    let key = format!("ondemand:id:{slug}");
+    let key = format!("ondemand:id:{}:{slug}", policy::fingerprint(&config));
     if let Some(lookup) = remembered(&key).await? {
         return Ok(lookup);
     }
@@ -170,7 +170,8 @@ async fn remembered(key: &str) -> laravel::Result<Option<Lookup>> {
 /// Remembers what a lookup of a name (`by_name`) or an ID found, so the next one asks nobody:
 /// nothing found for `ONDEMAND_MISS_TTL_MINUTES`; the library a name stands for, or its refusal,
 /// for `ONDEMAND_NAME_TTL_HOURS`, after which the name is looked up again in case the answer was
-/// wrong; an ID's refusal for `ONDEMAND_REJECT_TTL_HOURS`.
+/// wrong; an ID's refusal for `ONDEMAND_REJECT_TTL_HOURS`. The key holds the
+/// [`policy::fingerprint`], so a change to the settings that refuse ends all of it.
 async fn remember(key: &str, lookup: &Lookup, by_name: bool, config: &OnDemand) -> laravel::Result<()> {
     let name_minutes = config.name_ttl_hours.saturating_mul(60);
     let (found, minutes) = match lookup {
@@ -385,10 +386,8 @@ async fn start(kind: LibraryKind, target: &str, found_via: FoundVia, config: &On
             // Taken by another repository's URL, or not a repository after all.
             Err(RegisterError::Exists(_) | RegisterError::Invalid(_)) => return Ok(Lookup::Unknown),
         };
-        let id = registered.version.id;
-        IndexLibraryVersion::new(id)
-            .start()
-            .unique(format!("index.{id}"))
+        IndexLibraryVersion::new(registered.version.id)
+            .start_once(LibraryOrigin::OnDemand)
             .await?;
         Ok(Lookup::Pending {
             slug: registered.library.slug,
@@ -411,10 +410,8 @@ async fn restart(slug: &str, config: &OnDemand) -> laravel::Result<Lookup> {
             error: None::<String>,
         })
         .await?;
-        let id = version.id;
-        IndexLibraryVersion::new(id)
-            .start()
-            .unique(format!("index.{id}"))
+        IndexLibraryVersion::new(version.id)
+            .start_once(LibraryOrigin::OnDemand)
             .await?;
         Ok(Lookup::Pending {
             slug: slug.to_owned(),

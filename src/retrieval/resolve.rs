@@ -9,16 +9,33 @@ pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
 /// resemble the name more.
 const RANKED: i64 = 50;
 
-/// Active libraries with a served default version whose title or slug resembles `library_name`:
-/// first the ones whose ID the name is (`name::names_id`), then the ones whose title it is, as a
-/// title is its owner's text and must not outrank the library of that name; within each, operator
-/// libraries before on-demand ones, then by trust score, then by how much the title or slug
-/// resembles the name. Stars count only through the trust score.
-// ponytail: ignores `query`; rank by snippet relevance once names often tie.
-pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> laravel::Result<Vec<SearchResult>> {
-    let name = library_name.trim().to_lowercase();
+/// Which active libraries with a served default version [`select_libraries`] reads.
+#[derive(Debug)]
+pub enum Filter<'a> {
+    /// The ones whose title or slug resembles the name, most similar first, at most `limit`.
+    Named { name: &'a str, limit: i64 },
+    /// The one with this ID.
+    Slug(&'a str),
+}
+
+/// A library [`select_libraries`] read: the result as the resolver lists it, and what ranks it.
+#[derive(Debug)]
+pub struct Selected {
+    pub result: SearchResult,
+    pub id: u64,
+    pub origin: LibraryOrigin,
+    /// How much the title or slug resembles the name; 0 for [`Filter::Slug`].
+    pub similarity: f32,
+}
+
+/// The one read behind [`resolve_libraries`] and the served library a lookup resolved to, so
+/// both list a library alike.
+pub async fn select_libraries(filter: Filter<'_>) -> laravel::Result<Vec<Selected>> {
+    let (name, slug, limit) = match filter {
+        Filter::Named { name, limit } => (name.trim().to_lowercase(), None, limit),
+        Filter::Slug(slug) => (String::new(), Some(slug), 1),
+    };
     let pattern = format!("%{}%", escape_like(&name));
-    let ranked = limit.max(RANKED);
     let rows = db::query!(
         r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
                   to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
@@ -30,45 +47,61 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
            FROM libraries l
            JOIN library_versions v ON v.library_id = l.id AND v.is_default AND v.generation > 0
            WHERE l.state = 'active'
-             AND (GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) >= 0.2
-                  OR l.slug ILIKE {pattern} OR l.title ILIKE {pattern})
+             AND (l.slug = {slug}
+                  OR {slug}::text IS NULL
+                     AND (GREATEST(similarity(lower(l.title), {name}), similarity(l.slug, {name})) >= 0.2
+                          OR l.slug ILIKE {pattern} OR l.title ILIKE {pattern}))
            ORDER BY score DESC, v.total_snippets DESC, l.id
-           LIMIT {ranked}"#
+           LIMIT {limit}"#
     )
     .select()
     .await?;
-
-    let mut ranked = rows
-        .iter()
+    rows.iter()
         .map(|row| {
-            let result = search_result(row)?;
-            let tier = if name::names_id(library_name, &result.id) {
+            Ok(Selected {
+                result: search_result(row)?,
+                id: row.try_get("id")?,
+                origin: row.try_get("origin")?,
+                similarity: row.try_get("score")?,
+            })
+        })
+        .collect()
+}
+
+/// Active libraries with a served default version whose title or slug resembles `library_name`:
+/// first the ones whose ID the name is (`name::names_id`), then the ones whose title it is, as a
+/// title is its owner's text and must not outrank the library of that name; within each, operator
+/// libraries before on-demand ones, then by trust score, then by how much the title or slug
+/// resembles the name. Stars count only through the trust score.
+// ponytail: ignores `query`; rank by snippet relevance once names often tie.
+pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> laravel::Result<Vec<SearchResult>> {
+    let selected = select_libraries(Filter::Named {
+        name: library_name,
+        limit: limit.max(RANKED),
+    })
+    .await?;
+    let mut ranked: Vec<_> = selected
+        .into_iter()
+        .map(|selected| {
+            let tier = if name::names_id(library_name, &selected.result.id) {
                 0
-            } else if name::is_match(library_name, &result.title, &result.id) {
+            } else if name::is_match(library_name, &selected.result.title, &selected.result.id) {
                 1
             } else {
                 2
             };
-            let on_demand = row.try_get::<LibraryOrigin>("origin")? == LibraryOrigin::OnDemand;
-            let similarity: f32 = row.try_get("score")?;
-            let id: u64 = row.try_get("id")?;
-            Ok((
-                (tier, on_demand),
-                result.trust_score.unwrap_or(-1.0),
-                similarity,
-                id,
-                result,
-            ))
+            ((tier, selected.origin == LibraryOrigin::OnDemand), selected)
         })
-        .collect::<laravel::Result<Vec<_>>>()?;
-    ranked.sort_by(|a, b| {
-        (a.0.cmp(&b.0))
-            .then(b.1.total_cmp(&a.1))
-            .then(b.2.total_cmp(&a.2))
-            .then(a.3.cmp(&b.3))
+        .collect();
+    ranked.sort_by(|(a_tier, a), (b_tier, b)| {
+        let trust = |selected: &Selected| selected.result.trust_score.unwrap_or(-1.0);
+        (a_tier.cmp(b_tier))
+            .then(trust(b).total_cmp(&trust(a)))
+            .then(b.similarity.total_cmp(&a.similarity))
+            .then(a.id.cmp(&b.id))
     });
     ranked.truncate(usize::try_from(limit).unwrap_or(0));
-    Ok(ranked.into_iter().map(|(.., result)| result).collect())
+    Ok(ranked.into_iter().map(|(_, selected)| selected.result).collect())
 }
 
 /// [`resolve_libraries`], and unless an operator's library has the name as its ID
@@ -176,19 +209,8 @@ fn unserved(slug: &str, state: &str, description: String) -> SearchResult {
 
 /// The active library `slug` with a served default version, as [`resolve_libraries`] lists it.
 async fn served_result(slug: &str) -> laravel::Result<Option<SearchResult>> {
-    let rows = db::query!(
-        r#"SELECT l.slug, l.title, l.description, COALESCE(l.default_branch, '') AS branch,
-                  to_char(COALESCE(v.indexed_at, v.updated_at), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_update_date,
-                  v.total_tokens, v.total_snippets, v.fallback, l.stars, l.trust_score, l.benchmark_score,
-                  COALESCE((SELECT json_agg(o.label) FROM library_versions o
-                            WHERE o.library_id = l.id AND NOT o.is_default AND o.generation > 0), '[]') AS versions
-           FROM libraries l
-           JOIN library_versions v ON v.library_id = l.id AND v.is_default AND v.generation > 0
-           WHERE l.state = 'active' AND l.slug = {slug}"#
-    )
-    .select()
-    .await?;
-    rows.first().map(search_result).transpose()
+    let selected = select_libraries(Filter::Slug(slug)).await?;
+    Ok(selected.into_iter().next().map(|selected| selected.result))
 }
 
 fn search_result(row: &db::Row) -> laravel::Result<SearchResult> {

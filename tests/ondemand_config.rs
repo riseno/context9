@@ -26,8 +26,13 @@ async fn defaults_are_conservative(_app: Application) {
     assert_eq!((config.eta_seconds, config.resolve_seconds), (90, 6));
     assert_eq!(
         (config.miss_ttl_minutes, config.reject_ttl_hours, config.retry_minutes),
-        (60, 168, 60)
+        (60, 24, 60)
     );
+    assert_eq!(
+        (config.max_snippets, config.max_files, config.max_bytes),
+        (5000, 500, 20_000_000)
+    );
+    assert!(!config.llmstxt);
     assert_eq!((config.stale_minutes, config.name_ttl_hours), (15, 24));
     assert_eq!(config.min_stars_search, 100);
     assert_eq!(config.github_token, "ghp_secret_value");

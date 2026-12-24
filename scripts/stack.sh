@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# The host stack: the server, the queue worker and the scheduler, each detached with a pid file
-# and a log under storage/logs. Without the worker a queued index run never runs; without the
-# scheduler the refresh never fires.
+# The host stack: the server, the queue workers (the operator's runs, and on-demand libraries'
+# one at a time) and the scheduler, each detached with a pid file and a log under storage/logs.
+# Without the workers a queued index run never runs; without the scheduler the refresh never fires.
 #
 #   scripts/stack.sh up       build the server binary, then start whatever is not running
-#   scripts/stack.sh down     stop all three
+#   scripts/stack.sh down     stop them all
 #   scripts/stack.sh status   say which are running
 #
 # The processes read .env; variables set here win, as `SERVER_PORT=8091 scripts/stack.sh up`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-names=(server worker scheduler)
+names=(server worker worker-ondemand scheduler)
 logs=storage/logs
 
 command_for() {
     case "$1" in
         server) echo "" ;;
         worker) echo "queue:work --queue=indexing,default --concurrency=2" ;;
+        worker-ondemand) echo "queue:work --queue=ondemand --concurrency=1" ;;
         scheduler) echo "schedule:work" ;;
     esac
 }

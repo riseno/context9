@@ -56,10 +56,8 @@ pub async fn store(Params(provider): Params<String>, request: Request) -> larave
         }
         Err(RegisterError::Other(error)) => return Err(error),
     };
-    let version_id = registered.version.id;
-    IndexLibraryVersion::new(version_id)
-        .start()
-        .unique(format!("index.{version_id}"))
+    IndexLibraryVersion::new(registered.version.id)
+        .start_once(registered.library.origin)
         .await?;
     Ok((StatusCode::ACCEPTED, Json(json!({ "id": slug, "state": "queued" }))))
 }

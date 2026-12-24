@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use laravel::http::client::{self, reqwest, reqwest::Url};
+use laravel::task;
 use laravel::time::Timestamp;
 use serde_json::Value;
 
@@ -131,9 +132,10 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
     }))
 }
 
-/// A GitHub API answer, `None` for a 404. With `GITHUB_TOKEN` set the request carries it as a
-/// bearer token: through the HTTP client directly, as `net` sends no headers, to api.github.com
-/// only and following no redirect. Without one, through `net` like any other request.
+/// A GitHub API answer, `None` for a 404, refused past 1 MB as `net` refuses one. With
+/// `GITHUB_TOKEN` set the request carries it as a bearer token: through the HTTP client directly,
+/// as `net` sends no headers, to api.github.com only, following no redirect, and within
+/// `INGEST_HTTP_TIMEOUT_SECONDS` in all. Without one, through `net` like any other request.
 pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
     let token = OnDemand::current().github_token;
     if token.is_empty() {
@@ -145,20 +147,27 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
     if !url.starts_with("https://api.github.com/") {
         return Err(laravel::Error::msg("the GitHub token is only sent to api.github.com"));
     }
-    let response = client::get(url)
-        .token(&token)
-        .user_agent(net::USER_AGENT)
-        .timeout(Duration::from_secs(Ingest::current().http_timeout_seconds))
-        .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
-        .await?;
-    match response.status().as_u16() {
-        404 => Ok(None),
-        status if status >= 300 => Err(laravel::Error::msg(format!("request failed with status {status}"))),
-        _ if response.bytes().len() as u64 > MAX_BYTES => Err(laravel::Error::msg(format!(
-            "response is larger than {MAX_BYTES} bytes"
-        ))),
-        _ => Ok(Some(response.json()?)),
-    }
+    let timeout = Duration::from_secs(Ingest::current().http_timeout_seconds);
+    let answer = async {
+        let response = client::get(url)
+            .token(&token)
+            .user_agent(net::USER_AGENT)
+            .timeout(timeout)
+            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+            .stream()
+            .await?;
+        match response.status().as_u16() {
+            404 => Ok(None),
+            status if status >= 300 => Err(laravel::Error::msg(format!("request failed with status {status}"))),
+            _ => Ok(Some(serde_json::from_slice(
+                &net::body_within(response, MAX_BYTES).await?,
+            )?)),
+        }
+    };
+    // The client's timeout bounds each wait for more of a streamed body, not the whole of it.
+    task::timeout(timeout, answer)
+        .await
+        .map_err(|_| laravel::Error::msg(format!("request timed out after {} seconds", timeout.as_secs())))?
 }
 
 /// The repository's owner and name, when they are plain enough to put in an API path.

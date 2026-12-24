@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use laravel::http::client::{self, reqwest, reqwest::Url};
+use laravel::http::client::{self, StreamedResponse, reqwest, reqwest::Url};
 use laravel::stream::TryStreamExt;
 use laravel::{task, workflow};
 
@@ -186,15 +186,25 @@ async fn hop(url: Url, addresses: Vec<SocketAddr>, max_bytes: u64) -> laravel::R
     if status >= 400 {
         return Ok(Hop::Failed(status));
     }
+    let header = |name: &str| response.header(name).map(str::to_owned);
+    let (content_type, etag) = (header("content-type"), header("etag"));
+    Ok(Hop::Page(Page {
+        url,
+        content_type,
+        etag,
+        body: body_within(response, max_bytes).await?,
+    }))
+}
+
+/// The response's body, refused past `max_bytes`: from its `Content-Length` before any of it is
+/// read, else once what was read passes it.
+pub async fn body_within(response: StreamedResponse, max_bytes: u64) -> laravel::Result<Vec<u8>> {
     let declared = response
         .header("content-length")
         .and_then(|length| length.parse::<u64>().ok());
     if declared.is_some_and(|length| length > max_bytes) {
         return Err(too_large(max_bytes));
     }
-
-    let header = |name: &str| response.header(name).map(str::to_owned);
-    let (content_type, etag) = (header("content-type"), header("etag"));
     let mut body = Vec::new();
     let mut chunks = response.chunks();
     while let Some(chunk) = chunks.try_next().await? {
@@ -203,12 +213,7 @@ async fn hop(url: Url, addresses: Vec<SocketAddr>, max_bytes: u64) -> laravel::R
         }
         body.extend_from_slice(&chunk);
     }
-    Ok(Hop::Page(Page {
-        url,
-        content_type,
-        etag,
-        body,
-    }))
+    Ok(body)
 }
 
 fn too_large(max_bytes: u64) -> laravel::Error {

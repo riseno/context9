@@ -44,7 +44,8 @@ pub struct Ingest {
     /// Versions per library, `latest` included.
     #[env("INGEST_MAX_VERSIONS", default = 10)]
     pub max_versions: usize,
-    /// Snippets per library across its versions and staged generations.
+    /// Snippets per library across its versions and staged generations. An on-demand library's
+    /// snippets, files and bytes are held to `ONDEMAND_MAX_*` where that is smaller.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
     /// The bearer token for `POST /api/v2/add/repo/{provider}` and `POST /api/v2/refresh`; empty
