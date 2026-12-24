@@ -105,12 +105,22 @@ pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
     Ok(score)
 }
 
-/// [`recompute`] for every library, as freshness decays without a new index. Returns how many.
+/// [`recompute`] for every library, as freshness decays without a new index. Returns how many it
+/// scored; a library that fails, such as one removed mid-run, is logged and skipped, so it leaves
+/// the others scored.
 // ponytail: one query per library; batch the version read if the daily run grows slow.
 pub async fn recompute_all() -> laravel::Result<u64> {
     let libraries = Library::query().order_by(Library::id).get().await?;
+    let mut scored = 0;
     for library in &libraries {
-        recompute(library.id).await?;
+        match recompute(library.id).await {
+            Ok(_) => scored += 1,
+            Err(error) => tracing::warn!(library = library.id, %error, "trust score not recomputed"),
+        }
     }
-    Ok(libraries.len() as u64)
+    let failed = libraries.len() as u64 - scored;
+    if failed > 0 {
+        tracing::warn!(failed, scored, "some trust scores were not recomputed");
+    }
+    Ok(scored)
 }
