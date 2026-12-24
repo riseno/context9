@@ -215,6 +215,29 @@ fn a_section_keeps_its_best_snippet() {
     assert_eq!(rank::collapse_sections(ranked(), 0).len(), 5);
 }
 
+fn coded(document_id: u64, title: &str, score: f64) -> Ranked {
+    let mut entry = entry(document_id, title, score);
+    entry.snippet.kind = "code".to_owned();
+    entry
+}
+
+/// The review's H2: a section whose prose ranks first keeps its best code block too.
+#[test]
+fn a_section_keeps_its_best_prose_and_its_best_code() {
+    let ranked = vec![
+        entry(1, "Signing", 0.9),
+        coded(1, "Signing", 0.8),
+        entry(1, "Signing", 0.7),
+        coded(1, "Signing", 0.6),
+        coded(2, "Usage", 0.5),
+    ];
+
+    assert_eq!(
+        kept(&rank::collapse_sections(ranked, 1)),
+        [(1, "Signing", 0.9), (1, "Signing", 0.8), (2, "Usage", 0.5)]
+    );
+}
+
 #[test]
 fn same_title_in_two_documents_is_two_sections() {
     let ranked = vec![entry(1, "Usage", 0.9), entry(2, "Usage", 0.8), entry(1, "Usage", 0.7)];

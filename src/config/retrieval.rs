@@ -26,7 +26,8 @@ pub struct Retrieval {
     /// [`is_history`]: crate::retrieval::rank::is_history
     #[env("RETRIEVAL_HISTORY_WEIGHT", default = 0.3)]
     pub history_weight: f64,
-    /// The snippets one section (a document's snippets of one title) gives an answer; 0: all.
+    /// The code snippets, and as many prose ones, one section (a document's snippets of one title)
+    /// gives an answer; 0: all.
     #[env("RETRIEVAL_PER_SECTION", default = 1)]
     pub per_section: usize,
 }

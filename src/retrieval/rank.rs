@@ -128,18 +128,24 @@ pub fn order(mut rows: Vec<Ranked>, query: &str, language: Option<&str>, tuning:
     rows
 }
 
-/// The first `per_section` entries of each section, a document's snippets of one title, in order;
-/// `0` keeps them all. A section's code blocks and prose would otherwise fill an answer.
+/// The first `per_section` code and the first `per_section` prose entries of each section, a
+/// document's snippets of one title, in order; `0` keeps them all. A section's code blocks and
+/// prose would otherwise fill an answer, while one snippet a section would drop the code of a
+/// section whose prose ranks first.
 pub fn collapse_sections(ranked: Vec<Ranked>, per_section: usize) -> Vec<Ranked> {
     if per_section == 0 {
         return ranked;
     }
-    let mut counts: HashMap<(u64, String), usize> = HashMap::new();
+    let mut counts: HashMap<(u64, String, String), usize> = HashMap::new();
     ranked
         .into_iter()
         .filter(|entry| {
             let count = counts
-                .entry((entry.document_id, entry.snippet.title.clone()))
+                .entry((
+                    entry.document_id,
+                    entry.snippet.title.clone(),
+                    entry.snippet.kind.clone(),
+                ))
                 .or_default();
             *count += 1;
             *count <= per_section
