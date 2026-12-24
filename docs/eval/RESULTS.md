@@ -95,6 +95,7 @@ What these numbers do not show (the M4 review, M5):
 | 2026-12-24 | M4 review M5 | B1 | holdout (21; 1 version question) | hit@5 / MRR / history share, Decision 5's version rule → the wider one (Task 9) | 0.857 / 0.706 / 0.043 | 0.857 / 0.706 / 0.055: the holdout cannot test the widening, as both rules catch its one version question (click-version-1); the wider rule only takes a third ordinary holdout question for a version question (ripgrep-encoding-1, for `UTF-16`) | `eval:run --out eval/runs/fix-m5-narrow.json` with Decision 5's rule, `fix-m5-wide.json` without |
 | 2026-12-24 | M4 review M5 | B1 | tune (106; 11 version questions) | version questions caught / ordinary ones taken for version questions, and version hit@5 | 7 / 2, 0.583 | 11 / 7, 0.917: the widening catches exactly the four tune questions it was written for, and the review's 15 ordinary agent phrasings read 12 as version questions (`OAuth 2.0`, `port 8080`, `run a database migration`): real traffic keeps more history at full weight than the 0.042 history share says | same |
 | 2026-12-24 | M5 Task 5 (m4 L9, L10) | B1 | all / tune / holdout | hit@5 / MRR | 0.850 / 0.730, 0.849 / 0.734, 0.857 / 0.706 (after the review) | the same: 127 of 127 returned lists equal to `eval/baseline.json`'s. No question names a language, so the language weight (now 1.15 times, was 0.02 added) moves none; and the root `conf.py` rule changes no corpus library's `.txt` roots (the only `.txt` documents are django's 679 under `docs/`, read through `docs/conf.py`), so nothing was re-indexed. `--baseline eval/baseline.json --max-drop 0.01` passes | `eval:run --baseline eval/baseline.json --max-drop 0.01 --out eval/runs/m5-task5.json` |
+| 2026-12-24 | M5 Task E2 (hosted embeddings) | B1, re-embedded | all / holdout | hit@5 / MRR / code@10 | nomic-embed-text 768: 0.850 / 0.730 / 0.800; holdout 0.857 / 0.706 / 0.769 (`eval/baseline.json`) | qwen/qwen3-embedding-8b at 1024, no prefixes, three runs on one index: all 0.913–0.929 / 0.752–0.763 / 0.887; holdout 0.952 / 0.697–0.721 / 0.846. The spike (`context9-embed-eval`, 4ece1bc) had 0.937 / 0.766 / 0.887: code@10 the same, hit@5 one to three questions lower, MRR within 0.014. The runs differ from each other by up to 2 questions with nothing changed, so OpenRouter's query vectors are not deterministic; the spike's numbers sit at the top of that spread, not inside it, so `eval/baseline.json` stays nomic's. Against it `--max-drop 0.01` reports MRR falls for chalk, requests, serde and commander.js (first-place moves), as the spike saw | `library:reembed` on a copy of the eval data (12 versions, 12,698 snippets re-embedded in 9 min, about 1.65M tokens, about $0.017), then `eval:run --out …/qwen1024.json` three times |
 
 ## Runs
 
@@ -286,3 +287,40 @@ Corpus B1, the defaults after the review's fixes: `eval:run --out eval/runs/fix-
 | /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 1.000 | 0.875 | 0.016 | 0.000 | 32 | 36 |
 | /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.806 | 1.000 | 0.899 | 0.271 | 0.000 | 33 | 36 |
 | /tj/commander.js | 11 | 0.909 | 0.909 | 0.909 | 1.000 | 0.864 | 0.919 | 0.667 | 0.910 | 0.152 | 0.030 | 34 | 40 |
+
+### M5 hosted profile: qwen3-embedding-8b at 1024 (Task E2, 2026-12-24)
+
+Corpus B1 re-embedded through the switch procedure in `docs/QUICKSTART.md` ("Switching the embedding model"): `migrate` under the nomic settings labelled the 12 versions `nomic-embed-text`, then under `EMBEDDINGS_URL=https://openrouter.ai/api/v1`, `EMBEDDINGS_MODEL=qwen/qwen3-embedding-8b`, `EMBEDDINGS_DIMENSIONS=1024`, `EMBEDDINGS_REQUEST_DIMENSIONS=1024`, empty prefixes and `EMBEDDINGS_QUERY_TIMEOUT_SECONDS=5`, `library:reembed` queued the 12 versions and one worker re-embedded all 12,698 served snippets at 1024 in 9 minutes; a second `library:reembed` queued none. Three `eval:run`s on that index, no failed query (no full-text fallback):
+
+| run | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 0.630 | 0.866 | 0.913 | 0.976 | 0.886 | 0.752 | 0.887 | 383 | 1357 |
+| 2 | 0.646 | 0.866 | 0.929 | 0.976 | 0.898 | 0.763 | 0.887 | 326 | 1053 |
+| 3 | 0.630 | 0.874 | 0.913 | 0.976 | 0.886 | 0.756 | 0.887 | 275 | 841 |
+| nomic 768 (`eval/baseline.json`) | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 34 | 50 |
+| spike, qwen 1024 no prefix | 0.654 | 0.866 | 0.937 | 0.976 | 0.906 | 0.766 | 0.887 | 329 | 1252 |
+
+Run 2 by group:
+
+| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all | 127 | 0.646 | 0.866 | 0.929 | 0.976 | 0.898 | 0.763 | 0.887 | 0.904 | 0.210 | 0.045 | 326 | 1053 |
+| split holdout | 21 | 0.571 | 0.810 | 0.952 | 1.000 | 0.929 | 0.721 | 0.846 | 0.912 | 0.175 | 0.086 | 251 | 779 |
+| split tune | 106 | 0.660 | 0.877 | 0.925 | 0.972 | 0.892 | 0.771 | 0.896 | 0.903 | 0.216 | 0.037 | 327 | 1232 |
+| kind api | 32 | 0.656 | 0.906 | 0.906 | 0.969 | 0.875 | 0.780 | 0.906 | 0.913 | 0.225 | 0.036 | 353 | 2106 |
+| kind concept | 19 | 0.526 | 0.789 | 0.895 | 1.000 | 0.895 | 0.688 | 0.000 | 0.910 | 0.137 | 0.054 | 426 | 1315 |
+| kind howto | 48 | 0.688 | 0.854 | 0.938 | 0.958 | 0.885 | 0.780 | 0.875 | 0.897 | 0.247 | 0.039 | 276 | 955 |
+| kind troubleshoot | 16 | 0.750 | 0.938 | 0.938 | 1.000 | 0.906 | 0.830 | 0.000 | 0.887 | 0.227 | 0.071 | 292 | 779 |
+| kind version | 12 | 0.500 | 0.833 | 1.000 | 1.000 | 1.000 | 0.676 | 0.000 | 0.931 | 0.057 | 0.000 | 234 | 1232 |
+| /alexeyraspopov/picocolors | 9 | 0.667 | 0.889 | 0.889 | 1.000 | 0.889 | 0.773 | 1.000 | 0.860 | 0.243 | 0.373 | 291 | 2106 |
+| /burntsushi/ripgrep | 11 | 0.636 | 0.727 | 1.000 | 1.000 | 1.000 | 0.726 | 1.000 | 0.886 | 0.225 | 0.064 | 298 | 453 |
+| /chalk/chalk | 10 | 0.600 | 1.000 | 1.000 | 1.000 | 0.950 | 0.767 | 0.667 | 0.935 | 0.053 | 0.000 | 327 | 1012 |
+| /django/django | 15 | 0.533 | 0.667 | 0.667 | 0.800 | 0.667 | 0.594 | 0.500 | 0.921 | 0.165 | 0.016 | 556 | 889 |
+| /hukkin/tomli | 9 | 0.778 | 1.000 | 1.000 | 1.000 | 1.000 | 0.889 | 1.000 | 0.948 | 0.174 | 0.067 | 459 | 1315 |
+| /pallets/click | 12 | 0.583 | 0.750 | 0.917 | 1.000 | 0.875 | 0.704 | 0.900 | 0.935 | 0.191 | 0.000 | 285 | 1038 |
+| /pallets/itsdangerous | 10 | 0.700 | 1.000 | 1.000 | 1.000 | 1.000 | 0.833 | 1.000 | 0.925 | 0.299 | 0.055 | 407 | 1310 |
+| /pallets/markupsafe | 9 | 0.667 | 0.778 | 0.889 | 1.000 | 0.833 | 0.744 | 1.000 | 0.899 | 0.159 | 0.439 | 230 | 2774 |
+| /psf/requests | 11 | 0.636 | 0.909 | 1.000 | 1.000 | 0.909 | 0.791 | 1.000 | 0.862 | 0.339 | 0.000 | 271 | 1021 |
+| /serde-rs/serde | 9 | 0.667 | 1.000 | 1.000 | 1.000 | 0.944 | 0.833 | 1.000 | 0.876 | 0.019 | 0.000 | 269 | 605 |
+| /sindresorhus/ky | 11 | 0.818 | 0.909 | 1.000 | 1.000 | 0.955 | 0.871 | 1.000 | 0.875 | 0.288 | 0.000 | 265 | 719 |
+| /tj/commander.js | 11 | 0.545 | 0.909 | 0.909 | 1.000 | 0.864 | 0.737 | 0.778 | 0.895 | 0.231 | 0.022 | 353 | 971 |
