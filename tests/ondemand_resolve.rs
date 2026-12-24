@@ -121,9 +121,9 @@ async fn a_fuzzy_neighbour_does_not_suppress_the_lookup(app: Application) -> lar
     let http = client::fake().with("*", 404);
 
     let text = resolve_text(&app, "demo", HOME).await["content"][0]["text"].clone();
-    assert!(
-        text.as_str().unwrap().contains("/acme/demo-tools"),
-        "the neighbour is still listed"
+    assert_eq!(
+        text, "No documentation libraries found matching your query.",
+        "a name nothing knows is not answered by its neighbour"
     );
     http.assert_sent(|request| request.url().contains("registry.npmjs.org/demo/"));
     Ok(())
@@ -361,17 +361,67 @@ async fn a_wrong_pick_does_not_own_its_name(_app: Application) -> laravel::Resul
     Ok(())
 }
 
-/// The reviewer's L2 probe: a 429 from `libs/search` threw away the results it had found.
+/// Item 207: with the quota spent, `laravel-gcp` was answered by `/riseno/laravel-aws`, which only
+/// shares its prefix, instead of the limited text. A library the name is still answers it (the
+/// reviewer's L2 probe).
 #[laravel::test(app = one_per_ip)]
-async fn a_throttled_search_still_lists_what_it_found(app: Application) -> laravel::Result<()> {
-    let _http = client::fake().with("*", 404);
-    seed_demo().await?;
-    app.get("/api/v2/libs/search?libraryName=dem&query=routing")
-        .await
-        .assert_ok();
+async fn a_throttled_lookup_is_not_answered_by_a_near_name(app: Application) -> laravel::Result<()> {
+    for name in ["laravel-aws", "laravel-azure"] {
+        let library = create!(Library::factory() {
+            slug: format!("/riseno/{name}"),
+            title: name,
+            origin: LibraryOrigin::OnDemand,
+            state: LibraryState::Active,
+        })
+        .await?;
+        create!(LibraryVersion::factory() { library: &library, state: VersionState::Finalized, generation: 1, total_snippets: 3 })
+            .await?;
+    }
+    let _http = registries();
+    let _workflows = workflow::fake();
+    resolve_text(&app, "widget", HOME).await;
 
-    let response = app.get("/api/v2/libs/search?libraryName=demo-x&query=routing").await;
-    response.assert_ok();
-    assert_eq!(response.json()["results"][0]["id"], "/acme/demo");
+    let result = resolve_text(&app, "laravel-gcp", HOME).await;
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("New libraries are being added at a limited rate."),
+        "{text}"
+    );
+    let search = |name: &str| format!("/api/v2/libs/search?libraryName={name}&query=forms");
+    app.get(search("laravel-gcp"))
+        .with_ip(HOME)
+        .await
+        .assert_too_many_requests();
+
+    let body = app.get(search("laravel-aws")).with_ip(HOME).await.json();
+    assert_eq!(body["results"].as_array().unwrap().len(), 1, "{body}");
+    assert_eq!(body["results"][0]["id"], "/riseno/laravel-aws");
+    Ok(())
+}
+
+fn one_pending() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_ENABLED", "true")
+        .with_env("ONDEMAND_MAX_PENDING", "1")
+        .create()
+}
+
+#[laravel::test(app = one_pending)]
+async fn a_full_queue_is_not_answered_by_a_near_name(app: Application) -> laravel::Result<()> {
+    served("/riseno/laravel-aws", "laravel-aws").await?;
+    let _http = registries();
+    let _workflows = workflow::fake();
+    resolve_text(&app, "widget", HOME).await;
+
+    let result = resolve_text(&app, "laravel-gcp", HOME).await;
+    let text = result["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("New libraries are being added at a limited rate."),
+        "{text}"
+    );
+    app.get("/api/v2/libs/search?libraryName=laravel-gcp&query=forms")
+        .await
+        .assert_status(503)
+        .assert_header_present("retry-after");
     Ok(())
 }

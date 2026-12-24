@@ -67,7 +67,9 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
 /// [`resolve_libraries`], and unless an operator's library is exactly the name (`name::is_match`),
 /// an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the
 /// wait in its description and `totalSnippets` -1; a served library the name resolves to is listed
-/// first. The lookup is returned too, for the callers to word a quota or capacity stop.
+/// first. Any other lookup (nothing found, refused, over quota, the pending cap reached) lists only
+/// the libraries the name is: a near name such as `laravel-aws` for `laravel-gcp` would read as the
+/// answer. The lookup is returned too, for the callers to word a quota or capacity stop.
 pub async fn resolve_with_on_demand(
     library_name: &str,
     query: &str,
@@ -94,10 +96,16 @@ pub async fn resolve_with_on_demand(
         Lookup::Ready(slug) => served_result(slug).await?,
         _ => None,
     };
-    if let Some(first) = first {
-        results.retain(|result| result.id != first.id);
-        results.insert(0, first);
-        results.truncate(usize::try_from(limit).unwrap_or(usize::MAX).max(1));
+    match first {
+        Some(first) => {
+            results.retain(|result| result.id != first.id);
+            results.insert(0, first);
+            results.truncate(usize::try_from(limit).unwrap_or(usize::MAX).max(1));
+        }
+        None if lookup != Lookup::Disabled => {
+            results.retain(|result| name::is_match(library_name, &result.title, &result.id));
+        }
+        None => {}
     }
     Ok((results, lookup))
 }

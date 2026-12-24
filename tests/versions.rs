@@ -266,8 +266,8 @@ async fn failed_run_deletes_its_staged_generation_and_keeps_the_served_one(app: 
     let _http = client::fake().with("*/embeddings", 500);
     let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;
     run.assert_retrying("embed");
-    for _ in 0..2 {
-        app.travel(2.minutes());
+    for _ in 0..11 {
+        app.travel(1.hours());
         run.advance().await;
     }
     run.assert_failed();

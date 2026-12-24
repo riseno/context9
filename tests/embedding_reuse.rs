@@ -1,7 +1,7 @@
 mod support;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use app::config::embeddings::Embeddings;
 use app::ingest::embedding::{self, MAX_EMBED_CHARS};
@@ -10,11 +10,12 @@ use app::ingest::versions;
 use app::models::{IndexRun, Library, LibraryKind, LibraryVersion, Snippet, VersionSource};
 use app::workflows::IndexLibraryVersion;
 use laravel::http::client::{self, HttpFake, Request};
-use laravel::model::update;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use support::git::Repo;
+use support::slow_embeddings;
 
 /// A vector that differs by input: its first component is the input's length.
 fn vector_for(text: &str) -> Vec<f32> {
@@ -238,12 +239,13 @@ async fn a_failed_run_does_not_poison_reuse(app: Application) -> laravel::Result
         .collect();
     let repo = Repo::new(&files);
     let (_, latest) = library_for(&repo).await?;
-    // The third request (the second batch of 64 snippets) fails once.
+    // After two batches of 32, the last 16 snippets fail in every half down to one text, so the
+    // step fails once.
     let requests = Arc::new(AtomicUsize::new(0));
     let counter = requests.clone();
     let http = client::fake().with("*/embeddings", move |request: &Request| {
         match counter.fetch_add(1, Ordering::SeqCst) {
-            2 => client::response().status(500),
+            2..=7 => client::response().status(500),
             _ => client::response().json(answer(request)),
         }
     });
@@ -309,5 +311,126 @@ async fn legacy_rows_without_a_hash_are_never_copied_from(app: Application) -> l
     reindex(&app, latest.id).await;
 
     assert_eq!(inputs(&http).len(), 3);
+    Ok(())
+}
+
+/// Two requests to the slow server (1.2 seconds each) outlast the timeout, one does not.
+fn slow_server() -> Application {
+    app::testing::configure()
+        .with_env(
+            "EMBEDDINGS_URL",
+            format!("http://127.0.0.1:{}/v1", slow_embeddings().port),
+        )
+        .with_env("EMBEDDINGS_BATCH_SIZE", "2")
+        .with_env("EMBEDDINGS_TIMEOUT_SECONDS", "2")
+        .create()
+}
+
+/// Item 207: two runs shared one CPU server, and an embed call of two batches, waiting behind the
+/// other run's, outlasted its timeout. A call is one batch, and one batch is in flight at a time.
+#[laravel::test(app = slow_server)]
+async fn a_slow_server_times_out_no_batch(_app: Application) -> laravel::Result<()> {
+    let mut versions = Vec::new();
+    for _ in 0..2 {
+        let version = create!(LibraryVersion::factory() { generation: 1 }).await?;
+        for _ in 0..4 {
+            create!(Snippet::factory() { library_version: &version, generation: 1 }).await?;
+        }
+        versions.push(version.id);
+    }
+
+    let (first, second) = tokio::join!(
+        embedding::embed_pending(versions[0], 1),
+        embedding::embed_pending(versions[1], 1)
+    );
+    assert_eq!(first?.embedded, 4);
+    assert_eq!(second?.embedded, 4);
+    assert_eq!(slow_embeddings().most_at_once(), 1);
+    Ok(())
+}
+
+/// Item 207: a busy server failed the embed step's three tries within minutes, and the run for
+/// good. The step now waits a busy server out for hours.
+#[laravel::test]
+async fn a_busy_server_does_not_fail_the_run(app: Application) -> laravel::Result<()> {
+    let repo = three_files();
+    let (_, latest) = library_for(&repo).await?;
+    let busy = Arc::new(AtomicBool::new(true));
+    let still_busy = busy.clone();
+    let _http = client::fake().with("*/embeddings", move |request: &Request| {
+        match still_busy.load(Ordering::SeqCst) {
+            true => client::response().status(503),
+            false => client::response().json(answer(request)),
+        }
+    });
+
+    let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;
+    for _ in 0..6 {
+        run.assert_retrying("embed");
+        app.travel(1.hours());
+        run.advance().await;
+    }
+    busy.store(false, Ordering::SeqCst);
+    app.travel(1.hours());
+    run.advance().await;
+    run.assert_completed();
+    Ok(())
+}
+
+fn batches_of_four() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_BATCH_SIZE", "4")
+        .create()
+}
+
+/// Item 207: a CPU server took over two minutes for one batch of long snippets, so every try of
+/// the step timed out on the same batch. A batch the server cannot finish is sent again in halves.
+#[laravel::test(app = batches_of_four)]
+async fn a_batch_the_server_cannot_finish_is_sent_in_halves(_app: Application) -> laravel::Result<()> {
+    let version = create!(LibraryVersion::factory() { generation: 1 }).await?;
+    for _ in 0..4 {
+        create!(Snippet::factory() { library_version: &version, generation: 1 }).await?;
+    }
+    let size = |request: &Request| request.data()["input"].as_array().map_or(0, Vec::len);
+    let http = client::fake().with("*/embeddings", move |request: &Request| match size(request) {
+        0..=2 => client::response().json(answer(request)),
+        _ => client::response().status(503),
+    });
+
+    assert_eq!(embedding::embed_pending(version.id, 1).await?.embedded, 4);
+    let sizes: Vec<usize> = http.sent().iter().map(size).collect();
+    assert_eq!(sizes, [4, 2, 2]);
+    Ok(())
+}
+
+fn one_batch_slices() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_BATCH_SIZE", "2")
+        .with_env("EMBEDDINGS_SLICE_SECONDS", "0")
+        .create()
+}
+
+/// Item 207: one embed step of 3774 snippets held a worker for hours, past the queue's hour per
+/// job, while other runs waited. A big library embeds in slices, each a job of its own.
+#[laravel::test(app = one_batch_slices)]
+async fn a_big_library_embeds_in_slices(app: Application) -> laravel::Result<()> {
+    let _http = embeddings();
+    let repo = three_files();
+    let (_, latest) = library_for(&repo).await?;
+
+    let run = app.workflow(IndexLibraryVersion::new(latest.id)).await;
+    run.assert_sleeping();
+    for _ in 0..10 {
+        app.travel(1.minutes());
+        run.advance().await;
+    }
+    run.assert_completed();
+    run.assert_step_ran("embed 2");
+    assert!(
+        snippets(latest.id, 1)
+            .await?
+            .iter()
+            .all(|snippet| snippet.embedding.is_some())
+    );
     Ok(())
 }

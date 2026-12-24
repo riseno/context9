@@ -13,6 +13,7 @@ use laravel::time::ToSpan;
 use crate::config::embeddings::Embeddings;
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
+const QUERY_EMBEDDINGS_PROVIDER: &str = "query-embeddings";
 
 /// What a text is, for models that embed documents and queries differently.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,9 +23,18 @@ pub enum Input {
 }
 
 /// Adds the embeddings server as the provider `embeddings` and makes it the default for
-/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out).
+/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), and the query
+/// server as `query-embeddings` when it is set.
 pub fn register(ai: &mut Ai, env: &Env) {
     let config = Embeddings::from_env(env);
+    if !config.query_url.is_empty() {
+        ai.add_provider(
+            QUERY_EMBEDDINGS_PROVIDER,
+            OpenAiCompatible::new(config.query_url)
+                .api_key(config.api_key.clone())
+                .embedding_model(config.model.clone()),
+        );
+    }
     ai.add_provider(
         EMBEDDINGS_PROVIDER,
         OpenAiCompatible::new(config.url)
@@ -35,17 +45,22 @@ pub fn register(ai: &mut Ai, env: &Env) {
 }
 
 /// Lifts the HTTP client's limit per request (30 seconds by default) off requests to the
-/// embeddings server. The framework bounds an AI call with a total timeout only,
-/// and a CPU server can take longer than 30 seconds for one batch.
+/// embeddings and query embeddings servers, so only their own timeouts bound them. The framework
+/// bounds an AI call with a total timeout only, and a CPU server can take longer than 30 seconds
+/// for one batch.
 pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
     let Ok(url) = request.url() else {
         return request;
     };
     // Parsed like the request's URL, so `LOCALHOST` or an explicit default port still matches.
-    let ours = Url::parse(&Embeddings::current().url).is_ok_and(|base| {
-        url.as_str()
-            .starts_with(&format!("{}/", base.as_str().trim_end_matches('/')))
-    });
+    let embeddings = Embeddings::current();
+    let ours = [embeddings.url, embeddings.query_url]
+        .iter()
+        .filter_map(|base| Url::parse(base).ok())
+        .any(|base| {
+            url.as_str()
+                .starts_with(&format!("{}/", base.as_str().trim_end_matches('/')))
+        });
     match ours {
         true => request.timeout(0.seconds()),
         false => request,
@@ -60,15 +75,16 @@ pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector
         Input::Document => &config.document_prefix,
         Input::Query => &config.query_prefix,
     };
-    let seconds = match input {
-        Input::Document => config.timeout_seconds,
+    let (seconds, provider) = match input {
+        Input::Document => (config.timeout_seconds, EMBEDDINGS_PROVIDER),
         // An agent is waiting on the answer.
-        Input::Query => config.query_timeout_seconds,
+        Input::Query if !config.query_url.is_empty() => (config.query_timeout_seconds, QUERY_EMBEDDINGS_PROVIDER),
+        Input::Query => (config.query_timeout_seconds, EMBEDDINGS_PROVIDER),
     };
     let timeout = i64::try_from(seconds).unwrap_or(i64::MAX);
     // The framework's embedding cache stays off: it is keyed by input text and expires.
     let response = laravel::ai::embeddings(texts.iter().map(|text| format!("{prefix}{text}")))
-        .provider(EMBEDDINGS_PROVIDER)
+        .provider(provider)
         .model(&config.model)
         .batch(config.batch_size.max(1))
         .timeout(timeout.seconds())

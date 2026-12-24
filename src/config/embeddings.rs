@@ -6,6 +6,10 @@ pub struct Embeddings {
     /// Base URL of the OpenAI-compatible API; requests go to `{url}/embeddings`.
     #[env("EMBEDDINGS_URL", default = "http://127.0.0.1:11434/v1")]
     pub url: String,
+    /// A second server for query embeddings, so a query never waits behind an index run's
+    /// batches; empty sends queries to `url` too.
+    #[env("EMBEDDINGS_QUERY_URL", default = "")]
+    pub query_url: String,
     #[env("EMBEDDINGS_MODEL", default = "nomic-embed-text")]
     pub model: String,
     /// Sent as a bearer token when set.
@@ -15,11 +19,17 @@ pub struct Embeddings {
     pub dimensions: usize,
     #[env("EMBEDDINGS_BATCH_SIZE", default = 32)]
     pub batch_size: usize,
-    /// Per `embed` call, all of its batches together. CPU servers take seconds per batch.
+    /// Per `embed` call, all of its batches together; indexing sends one batch per call. CPU
+    /// servers take seconds per batch.
     #[env("EMBEDDINGS_TIMEOUT_SECONDS", default = 120)]
     pub timeout_seconds: u64,
-    /// Per query embedding, for `query-docs` and `/api/v2/context`.
-    #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 30)]
+    /// How long one embed step embeds before its run gives the worker to the runs waiting behind
+    /// it, far under the queue's hour per job, which ends a step still running.
+    #[env("EMBEDDINGS_SLICE_SECONDS", default = 600)]
+    pub slice_seconds: u64,
+    /// Per query embedding, for `query-docs` and `/api/v2/context`: under the request's 30
+    /// seconds, so a slow server answers as this error rather than the request timing out.
+    #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 20)]
     pub query_timeout_seconds: u64,
     /// nomic-embed-text expects task prefixes; set both empty for models that do not.
     #[env("EMBEDDINGS_DOCUMENT_PREFIX", default = "search_document: ")]

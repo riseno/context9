@@ -1,7 +1,7 @@
 use context9_core::SearchResponse;
 use laravel::prelude::*;
 
-use super::{rate_limited, required};
+use super::{busy, rate_limited, required};
 use crate::ondemand::Lookup;
 use crate::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 
@@ -17,10 +17,12 @@ pub async fn search(Query(params): Query<SearchParams>) -> laravel::Result<Respo
     let query = required("query", params.query.as_deref())?;
     let library_name = required("libraryName", params.library_name.as_deref())?;
     let (results, lookup) = retrieval::resolve_with_on_demand(library_name, query, DEFAULT_SEARCH_LIMIT).await?;
-    if let Lookup::Throttled { retry_after_seconds } = lookup
-        && results.is_empty()
-    {
-        return Ok(rate_limited(retry_after_seconds));
+    if results.is_empty() {
+        match lookup {
+            Lookup::Throttled { retry_after_seconds } => return Ok(rate_limited(retry_after_seconds)),
+            Lookup::Busy => return Ok(busy()),
+            _ => {}
+        }
     }
     Ok(Json(SearchResponse {
         results,
