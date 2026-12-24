@@ -4,6 +4,10 @@ use laravel::testing::prelude::*;
 
 use app::http::middleware::client_network::{client_network, record_client_network};
 
+fn enabled() -> Application {
+    app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create()
+}
+
 fn app_with_test_route() -> Application {
     app::testing::configure()
         .with_routing(|routing, _| {
@@ -90,29 +94,7 @@ async fn ipv6_hosts_in_one_48_share_a_network(app: Application) {
 }
 
 #[laravel::test]
-async fn every_public_route_records_it(app: Application) {
-    // Test the 5 routes from the brief to verify they're reachable
-    app.get("/").with_ip([203, 0, 113, 7]).await.assert_ok();
-    app.post("/mcp")
-        .with_ip([203, 0, 113, 7])
-        .json(json!({"jsonrpc": "2.0", "method": "plugins/list", "id": 1}))
-        .await;
-    app.get("/api/v2/libs/search?libraryName=react&query=hooks")
-        .with_ip([203, 0, 113, 7])
-        .await;
-    app.get("/api/v2/context?libraryId=/test/lib&query=test")
-        .with_ip([203, 0, 113, 7])
-        .await;
-    app.post("/api/v2/feedback")
-        .with_ip([203, 0, 113, 7])
-        .json(json!({
-            "libraryId": "/test/lib",
-            "score": 5,
-            "tool": "query-docs",
-            "query": "test"
-        }))
-        .await;
-
+async fn web_routes_record_it(_app: Application) {
     // Web group: probe route verifies middleware.web() registration.
     // Removing `web.append(record_client_network)` from src/app.rs causes this to fail.
     let test_web = app::testing::configure()
@@ -124,10 +106,101 @@ async fn every_public_route_records_it(app: Application) {
         .create();
     let web_net = test_web.get("/test-web").with_ip([203, 0, 113, 8]).await.text();
     assert_ne!(web_net, "unknown", "web group must record client network");
+}
 
-    // API and MCP groups are verified by existing tests (tests/feedback.rs) that check
-    // per-network rate limits. Removing `api.append(record_client_network)` from src/app.rs
-    // causes three feedback tests to fail: records_a_rating, limits, an_ipv6_48_is_one_network.
-    // Removing `route.middleware(record_client_network)` from src/routes/mcp.rs would cause
-    // MCP feedback submissions to record "unknown" networks (manually mutation-tested).
+#[laravel::test(app = enabled)]
+async fn api_routes_record_it(app: Application) -> laravel::Result<()> {
+    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+    use laravel::model::create;
+
+    // Create a served library
+    let library = create!(Library::factory() {
+        slug: "/test/lib",
+        origin: LibraryOrigin::Operator,
+        state: LibraryState::Active,
+        stars: 500
+    })
+    .await?;
+    create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1
+    })
+    .await?;
+
+    // POST /api/v2/feedback from 203.0.113.7
+    app.post("/api/v2/feedback")
+        .with_ip([203, 0, 113, 7])
+        .json(json!({
+            "libraryId": "/test/lib",
+            "score": 4,
+            "issue": "missing",
+            "tool": "query-docs",
+            "query": "test query",
+            "comment": "test comment"
+        }))
+        .await
+        .assert_ok();
+
+    // Assert the stored Feedback row's network is "203.0.113.7"
+    let feedbacks = Feedback::all().await?;
+    assert_eq!(feedbacks.len(), 1);
+    assert_eq!(
+        feedbacks[0].network.as_str(),
+        "203.0.113.7",
+        "api group must record client network"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = enabled)]
+async fn mcp_routes_record_it(app: Application) -> laravel::Result<()> {
+    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+    use laravel::model::create;
+
+    // Create a served library
+    let library = create!(Library::factory() {
+        slug: "/test/lib",
+        origin: LibraryOrigin::Operator,
+        state: LibraryState::Active,
+        stars: 500
+    })
+    .await?;
+    create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1
+    })
+    .await?;
+
+    // POST /mcp with submit-docs-feedback tool call from 198.51.100.7
+    app.post("/mcp")
+        .with_ip([198, 51, 100, 7])
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "submit-docs-feedback",
+                "arguments": {
+                    "libraryId": "/test/lib",
+                    "score": 5,
+                    "tool": "query-docs",
+                    "query": "test query",
+                    "comment": "test comment"
+                }
+            }
+        }))
+        .await
+        .assert_ok();
+
+    // Assert the stored Feedback row's network is "198.51.100.7"
+    let feedbacks = Feedback::all().await?;
+    assert_eq!(feedbacks.len(), 1);
+    assert_eq!(
+        feedbacks[0].network.as_str(),
+        "198.51.100.7",
+        "mcp route must record client network"
+    );
+    Ok(())
 }
