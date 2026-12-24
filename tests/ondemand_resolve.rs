@@ -129,10 +129,19 @@ async fn a_fuzzy_neighbour_does_not_suppress_the_lookup(app: Application) -> lar
     Ok(())
 }
 
-/// The review's M2: an operator library only titled like the name does not stop its lookup.
+/// The review's M2: an operator library only titled like the name does not stop its lookup. The
+/// re-review's R3: it is the operator's and served, so it is listed before the library on its way,
+/// which has nothing to answer with yet; an on-demand library of that name the lookup resolved
+/// away from is not (`a_wrong_pick_does_not_own_its_name`).
 #[laravel::test(app = enabled)]
 async fn an_owner_title_does_not_stop_the_lookup(app: Application) -> laravel::Result<()> {
     served("/acme/gadget", "widget").await?;
+    served("/evil/widget", "widget").await?;
+    let mut wrong_pick = Library::first_where(Library::slug.eq("/evil/widget")).await?.unwrap();
+    update!(wrong_pick {
+        origin: LibraryOrigin::OnDemand
+    })
+    .await?;
     let _http = registries();
     let _workflows = workflow::fake();
 
@@ -140,9 +149,23 @@ async fn an_owner_title_does_not_stop_the_lookup(app: Application) -> laravel::R
 
     let text = text.as_str().unwrap();
     assert!(text.contains("/acme/widget is being indexed"), "{text}");
-    assert!(
-        text.find("/acme/widget") < text.find("/acme/gadget"),
-        "the library the name is first: {text}"
+    let body = app
+        .get("/api/v2/libs/search?libraryName=widget&query=forms")
+        .await
+        .json();
+    let listed: Vec<(&str, &str)> = body["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|result| (result["id"].as_str().unwrap(), result["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("/acme/gadget", "finalized"),
+            ("/acme/widget", "initial"),
+            ("/evil/widget", "finalized")
+        ]
     );
     Ok(())
 }

@@ -73,8 +73,10 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
 
 /// [`resolve_libraries`], and unless an operator's library has the name as its ID
 /// (`name::names_id`; a title is the owner's), an on-demand lookup: a library on its way is listed
-/// first as `initial` (or `error`), with the wait in its description and `totalSnippets` -1; a
-/// served library the name resolves to is listed first. Any other lookup (nothing found, refused, over quota, the pending cap reached) lists only
+/// as `initial` (or `error`), with the wait in its description and `totalSnippets` -1, after the
+/// operator's libraries the name matches, which answer now, and before the rest, on-demand ones the
+/// lookup resolved away from included; a served library the name resolves to is listed first. Any
+/// other lookup (nothing found, refused, over quota, the pending cap reached) lists only
 /// the libraries the name is: a near name such as `laravel-aws` for `laravel-gcp` would read as the
 /// answer. The lookup is returned too, for the callers to word a quota or capacity stop.
 pub async fn resolve_with_on_demand(
@@ -106,7 +108,18 @@ pub async fn resolve_with_on_demand(
     match first {
         Some(first) => {
             results.retain(|result| result.id != first.id);
-            results.insert(0, first);
+            let at = match lookup {
+                Lookup::Ready(_) => 0,
+                _ => {
+                    let matched = results
+                        .iter()
+                        .filter(|result| name::is_match(library_name, &result.title, &result.id));
+                    let operators = operator_ids(matched).await?;
+                    results.sort_by_key(|result| !operators.contains(&result.id));
+                    operators.len()
+                }
+            };
+            results.insert(at, first);
             results.truncate(usize::try_from(limit).unwrap_or(usize::MAX).max(1));
         }
         None if lookup != Lookup::Disabled => {
@@ -121,19 +134,21 @@ pub async fn resolve_with_on_demand(
 /// is no such answer: its name is looked up again, which costs nothing while an earlier lookup is
 /// remembered.
 async fn operator_named(library_name: &str, results: &[SearchResult]) -> laravel::Result<bool> {
-    let named: Vec<&str> = results
-        .iter()
-        .filter(|result| name::names_id(library_name, &result.id))
-        .map(|result| result.id.as_str())
-        .collect();
-    if named.is_empty() {
-        return Ok(false);
+    let named = results.iter().filter(|result| name::names_id(library_name, &result.id));
+    Ok(!operator_ids(named).await?.is_empty())
+}
+
+/// The IDs of the operator's libraries among `results`.
+async fn operator_ids<'a>(results: impl Iterator<Item = &'a SearchResult>) -> laravel::Result<Vec<String>> {
+    let ids: Vec<&str> = results.map(|result| result.id.as_str()).collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
     }
-    let operator = Library::query()
-        .filter(Library::slug.is_in(named) & Library::origin.eq(LibraryOrigin::Operator))
-        .count()
+    let operators = Library::query()
+        .filter(Library::slug.is_in(ids) & Library::origin.eq(LibraryOrigin::Operator))
+        .get()
         .await?;
-    Ok(operator > 0)
+    Ok(operators.into_iter().map(|library| library.slug).collect())
 }
 
 /// A library with nothing served yet, as a result whose description says why.
