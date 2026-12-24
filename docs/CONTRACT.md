@@ -149,13 +149,53 @@ Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (deriv
 
 ## Authentication
 
-Reads need no key: every route above answers an anonymous caller. A free API key raises the caller's limits and attributes its submissions; it unlocks nothing else. Send it as `Authorization: Bearer ctx9sk-…` to `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` or `POST /mcp`. The upstream MCP server sends `CONTEXT7_API_KEY` (or `--api-key`) that way, so setting it to a context9 key is all a client needs.
+Reads need no key: every route above answers an anonymous caller. A free API key raises the caller's [limits](#limits) and attributes its submissions; it unlocks nothing else. Send it as `Authorization: Bearer ctx9sk-…` to `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` or `POST /mcp`. The upstream MCP server sends `CONTEXT7_API_KEY` (or `--api-key`) that way, so setting it to a context9 key is all a client needs.
 
 - A key is made on the account page (`/account`) after signing in with GitHub, once the GitHub account is 30 days old; an account has at most 3 active keys. It is `ctx9sk-` and 43 letters and digits, shown once, when it is made. context9 keeps only its SHA-256 and the 8 characters after `ctx9sk-`, which the account page shows to tell keys apart.
 - A bearer token that does not start with `ctx9sk-` is not a context9 key and is ignored: the call is anonymous, so a client still holding an upstream key keeps working.
-- A `ctx9sk-` token that is unknown or revoked is refused, never read as anonymous, so a revoked key is noticed: `401` `{"error": "unauthorized", "message": "This API key is unknown or revoked. Send no key to call anonymously."}` with `WWW-Authenticate: Bearer`. The refused call still counts toward the caller's per-minute limit. A revoked key is refused from the next request on.
+- A `ctx9sk-` token that is unknown or revoked is refused, never read as anonymous, so a revoked key is noticed: `401` `{"error": "unauthorized", "message": "This API key is unknown or revoked. Send no key to call anonymously."}` with `WWW-Authenticate: Bearer`. The refused call still counts toward its network's per-minute limit, as an anonymous call does, so guessing keys is throttled. A revoked key is refused from the next request on.
 - A key's last use is recorded at most once an hour.
 - `POST /v2/add/repo/{provider}` and `POST /v2/refresh` take only `INGEST_ADMIN_TOKEN`; a key does not open them.
+
+## Limits
+
+`GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` and `POST /mcp` each count calls in a bucket of their own, so a caller that spent its minute on one still has the others. A call with a key counts against the key; any other call, and one whose `ctx9sk-` key is refused, counts against the client network: an IPv4 address, or an IPv6 /48, so the 65,536 /64s of one site are one caller. A key's calls spend nothing of its network's. A count refills steadily (a token bucket): a caller may spend its minute at once, then gets a call back every second without a key, ten a second with one.
+
+On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight. A lookup past any of them answers as over quota. `LIMIT_SUBMISSIONS_PER_DAY` and `LIMIT_REPORTS_PER_DAY` count a signed-in user's submissions and reports, routes not served yet.
+
+| Setting | Default | What it limits |
+| --- | --- | --- |
+| `LIMIT_ANON_PER_MINUTE` | `60` | calls a minute to each of the four routes, per client network |
+| `LIMIT_KEY_PER_MINUTE` | `600` | calls a minute to each of the four routes, per key |
+| `ONDEMAND_PER_IP_PER_HOUR` | `10` | on-demand lookups an hour, per client network |
+| `ONDEMAND_PER_KEY_PER_HOUR` | `30` | on-demand lookups an hour, per key |
+| `ONDEMAND_GLOBAL_PER_HOUR` | `60` | on-demand lookups an hour, everyone's together |
+| `ONDEMAND_GLOBAL_PER_DAY` | `300` | on-demand lookups a day, everyone's together |
+| `LIMIT_SUBMISSIONS_PER_DAY` | `5` | libraries a user submits a day |
+| `LIMIT_REPORTS_PER_DAY` | `5` | reports a user sends a day |
+
+A call is counted before its handler runs, and the handler's answer carries the caller's limit and what is left of it. Anonymously:
+
+```
+GET /api/v2/libs/search?libraryName=pino&query=redact
+
+HTTP/1.1 200 OK
+X-RateLimit-Limit: 60
+X-RateLimit-Remaining: 59
+```
+
+With a key:
+
+```
+GET /api/v2/libs/search?libraryName=pino&query=redact
+Authorization: Bearer ctx9sk-…
+
+HTTP/1.1 200 OK
+X-RateLimit-Limit: 600
+X-RateLimit-Remaining: 599
+```
+
+Past the limit the answer is `429` with `Retry-After`, the body of [Errors](#errors) (`rate_limited`), or for `/mcp` the JSON-RPC error `-32004` with the same message.
 
 ## Unknown libraries (on-demand)
 
@@ -219,7 +259,7 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 
 ## Feedback
 
-`POST /api/v2/feedback` takes the body upstream's client sends for its experimental `submit-docs-feedback` tool, and context9's own `/mcp` lists the same tool with the same arguments. Both are off by default: with `FEEDBACK_ENABLED` unset the route answers as an unknown path and the tool is not listed (a call to it is a JSON-RPC "Unknown tool" error). Ratings are anonymous: no query text is kept (the body's `query` is accepted and dropped), only the score, issue, tool, comment, the client (`api` or `mcp`) and the caller's network for the limits. A rating of the last 365 days counts toward the library's trust score, at most the newest 3 per network (an IPv4 address or an IPv6 /48; Decision 6 of the M4 plan). The daily limits hold for an IPv4 address, and for an IPv6 /64 and its /48 alike, and the route is throttled to 60 requests a minute like the other public routes.
+`POST /api/v2/feedback` takes the body upstream's client sends for its experimental `submit-docs-feedback` tool, and context9's own `/mcp` lists the same tool with the same arguments. Both are off by default: with `FEEDBACK_ENABLED` unset the route answers as an unknown path and the tool is not listed (a call to it is a JSON-RPC "Unknown tool" error). Ratings are anonymous: no query text is kept (the body's `query` is accepted and dropped), only the score, issue, tool, comment, the client (`api` or `mcp`) and the caller's network for the limits. A rating of the last 365 days counts toward the library's trust score, at most the newest 3 per network (an IPv4 address or an IPv6 /48; Decision 6 of the M4 plan). The daily limits hold for an IPv4 address, and for an IPv6 /64 and its /48 alike, and the route is throttled per minute like the other public routes (see [Limits](#limits)).
 
 | Field | Rule |
 | --- | --- |

@@ -451,7 +451,7 @@ async fn refused_and_failed(app: &Application, refused: [&str; 2], live: &str) -
     Ok(answers)
 }
 
-/// The throttle runs before the key guard, so refused keys cost the caller its quota.
+/// A refused key costs the caller's network its quota, so guessing keys is throttled.
 #[laravel::test]
 async fn a_refused_key_spends_the_callers_quota(app: Application) {
     let token = format!("ctx9sk-{}", laravel::str::random(43));

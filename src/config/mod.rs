@@ -3,6 +3,7 @@ mod database;
 pub mod embeddings;
 pub mod feedback;
 pub mod ingest;
+pub mod limits;
 pub mod mcp;
 pub mod ondemand;
 pub mod production;

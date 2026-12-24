@@ -13,9 +13,10 @@ use laravel::time::ToSpan;
 use laravel::{cache, db};
 use serde::{Deserialize, Serialize};
 
-use crate::http::middleware::client_network::client_network;
-
+use crate::config::limits::Limits;
 use crate::config::ondemand::OnDemand;
+use crate::http::guards::{KeyId, current_key};
+use crate::http::middleware::client_network::client_network;
 use crate::ingest::host::{self, Host};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
@@ -199,7 +200,7 @@ async fn remember(key: &str, lookup: &Lookup, by_name: bool, config: &OnDemand) 
 }
 
 /// What stops a lookup that would queue a run: the pending cap, checked first so a full queue
-/// costs no quota, then one attempt against the caller's network's hourly quota and everyone's.
+/// costs no quota, then one attempt against the caller's quota and everyone's.
 async fn admit(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     if pending_cap_reached(config).await? {
         return Ok(Some(Lookup::Busy));
@@ -207,17 +208,30 @@ async fn admit(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     spend_quota(config).await
 }
 
-/// One attempt against the caller's network's hourly quota, then against everyone's.
+/// One attempt against the caller's hourly quota, its key's or else its network's, then against
+/// everyone's hourly and daily ones, which no number of keys lifts.
 async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
+    let limits = Limits::current();
     let per_hour = |max: u64| Limit::per_hour(u32::try_from(max).unwrap_or(u32::MAX).max(1));
-    let limits = [
-        (
+    let caller = match current_key() {
+        Some(KeyId(id)) => (
+            format!("ondemand:key:{id}"),
+            per_hour(limits.ondemand_key_per_hour.into()),
+        ),
+        None => (
             format!("ondemand:ip:{}", client_network()),
             per_hour(config.per_ip_per_hour),
         ),
+    };
+    let quotas = [
+        caller,
         ("ondemand:global".to_owned(), per_hour(config.global_per_hour)),
+        (
+            "ondemand:global:day".to_owned(),
+            Limit::per_day(limits.ondemand_daily_global.max(1)),
+        ),
     ];
-    for (key, limit) in limits {
+    for (key, limit) in quotas {
         if let Err(throttled) = rate_limit::attempt(&key, limit).await? {
             return Ok(Some(Lookup::Throttled {
                 retry_after_seconds: throttled.retry_after().as_secs().max(1),

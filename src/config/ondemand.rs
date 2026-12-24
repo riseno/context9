@@ -16,7 +16,8 @@ pub struct OnDemand {
     /// When set, only library IDs matching one of these globs are indexed on demand.
     #[env("ONDEMAND_ALLOW", separator = ",")]
     pub allow: Vec<String>,
-    /// Lookups per client network that reach the registries.
+    /// Lookups an hour per client network that reach the registries; a key's are counted against
+    /// the key (`Limits::ondemand_key_per_hour`) instead.
     #[env("ONDEMAND_PER_IP_PER_HOUR", default = 10)]
     pub per_ip_per_hour: u64,
     #[env("ONDEMAND_GLOBAL_PER_HOUR", default = 60)]

@@ -196,7 +196,7 @@ async fn throttles_after_60_requests(app: Application) -> laravel::Result<()> {
             .assert_ok();
     }
 
-    let response = app.get("/api/v2/context?libraryId=/acme/demo&query=routing").await;
+    let response = app.get("/api/v2/libs/search?libraryName=demo&query=routing").await;
 
     response.assert_too_many_requests().assert_header_present("retry-after");
     assert_eq!(keys_of(&response.json()), keys_of(&fixture("error_429.json")));
