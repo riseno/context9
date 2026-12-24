@@ -2,12 +2,41 @@
 
 Every ranking change appends its rows here, in the commit that makes the change. A row compares with rows of the same corpus version only (`docs/eval/README.md`, Pinned tags). Splits are Decision 3 of the M4 plan: a question is in `holdout` when the first byte of `sha256(id)` mod 5 is 0, else in `tune`.
 
+## M4 in one table
+
+B0 is the unmodified retrieval on the first corpus, B1 the same retrieval once django's `.txt` docs are indexed (12 more questions), and the final row M4's ranking on B1 (`eval/runs/m4-final.json`, now `eval/baseline.json`; `eval:run --baseline` with `--max-drop 0.0` against B1 passes for every library). What moved it: one snippet per section (Task 8), release history at 0.3 (Task 9) and 100 candidates (Task 13); the reranker, HNSW and LLM enrichment were measured and dropped (`DECISIONS.md`). Token waste rose, as a section's repeats, which counted as relevant, gave their place to other sections. Latency differs between runs mostly with what else ran on the machine: B0 and B1 ran beside the demo stack's indexing, the final run on a quieter machine. The final run is on the merge of `on-demand-ingestion` at 9435e59, whose full-text fallback for a failed query embedding changed nothing here: every query embedding succeeded, and all 127 answers equal those of the run before the merge.
+
+| run | split | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B0 (Task 3) | all | 115 | 0.617 | 0.791 | 0.878 | 0.948 | 0.857 | 0.731 | 0.892 | 0.268 | 0.175 | 416 | 1185 |
+| B0 (Task 3) | tune | 95 | 0.611 | 0.800 | 0.884 | 0.958 | 0.863 | 0.731 | 0.892 | 0.259 | 0.171 | 414 | 1185 |
+| B0 (Task 3) | holdout | 20 | 0.650 | 0.750 | 0.850 | 0.900 | 0.825 | 0.729 | 0.892 | 0.307 | 0.195 | 446 | 1010 |
+| B1 (Task 6) | all | 127 | 0.598 | 0.764 | 0.850 | 0.913 | 0.831 | 0.708 | 0.899 | 0.247 | 0.164 | 466 | 1334 |
+| B1 (Task 6) | tune | 106 | 0.594 | 0.774 | 0.849 | 0.915 | 0.830 | 0.709 | 0.900 | 0.239 | 0.160 | 505 | 1334 |
+| B1 (Task 6) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.905 | 0.833 | 0.703 | 0.893 | 0.289 | 0.184 | 367 | 1042 |
+| M4 final | all | 127 | 0.622 | 0.787 | 0.874 | 0.945 | 0.850 | 0.737 | 0.937 | 0.000 | 0.066 | 116 | 521 |
+| M4 final | tune | 106 | 0.623 | 0.802 | 0.877 | 0.943 | 0.854 | 0.741 | 0.934 | 0.000 | 0.062 | 118 | 521 |
+| M4 final | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.715 | 0.951 | 0.000 | 0.086 | 112 | 407 |
+
+| Problem (M4 plan) | Number | Before → after |
+| --- | --- | --- |
+| P1 a section repeated | duplicate share | 0.247 → 0.000 (Task 8) |
+| P2 release history at the end of answers | history share, non-version questions | 0.164 (B1; 0.214 once Task 8 freed room in answers) → 0.066 (Tasks 9, 13); the target, under 0.05, is not met: history is weighed down, never filtered, and fills answers of small libraries (markupsafe) and of questions taken for version questions (`UTF-16`, `403`) |
+| P3, P4 library order | `resolve_top1` | 8/12 → 12/12 (Task 11) |
+| P5 Source Reputation | classed other than Unknown | 0/12 → 12/12 (Task 10) |
+| P6 on-demand picks | wrong / alias list | 3 → 0, the list deleted (Task 12) |
+| P7 django's `.txt` docs | snippets; django hit@5 | 21 → 10,453; 0.200 → 0.667 (Task 6) |
+| P8 third-party licence files | `eval:check` licence column | 11/11 as `libraries.json` expects, ripgrep's `null` unchecked (Task 5) |
+| P9 LLM enrichment | hit@5 / MRR, cost | removed: 0.885 / 0.762 → 0.688 / 0.548, 77 times the re-index time (Task 14) |
+| P10 reranker, HNSW | hit@5 / MRR / p95 | reranker dropped: MRR 0.737 → 0.668, p95 +20.7 s; HNSW not added (Task 16, `docs/spikes/retrieval-latency.md`) |
+
 ## Changes
 
 | date | task | corpus | split | metric | before | after | command |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | — | 8/12; first is wrong for vue-router (/remix-run/react-router), tanstack router (/remix-run/react-router), widget (/evil/widget), flask (/flask-team/flask) | `cargo test --test eval_resolve_rank -- --nocapture` |
 | 2026-12-23 | 4 (R0) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | — | 36 / 3 / 0; wrong: regex → /oracle/graal, rspec → /rust-rspec/rspec, widgetry → /evil/widgetry-tools | `cargo test --test eval_resolve_source -- --nocapture` |
+| 2026-12-23 | 5 (P8) | B0 | the 12 corpus libraries | `eval:check` licence column equal to `libraries.json` | — (no check) | 11 / 11; ripgrep's expectation is `null` (its `COPYING` names no licence `license::detect` reads) and it stores GitHub's Unlicense; `LICENSE-THIRD-PARTY` and the like are no longer read as the licence (`tests/license.rs`) | `eval:check` |
 | 2026-12-23 | 10 (P5) | B0 index | the 12 corpus libraries | Source Reputation other than Unknown | 0/12 (no trust score stored) | 12/12, all High (operator-added, indexed today): requests 9.05, ripgrep 8.98, commander.js 8.94, click 8.87, ky 8.55, django 8.42, chalk 8.32, itsdangerous 7.94, serde 7.94, picocolors 7.55, tomli 7.40, markupsafe 7.38 | `library:trust` |
 | 2026-12-23 | 11 (R1) | resolve fixtures of 2026-12-23 | ranking, operator-vs-ondemand | resolve_top1 | 8/12 | 12/12; fixed: vue-router, tanstack router (a matching name before more stars), widget, flask (the operator's library before a starred on-demand one) | `cargo test --test eval_resolve_rank -- --nocapture` |
 | 2026-12-23 | 12 (R2) | resolve fixtures of 2026-12-23 | source | correct / wrong / none | 36 / 3 / 0 | 39 / 0 / 0; regex → /rust-lang/regex, rspec → none (182 vs 128 stars, no clear lead), widgetry → /acme/widgetry; the alias list is gone | `cargo test --test eval_resolve_source -- --nocapture` |
@@ -33,6 +62,7 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-24 | 15 (P8) | B1 | all | hit@5 / MRR, p95 | 0.874 / 0.737, 1,054 ms | 0.874 / 0.737, 2,686 ms (default 1.5 s timeout: every call times out, the order is kept) | `RERANK_ENABLED=true eval:run --out eval/runs/t15-with-1500ms.json` |
 | 2026-12-24 | 16 (P10) | bench, one version | 100k / 300k snippets | exact vs HNSW p95 (`psql`) | 246 / 1,565 ms | 14 / 20 ms; top-50 recall 0.016 / 0.000 on random vectors: not added, `DECISIONS.md` | `docs/spikes/retrieval-latency.md` |
 | 2026-12-24 | 16 (P10) | B1 | all | hit@5 / MRR, p95 | 0.874 / 0.737, 783 ms (exact) | 0.866 / 0.729, 464 ms (HNSW; django's recall 0.997) | `eval:run --out eval/runs/t16-hnsw.json` with the index, `t16-exact.json` without |
+| 2026-12-24 | 18 | B1 | all | returned lists after merging `on-demand-ingestion` 9435e59 | — | 127 / 127 equal to the run before the merge; no query embedding failed, so the full-text fallback never answered. With no embeddings server at all, `eval:run` stops at the first question whose full-text ranking is empty, as such a query returns the embedding's error | `eval:run --out eval/runs/m4-final.json`, compared per question; `EMBEDDINGS_URL=http://127.0.0.1:9/v1 eval:run` |
 
 ## Runs
 
@@ -170,3 +200,30 @@ The combination is `candidates=100` alone, run as `eval/runs/t13.json` (the row 
 | 30 | 0.877 | 0.741 | 0.92 | 0 | 0.161 | 1186 | 0.857 | 0.715 | 0.935 | 0 | 0.16 | 1460 | 0.917 |
 | 50 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1083 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 842 | 0.917 |
 | 100 | 0.877 | 0.741 | 0.934 | 0 | 0.062 | 1059 | 0.857 | 0.715 | 0.951 | 0 | 0.086 | 1193 | 0.917 |
+
+### M4 final (Task 18, 2026-12-24)
+
+Corpus B1, M4's defaults, on the merge of `on-demand-ingestion` at 9435e59: `eval:run --out eval/runs/m4-final.json --baseline eval/baseline.json --max-drop 0.0` against B1 exits 0; the report is now `eval/baseline.json`.
+
+| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all | 127 | 0.622 | 0.787 | 0.874 | 0.945 | 0.850 | 0.737 | 0.937 | 0.000 | 0.066 | 116 | 521 |
+| split holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.715 | 0.951 | 0.000 | 0.086 | 112 | 407 |
+| split tune | 106 | 0.623 | 0.802 | 0.877 | 0.943 | 0.854 | 0.741 | 0.934 | 0.000 | 0.062 | 118 | 521 |
+| kind api | 32 | 0.656 | 0.844 | 0.906 | 0.938 | 0.891 | 0.769 | 0.952 | 0.000 | 0.055 | 115 | 759 |
+| kind concept | 19 | 0.684 | 0.789 | 0.947 | 1.000 | 0.921 | 0.785 | 0.917 | 0.000 | 0.091 | 118 | 363 |
+| kind howto | 48 | 0.625 | 0.729 | 0.854 | 0.917 | 0.812 | 0.718 | 0.931 | 0.000 | 0.059 | 112 | 279 |
+| kind troubleshoot | 16 | 0.438 | 0.750 | 0.750 | 1.000 | 0.750 | 0.629 | 0.941 | 0.000 | 0.082 | 125 | 746 |
+| kind version | 12 | 0.667 | 0.917 | 0.917 | 0.917 | 0.917 | 0.797 | 0.941 | 0.000 | 0.000 | 120 | 390 |
+| /alexeyraspopov/picocolors | 9 | 0.667 | 0.778 | 0.889 | 1.000 | 0.889 | 0.769 | 0.928 | 0.000 | 0.528 | 118 | 390 |
+| /burntsushi/ripgrep | 11 | 0.455 | 0.636 | 0.818 | 1.000 | 0.818 | 0.621 | 0.923 | 0.000 | 0.052 | 120 | 160 |
+| /chalk/chalk | 10 | 0.700 | 0.800 | 0.900 | 1.000 | 0.900 | 0.792 | 0.950 | 0.000 | 0.000 | 118 | 759 |
+| /django/django | 15 | 0.467 | 0.600 | 0.667 | 0.667 | 0.667 | 0.552 | 0.941 | 0.000 | 0.023 | 126 | 185 |
+| /hukkin/tomli | 9 | 0.556 | 1.000 | 1.000 | 1.000 | 1.000 | 0.778 | 0.962 | 0.000 | 0.215 | 164 | 521 |
+| /pallets/click | 12 | 0.500 | 0.583 | 0.750 | 0.833 | 0.750 | 0.602 | 0.959 | 0.000 | 0.000 | 108 | 407 |
+| /pallets/itsdangerous | 10 | 0.400 | 0.900 | 0.900 | 1.000 | 0.900 | 0.664 | 0.949 | 0.000 | 0.191 | 108 | 126 |
+| /pallets/markupsafe | 9 | 0.556 | 0.778 | 1.000 | 1.000 | 0.944 | 0.711 | 0.919 | 0.000 | 0.553 | 112 | 172 |
+| /psf/requests | 11 | 0.727 | 0.909 | 1.000 | 1.000 | 0.909 | 0.841 | 0.933 | 0.000 | 0.001 | 112 | 707 |
+| /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 0.876 | 0.000 | 0.000 | 145 | 530 |
+| /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.807 | 0.926 | 0.000 | 0.000 | 130 | 765 |
+| /tj/commander.js | 11 | 0.909 | 0.909 | 0.909 | 1.000 | 0.864 | 0.922 | 0.932 | 0.000 | 0.030 | 85 | 123 |
