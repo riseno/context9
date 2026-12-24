@@ -24,6 +24,9 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 9 (P2) | B1 | version questions | hit@5 / MRR | 0.917 / 0.797 | 0.917 / 0.797 | same |
 | 2026-12-23 | 9 (P2) | B1 | tune | hit@5 / MRR | 0.877 / 0.720 | 0.877 / 0.741 | same |
 | 2026-12-23 | 9 (P2) | B1 | holdout | hit@5 / MRR | 0.857 / 0.713 | 0.857 / 0.715 | same |
+| 2026-12-23 | 13 | B1 | tune | hit@5 / MRR | 0.877 / 0.741 (after Task 9) | 0.877 / 0.741 (`RETRIEVAL_CANDIDATES=100`, the rest unchanged) | `eval:run --out eval/runs/t13.json` |
+| 2026-12-23 | 13 | B1 | holdout | hit@5 / MRR | 0.857 / 0.715 | 0.857 / 0.715 | same |
+| 2026-12-23 | 13 | B1 | non-version questions | history share / token waste | 0.134 / 0.936 | 0.066 / 0.937; p50 285 ms, p95 1054 ms | same |
 
 ## Runs
 
@@ -116,3 +119,48 @@ The rule is therefore wider than Decision 5: any word starting `releas`, `versio
 | 0.1 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1456 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1602 | 0.917 |
 
 0.3 and 0.1 are within 0.001 of each other; 0.3 is the default, the gentler on a version question the rule still misses.
+
+### Task 13: the tuning sweep (2026-12-23)
+
+`scripts/eval-sweep.sh` for each knob from the Task 9 state (`per_section=1`, `history_weight=0.3`), the others at their defaults. Latency is not comparable between rows: other jobs (an enrichment re-index, the HNSW bench) ran beside the sweep.
+
+- `rrf_k`: hit@5 and MRR do not move from 10 to 100; 60 stays.
+- `fts_weight`: 1 is best on tune; 0.5 loses 0.023 holdout MRR.
+- `language_boost`: no effect, as no eval question names a language; 0.02 stays.
+- `title_boost`: every value hurts tune MRR (0.741 to 0.591 at 0.005) while it raises holdout hit@5 (0.857 to 0.905): a title that is the library's name ("MarkupSafe", "picocolors") holds a word of every question about that library, so the boost lifts the overview. Not taken, as it loses on tune; 0 stays.
+- `candidates`: equal hit@5 and MRR at 30, 50 and 100; 100 halves the history share (0.133 to 0.062), since more documentation sections reach the answer before history does. Taken on that tie-break.
+
+The combination is `candidates=100` alone, run as `eval/runs/t13.json` (the row above).
+| rrf_k | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 10 | 0.877 | 0.741 | 0.934 | 0 | 0.151 | 1325 | 0.857 | 0.715 | 0.947 | 0 | 0.144 | 1100 | 0.917 |
+| 30 | 0.877 | 0.741 | 0.934 | 0 | 0.137 | 2019 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1790 | 0.917 |
+| 60 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1877 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1537 | 0.917 |
+| 100 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 2268 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1503 | 0.917 |
+
+| fts_weight | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.5 | 0.877 | 0.737 | 0.934 | 0 | 0.134 | 1672 | 0.857 | 0.692 | 0.947 | 0 | 0.136 | 1730 | 0.917 |
+| 1 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1062 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 973 | 0.917 |
+| 1.5 | 0.877 | 0.737 | 0.934 | 0 | 0.138 | 1336 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 1364 | 0.917 |
+| 2 | 0.877 | 0.737 | 0.934 | 0 | 0.145 | 101 | 0.857 | 0.715 | 0.947 | 0 | 0.156 | 67 | 0.917 |
+
+| language_boost | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 102 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 101 | 0.917 |
+| 0.01 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 87 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 80 | 0.917 |
+| 0.02 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 102 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 70 | 0.917 |
+| 0.05 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 113 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 77 | 0.917 |
+
+| title_boost | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 498 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 937 | 0.917 |
+| 0.005 | 0.877 | 0.591 | 0.934 | 0 | 0.133 | 906 | 0.905 | 0.652 | 0.947 | 0 | 0.147 | 942 | 0.917 |
+| 0.01 | 0.821 | 0.571 | 0.934 | 0 | 0.133 | 1247 | 0.905 | 0.603 | 0.947 | 0 | 0.151 | 798 | 0.833 |
+| 0.02 | 0.792 | 0.53 | 0.934 | 0 | 0.134 | 1025 | 0.857 | 0.559 | 0.947 | 0 | 0.151 | 1074 | 0.833 |
+
+| candidates | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 30 | 0.877 | 0.741 | 0.92 | 0 | 0.161 | 1186 | 0.857 | 0.715 | 0.935 | 0 | 0.16 | 1460 | 0.917 |
+| 50 | 0.877 | 0.741 | 0.934 | 0 | 0.133 | 1083 | 0.857 | 0.715 | 0.947 | 0 | 0.136 | 842 | 0.917 |
+| 100 | 0.877 | 0.741 | 0.934 | 0 | 0.062 | 1059 | 0.857 | 0.715 | 0.951 | 0 | 0.086 | 1193 | 0.917 |

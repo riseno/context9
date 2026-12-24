@@ -32,7 +32,7 @@ cargo run --bin context9-server -- eval:run --out eval/runs/x.json # the table, 
 cargo run --bin context9-server -- eval:run --baseline eval/baseline.json --max-drop 0.01
 ```
 
-`eval:run` takes `--library /owner/name`, `--split tune|holdout` and `--budget` (tokens per answer, 5000 as `query-docs`). An expected section the index lacks is dropped from its question, and a question left with none is listed as not scored, never counted as a ranking miss; `eval:check` names the cause. `eval/baseline.json` is the report every change compares with.
+`eval:run` takes `--library /owner/name`, `--split tune|holdout`, `--budget` (tokens per answer, 5000 as `query-docs`) and `--set key=value` (a `RETRIEVAL_*` setting for this run, as `--set candidates=50`). `scripts/eval-sweep.sh KEY v1 v2 …` runs the eval once per value and prints a table row each, tune and holdout side by side; that is how `RESULTS.md`'s sweeps were made. An expected section the index lacks is dropped from its question, and a question left with none is listed as not scored, never counted as a ranking miss; `eval:check` names the cause. `eval/baseline.json` is the report every change compares with.
 
 The metrics, per question then averaged: hit@k (an expected section among the first k snippets), recall@5 (the share of expected sections among the first five), MRR (1 over the rank of the first hit), and over all answer tokens: token waste (outside the expected sections), duplicate share (in a snippet whose section, its file and title, came earlier in the answer) and history share (in release-history files, over the questions that do not ask about versions). Latency is the whole `query_context` call, the query's embedding included.
 

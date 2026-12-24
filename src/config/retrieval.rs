@@ -12,7 +12,7 @@ pub struct Retrieval {
     #[env("RETRIEVAL_FTS_WEIGHT", default = 1.0)]
     pub fts_weight: f64,
     /// The snippets each ranking, vector and full-text, contributes.
-    #[env("RETRIEVAL_CANDIDATES", default = 50)]
+    #[env("RETRIEVAL_CANDIDATES", default = 100)]
     pub candidates: i64,
     /// Added to the score of a snippet in the requested language.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 0.02)]
