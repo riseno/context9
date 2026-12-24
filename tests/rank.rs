@@ -145,6 +145,36 @@ async fn language_boost_applies_to_the_requested_language(_app: Application) -> 
     Ok(())
 }
 
+fn no_language_boost() -> Application {
+    app::testing::configure()
+        .with_env("RETRIEVAL_LANGUAGE_BOOST", "0")
+        .create()
+}
+
+/// `RETRIEVAL_LANGUAGE_BOOST=0` turned the added boost off; multiplied, it would sink every
+/// snippet in the requested language, so 0 or less is still off.
+#[laravel::test(app = no_language_boost)]
+async fn a_language_boost_of_zero_is_off(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    seed(vec![
+        ("rust", "Define routes with handlers alpha", Some("rust"), axis(0)),
+        ("python", "Define routes with handlers bravo", Some("python"), axis(0)),
+    ])
+    .await?;
+    let mut tuning = Retrieval::current();
+    assert_eq!(tuning.language_boost, 1.0);
+
+    assert_eq!(
+        tuned(&request("routes", Some("Rust")), &tuning).await?,
+        tuned(&request("routes", None), &tuning).await?
+    );
+    for value in ["0", "-1"] {
+        tuning.set("language_boost", value).expect("language_boost");
+        assert_eq!(tuning.language_boost, 1.0, "{value}");
+    }
+    Ok(())
+}
+
 fn out_of_range() -> Application {
     app::testing::configure()
         .with_env("RETRIEVAL_CANDIDATES", "0")

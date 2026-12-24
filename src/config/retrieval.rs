@@ -14,7 +14,7 @@ pub struct Retrieval {
     /// The snippets each ranking, vector and full-text, contributes.
     #[env("RETRIEVAL_CANDIDATES", default = 100)]
     pub candidates: i64,
-    /// Multiplies the score of a snippet in the requested language; 1: off.
+    /// Multiplies the score of a snippet in the requested language; 1, and 0 or less, are off.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 1.15)]
     pub language_boost: f64,
     /// Added, times the share of a snippet's title words the query holds, to its score.
@@ -34,11 +34,13 @@ pub struct Retrieval {
 
 impl Retrieval {
     /// The settings, any candidate count under 1 taken as 1 and an `rrf_k` under 0 as 0: either
-    /// would break every query.
+    /// would break every query. A language boost of 0 or less, or not a number, is off, as 0 was
+    /// while the boost was added rather than multiplied.
     pub fn current() -> Retrieval {
         let mut tuning = laravel::config().section::<Retrieval>().clone();
         tuning.candidates = tuning.candidates.max(1);
         tuning.rrf_k = tuning.rrf_k.max(0.0);
+        tuning.language_boost = boost_or_off(tuning.language_boost);
         tuning
     }
 
@@ -56,7 +58,7 @@ impl Retrieval {
             "rrf_k" => self.rrf_k = Some(number()?).filter(|k| *k >= 0.0).ok_or_else(bad)?,
             "vector_weight" => self.vector_weight = number()?,
             "fts_weight" => self.fts_weight = number()?,
-            "language_boost" => self.language_boost = number()?,
+            "language_boost" => self.language_boost = boost_or_off(number()?),
             "history_weight" => self.history_weight = number()?,
             "title_boost" => self.title_boost = number()?,
             "per_section" => self.per_section = value.parse().map_err(|_| bad())?,
@@ -67,4 +69,9 @@ impl Retrieval {
         }
         Ok(())
     }
+}
+
+/// `boost`, or 1 (off) when it is 0 or less, NaN or infinite.
+fn boost_or_off(boost: f64) -> f64 {
+    if boost.is_finite() && boost > 0.0 { boost } else { 1.0 }
 }
