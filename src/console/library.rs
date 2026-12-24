@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use context9_core::reputation;
 use laravel::console::{Console, command};
 use laravel::workflow::Started;
@@ -5,7 +7,7 @@ use laravel::workflow::Started;
 use crate::config::embeddings::Embeddings;
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
-use crate::models::{Library, LibraryKind, LibraryState, LibraryVersion, VersionSource, VersionState};
+use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, VersionSource, VersionState};
 use crate::retrieval::trust;
 use crate::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
 
@@ -89,12 +91,18 @@ pub async fn refresh(
 #[command("library:reembed")]
 pub async fn reembed(console: &mut Console) -> laravel::Result<()> {
     let space = Embeddings::current().space();
-    let active = Library::query()
+    // ponytail: one bind parameter per active library, under Postgres's 65,535 up to tens of
+    // thousands of libraries; join in SQL past that.
+    let origins: HashMap<u64, LibraryOrigin> = Library::query()
         .filter(Library::state.eq(LibraryState::Active))
-        .select_column(Library::id);
+        .get()
+        .await?
+        .into_iter()
+        .map(|library| (library.id, library.origin))
+        .collect();
     let stale = LibraryVersion::query()
         .filter(
-            LibraryVersion::library_id.is_in(active)
+            LibraryVersion::library_id.is_in(origins.keys().copied())
                 & LibraryVersion::generation.gt(0)
                 & (LibraryVersion::embedding_space.is_null() | LibraryVersion::embedding_space.ne(&space)),
         )
@@ -103,9 +111,8 @@ pub async fn reembed(console: &mut Console) -> laravel::Result<()> {
         .await?;
     let (mut queued, mut snippets, mut running) = (0, 0, 0);
     for version in stale {
-        let library = Library::find_or_fail(version.library_id).await?;
         match IndexLibraryVersion::forced(version.id)
-            .start_once(library.origin)
+            .start_once(origins[&version.library_id])
             .await?
         {
             Started::Existing(_) => running += 1,

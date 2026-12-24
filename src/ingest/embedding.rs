@@ -50,12 +50,14 @@ pub fn hash(config: &Embeddings, text: &str) -> String {
 }
 
 /// Copies a vector into each of the generation's unembedded snippets from any snippet with the
-/// same `embed_hash`. Returns the count.
+/// same `embed_hash` and a vector `EMBEDDINGS_DIMENSIONS` long: a run staged before spaces were
+/// recorded carries the bare model's hashes after a switch to another size. Returns the count.
 pub async fn reuse(version_id: u64, generation: i32) -> laravel::Result<u64> {
+    let dimensions = i64::try_from(Embeddings::current().dimensions)?;
     db::query!(
         "UPDATE snippets s SET embedding = o.embedding
          FROM (SELECT DISTINCT ON (embed_hash) embed_hash, embedding FROM snippets
-               WHERE embedding IS NOT NULL AND embed_hash IN (
+               WHERE embedding IS NOT NULL AND vector_dims(embedding) = {dimensions} AND embed_hash IN (
                    SELECT embed_hash FROM snippets
                    WHERE library_version_id = {version_id} AND generation = {generation} AND embedding IS NULL)) o
          WHERE s.library_version_id = {version_id} AND s.generation = {generation}

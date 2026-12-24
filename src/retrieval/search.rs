@@ -160,7 +160,9 @@ pub async fn query_context_tuned(
     let fallback = query_vec.is_none();
     let (version_id, candidates) = (served.id, tuning.candidates);
     // Reads the served generation and its space in the snippets' snapshot: `served`, read before
-    // the embedding call, may have been replaced and deleted by a re-index since. Full text alone,
+    // the embedding call, may have been replaced and deleted by a re-index since. A vector of
+    // another length than the query's (in a generation mixed before reuse checked lengths) is
+    // left out of the vector ranking, as pgvector refuses to compare the two. Full text alone,
     // the fallback, matches any word of the question, as hardly one snippet holds all of them;
     // beside the vector ranking it needs them all, which ranks better there.
     // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval on the real corpus (docs/spikes/retrieval-latency.md), so measure it again past 100k snippets of real text.
@@ -170,6 +172,7 @@ pub async fn query_context_tuned(
                  SELECT id, embedding <=> {query_vec} AS distance
                  FROM snippets
                  WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND {query_vec}::vector IS NOT NULL
+                   AND vector_dims(embedding) = vector_dims({query_vec}::vector)
                    AND generation = (SELECT generation FROM library_versions
                                      WHERE id = {version_id} AND embedding_space = {space})
                  ORDER BY distance LIMIT {candidates}

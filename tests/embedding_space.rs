@@ -9,7 +9,7 @@ use app::config::production;
 use app::ingest::embedding;
 use app::ingest::pipeline::{self, Staged};
 use app::ingest::register;
-use app::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::models::{Document, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionState};
 use app::observability::metrics::{DOCUMENT_EMBEDS, EMBED_BUCKETS, Histogram, QUERY_EMBEDS};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use app::workflows::IndexLibraryVersion;
@@ -18,6 +18,7 @@ use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::git::Repo;
@@ -77,6 +78,17 @@ async fn query_docs(app: &Application, query: &str) -> Value {
         .await;
     response.assert_ok();
     response.json()["result"].clone()
+}
+
+/// The self-hosted profile's settings, beside the configured ones.
+fn nomic() -> Embeddings {
+    Embeddings {
+        model: "nomic-embed-text".to_owned(),
+        dimensions: 768,
+        request_dimensions: 0,
+        document_prefix: "search_document: ".to_owned(),
+        ..Embeddings::current()
+    }
 }
 
 async fn demo_version() -> laravel::Result<LibraryVersion> {
@@ -151,13 +163,7 @@ async fn a_finalized_reembed_serves_vectors_again(app: Application) -> laravel::
             .assert_completed();
     }
     // As if nomic had embedded the served generation at 768.
-    let nomic = Embeddings {
-        model: "nomic-embed-text".to_owned(),
-        dimensions: 768,
-        request_dimensions: 0,
-        document_prefix: "search_document: ".to_owned(),
-        ..Embeddings::current()
-    };
+    let nomic = nomic();
     let mut version = LibraryVersion::find_or_fail(registered.version.id).await?;
     for mut snippet in version.snippets().get().await? {
         let text = embedding::text(&snippet.title, &snippet.description, &snippet.content);
@@ -352,7 +358,7 @@ fn two_cached_queries() -> Application {
 }
 
 #[laravel::test(app = two_cached_queries)]
-async fn the_query_embedding_is_cached_briefly(_app: Application) -> laravel::Result<()> {
+async fn the_query_embedding_is_cached_briefly(app: Application) -> laravel::Result<()> {
     seed_demo().await?;
     let http = fake_embeddings();
     let embedded = |http: &HttpFake| http.sent().len();
@@ -366,6 +372,9 @@ async fn the_query_embedding_is_cached_briefly(_app: Application) -> laravel::Re
     assert_eq!(embedded(&http), 4, "the oldest query was evicted");
     ask("paths").await?;
     assert_eq!(embedded(&http), 4);
+    app.travel(10.minutes());
+    ask("paths").await?;
+    assert_eq!(embedded(&http), 5, "kept for EMBEDDINGS_QUERY_CACHE_SECONDS (600) only");
     drop(http);
 
     let failing = client::fake().with("*/embeddings", 503);
@@ -381,6 +390,24 @@ async fn the_query_embedding_is_cached_briefly(_app: Application) -> laravel::Re
         ..config.clone()
     };
     assert_ne!(ai::query_key(&config, "routing"), ai::query_key(&sized, "routing"));
+    Ok(())
+}
+
+fn no_query_cache() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_QUERY_CACHE_SECONDS", "0")
+        .create()
+}
+
+#[laravel::test(app = no_query_cache)]
+async fn a_query_cache_of_0_seconds_keeps_nothing(_app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let http = fake_embeddings();
+
+    ask("routing").await?;
+    ask("routing").await?;
+
+    http.assert_sent_count(2);
     Ok(())
 }
 
@@ -482,6 +509,103 @@ async fn a_run_staged_in_another_space_embeds_nothing(_app: Application) -> lara
 
     assert!(error.to_string().contains("library:reembed"), "{error}");
     http.assert_nothing_sent();
+    Ok(())
+}
+
+/// Fix round 1: a run staged by the binary before spaces carries none; after a switch to qwen its
+/// next slice took the configured space, copied the nomic vectors its hashes matched, embedded the
+/// rest at 1024, and finalized a generation whose every vector query failed.
+#[laravel::test(app = qwen)]
+async fn a_run_staged_before_spaces_never_copies_a_vector_of_another_length(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let mut version = demo_version().await?;
+    update!(version {
+        embedding_space: NOMIC_SPACE
+    })
+    .await?;
+    let document = create!(Document::factory() {
+        library_version: &version,
+        generation: 2,
+        path: "docs/routing.md",
+        title: "Routing",
+    })
+    .await?;
+    // The served 768 vectors and the staged copies of their text share nomic's hashes.
+    for mut snippet in version.snippets().get().await? {
+        let text = embedding::text(&snippet.title, &snippet.description, &snippet.content);
+        let hash = embedding::hash(&nomic(), &text);
+        create!(Snippet::factory() {
+            library_version: &version,
+            document: &document,
+            generation: 2,
+            kind: snippet.kind,
+            title: snippet.title.as_str(),
+            description: snippet.description.as_str(),
+            language: snippet.language.clone(),
+            code: snippet.code.clone(),
+            content: snippet.content.as_str(),
+            source_url: snippet.source_url.as_str(),
+            embed_hash: hash.as_str(),
+        })
+        .await?;
+        update!(snippet { embed_hash: hash }).await?;
+    }
+    // The step result as that binary persisted it.
+    let staged: Staged = serde_json::from_value(json!({
+        "generation": 2, "commit_sha": "abc", "documents": 1, "snippets": 2, "tokens": 20,
+    }))?;
+    assert_eq!(staged.embedding_space, QWEN_SPACE);
+    let _http = fake_embeddings_of(1024);
+
+    let embedded = pipeline::embed(version.id, &staged).await?;
+
+    assert_eq!((embedded.reused, embedded.embedded), (0, 2));
+    let staged_rows = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id) & Snippet::generation.eq(2))
+        .get()
+        .await?;
+    let lengths: Vec<_> = staged_rows
+        .iter()
+        .map(|snippet| snippet.embedding.as_ref().map(|vector| vector.len()))
+        .collect();
+    assert_eq!(lengths, [Some(1024), Some(1024)]);
+    pipeline::finalize(version.id, &staged).await?;
+    let response = app.get(CONTEXT).await;
+    response.assert_ok();
+    assert!(response.text().contains("### Routing"), "{}", response.text());
+    Ok(())
+}
+
+/// A generation mixed before reuse checked lengths answers from the vectors of the query's length
+/// and from full text, not a 500.
+#[laravel::test(app = qwen)]
+async fn a_generation_of_mixed_lengths_still_answers(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings_of(1024);
+    // Labelled qwen@1024 by the factory, with 768-long vectors.
+    seed_demo().await?;
+    let version = demo_version().await?;
+    let document = Document::query()
+        .filter(Document::library_version_id.eq(version.id))
+        .first_or_fail()
+        .await?;
+    create!(Snippet::factory() {
+        library_version: &version,
+        document: &document,
+        generation: 1,
+        title: "Middleware",
+        content: "Middleware wraps every handler.",
+        embedding: Vector::from(vec![0.1; 1024]),
+    })
+    .await?;
+
+    let response = app.get(CONTEXT).await;
+
+    response.assert_ok();
+    let text = response.text();
+    assert!(
+        text.contains("### Routing") && text.contains("### Middleware"),
+        "{text}"
+    );
     Ok(())
 }
 

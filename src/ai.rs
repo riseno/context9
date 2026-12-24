@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
@@ -14,7 +14,7 @@ use laravel::container::singleton;
 use laravel::db::Vector;
 use laravel::http::client::PendingRequest;
 use laravel::http::client::reqwest::Url;
-use laravel::time::ToSpan;
+use laravel::time::{SignedDuration, Timestamp, ToSpan};
 use sha2::{Digest, Sha256};
 
 use crate::config::embeddings::Embeddings;
@@ -134,7 +134,7 @@ pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
     let config = Embeddings::current();
     let (key, ttl) = (
         query_key(&config, query),
-        Duration::from_secs(config.query_cache_seconds),
+        SignedDuration::from_secs(i64::try_from(config.query_cache_seconds).unwrap_or(i64::MAX)),
     );
     let cache = laravel::resolve::<QueryVectors>().await?;
     if let Some(vector) = cache.get(&key, ttl) {
@@ -154,29 +154,29 @@ pub fn query_key(config: &Embeddings, query: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
 }
 
-/// Recent query vectors by [`query_key`], each with when it was embedded; only successful
-/// embeddings are kept.
+/// Recent query vectors by [`query_key`], each with when it was embedded on the app's clock;
+/// only successful embeddings are kept.
 // ponytail: one lock over a map that a full cache scans for its oldest entry; fine at the default
 // 2048 entries (8 MB of 1024-dimension vectors), an LRU if it grows by orders of magnitude.
 #[singleton]
 #[derive(Default)]
-pub struct QueryVectors(Mutex<HashMap<String, (Instant, Vector)>>);
+pub struct QueryVectors(Mutex<HashMap<String, (Timestamp, Vector)>>);
 
 impl QueryVectors {
-    fn get(&self, key: &str, ttl: Duration) -> Option<Vector> {
+    fn get(&self, key: &str, ttl: SignedDuration) -> Option<Vector> {
         let vectors = self.0.lock().expect("the query vector cache");
         vectors
             .get(key)
-            .filter(|(embedded_at, _)| embedded_at.elapsed() < ttl)
+            .filter(|(embedded_at, _)| age(*embedded_at) < ttl)
             .map(|(_, vector)| vector.clone())
     }
 
-    fn put(&self, key: String, vector: Vector, ttl: Duration, entries: usize) {
+    fn put(&self, key: String, vector: Vector, ttl: SignedDuration, entries: usize) {
         if entries == 0 || ttl.is_zero() {
             return;
         }
         let mut vectors = self.0.lock().expect("the query vector cache");
-        vectors.retain(|_, (embedded_at, _)| embedded_at.elapsed() < ttl);
+        vectors.retain(|_, (embedded_at, _)| age(*embedded_at) < ttl);
         if vectors.len() >= entries
             && !vectors.contains_key(&key)
             && let Some(oldest) = vectors
@@ -186,6 +186,10 @@ impl QueryVectors {
         {
             vectors.remove(&oldest);
         }
-        vectors.insert(key, (Instant::now(), vector));
+        vectors.insert(key, (laravel::now().timestamp(), vector));
     }
+}
+
+fn age(embedded_at: Timestamp) -> SignedDuration {
+    laravel::now().timestamp().duration_since(embedded_at)
 }
