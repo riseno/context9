@@ -130,10 +130,18 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         .flatten()
         .reduce(|moved, version| format!("{moved}; {version}"));
 
-    let query_vec = ai::embed(std::slice::from_ref(&query), Input::Query)
-        .await?
-        .pop()
-        .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
+    // An embeddings server busy with indexing still leaves full text to answer from.
+    let embedded = ai::embed(std::slice::from_ref(&query), Input::Query)
+        .await
+        .and_then(|mut vectors| {
+            vectors
+                .pop()
+                .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))
+        });
+    if let Err(error) = &embedded {
+        tracing::warn!(%error, "the query embedding failed; ranking by full text alone");
+    }
+    let query_vec = embedded.as_ref().ok().cloned();
     let (version_id, language) = (served.id, request.language.clone());
     // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
     // embedding call, may have been replaced and deleted by a re-index since.
@@ -143,7 +151,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
              SELECT id, rank() OVER (ORDER BY distance) AS r FROM (
                  SELECT id, embedding <=> {query_vec} AS distance
                  FROM snippets
-                 WHERE library_version_id = {version_id} AND embedding IS NOT NULL
+                 WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND {query_vec}::vector IS NOT NULL
                    AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
                  ORDER BY distance LIMIT 50
              ) nearest
@@ -187,6 +195,7 @@ pub async fn query_context(request: &ContextRequest, token_budget: u32) -> larav
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     if ranked.is_empty() {
+        embedded?;
         return Ok(ContextOutcome::NotFound);
     }
     if let Err(error) = count_query(library.id).await {

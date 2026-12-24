@@ -455,3 +455,20 @@ async fn resolve_labels_fallback_libraries(_app: Application) -> laravel::Result
     assert!(!described("/acme/fallbacks-docs").contains("README and examples"));
     Ok(())
 }
+
+/// Item 207: a query embedding that timed out behind indexing made query-docs a 500. Full text
+/// still answers; with nothing matching it either, the embedding's error stands.
+#[laravel::test]
+async fn a_failed_query_embedding_ranks_by_full_text(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/embeddings", 503);
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    snippet(&document, 1, "Routing", "Routes map paths to handlers.", None, axis(0)).await?;
+    snippet(&document, 1, "Colors", "Unrelated prose about colors.", None, axis(0)).await?;
+
+    let answer = answer(&request("/acme/demo", "routes")).await?;
+    assert_eq!(titles(&answer), ["Routing"]);
+
+    let unmatched = retrieval::query_context(&request("/acme/demo", "queues"), DEFAULT_TOKEN_BUDGET).await;
+    assert!(unmatched.is_err(), "{unmatched:?}");
+    Ok(())
+}
