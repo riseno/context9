@@ -155,9 +155,12 @@ pub async fn query_context_tuned(
         tracing::warn!(%error, "the query embedding failed; ranking by full text alone");
     }
     let query_vec = embedded.as_ref().ok().cloned();
+    let fallback = query_vec.is_none();
     let (version_id, candidates) = (served.id, tuning.candidates);
     // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
-    // embedding call, may have been replaced and deleted by a re-index since.
+    // embedding call, may have been replaced and deleted by a re-index since. Full text alone, the
+    // fallback, matches any word of the question, as hardly one snippet holds all of them; beside
+    // the vector ranking it needs them all, which ranks better there.
     // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval on the real corpus (docs/spikes/retrieval-latency.md), so measure it again past 100k snippets of real text.
     let rows = db::query!(
         "WITH vec AS (
@@ -171,7 +174,9 @@ pub async fn query_context_tuned(
          ), fts AS (
              SELECT id, rank() OVER (ORDER BY score DESC) AS r FROM (
                  SELECT id, ts_rank_cd(tsv, terms) AS score
-                 FROM snippets, websearch_to_tsquery('english', {query}) AS terms
+                 FROM snippets, CAST(CASE WHEN {fallback}
+                     THEN replace(plainto_tsquery('english', {query})::text, ' & ', ' | ')
+                     ELSE websearch_to_tsquery('english', {query})::text END AS tsquery) AS terms
                  WHERE library_version_id = {version_id} AND tsv @@ terms
                    AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
                  ORDER BY score DESC LIMIT {candidates}

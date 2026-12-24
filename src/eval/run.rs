@@ -21,6 +21,9 @@ pub struct Report {
     /// Questions not scored, as no expected section is in the index: a gap of the index, never a
     /// ranking miss (`eval:check` names the cause).
     pub unindexed: Vec<String>,
+    /// Questions whose query failed, each with its error, scored as misses.
+    #[serde(default)]
+    pub failed: Vec<String>,
     pub questions: Vec<QuestionResult>,
 }
 
@@ -46,7 +49,7 @@ pub struct Returned {
 
 /// Asks every question of its library, as `query-docs` would, and judges the answers against the
 /// expected sections the index holds, ranked by `tuning`. A library with nothing served answers
-/// nothing.
+/// nothing, and so does a query that fails.
 pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> laravel::Result<Report> {
     let mut indexes = HashMap::new();
     let mut report = Report::default();
@@ -72,9 +75,13 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
             version: question.version.clone(),
         };
         let started = Instant::now();
-        let answer = match retrieval::query_context_tuned(&request, budget, tuning).await? {
-            ContextOutcome::Found(answer) => answer.snippets,
-            ContextOutcome::NotFound => Vec::new(),
+        let answer = match retrieval::query_context_tuned(&request, budget, tuning).await {
+            Ok(ContextOutcome::Found(answer)) => answer.snippets,
+            Ok(ContextOutcome::NotFound) => Vec::new(),
+            Err(error) => {
+                report.failed.push(format!("{}: {error}", question.id));
+                Vec::new()
+            }
         };
         let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let scored = Question {
@@ -165,6 +172,10 @@ impl Report {
                 "Not scored, nothing expected is indexed: {}",
                 self.unindexed.join(", ")
             ));
+        }
+        if !self.failed.is_empty() {
+            lines.push(String::new());
+            lines.push(format!("Failed, scored as misses: {}", self.failed.join("; ")));
         }
         lines.join("\n")
     }

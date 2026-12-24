@@ -112,6 +112,32 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     Ok(())
 }
 
+/// The review's M1: a query that fails is a miss the report names, not the end of the run, so the
+/// full-text fallback can be measured with no embeddings server.
+#[laravel::test]
+async fn a_failed_query_is_scored_as_a_miss(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*/embeddings", 503);
+    seed().await?;
+    let dir = question_dir(
+        "failed",
+        json!([
+            { "id": "demo-salt-1", "query": "salt", "kind": "howto",
+              "expect": [{ "path": "docs/signing.md", "heading": "salt" }] },
+            { "id": "demo-zebra-1", "query": "zebra", "kind": "concept",
+              "expect": [{ "path": "docs/tokens.md" }] },
+        ]),
+    );
+
+    let report = run::run(&question::load(&dir)?, 5000, &Retrieval::current()).await?;
+
+    assert_eq!((report.summary.questions, report.summary.hit_at_1), (2, 0.5));
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(report.failed[0].starts_with("demo-zebra-1: "), "{:?}", report.failed);
+    assert!(report.markdown().contains("Failed, scored as misses: demo-zebra-1: "));
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 #[laravel::test]
 async fn empty_question_set_reports_zeros(_app: Application) -> laravel::Result<()> {
     let report = run::run(&[], 5000, &Retrieval::current()).await?;
