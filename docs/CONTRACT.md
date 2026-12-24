@@ -16,6 +16,8 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | `POST /v2/refresh` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"libraryId": "/owner/repo", "version": null, "force": false}` | `202` JSON `{"checked": n, "started": m, "failed": f}`; ours, see below |
 | `POST /v2/webhooks/github` | GitHub's `X-Hub-Signature-256` and `X-GitHub-Event` headers; the delivery's JSON body | `202` JSON as for refresh, `200` `{"ok": true}` for `ping`; ours, see below |
 | `POST /v2/feedback` | JSON `{"libraryId", "score", "comment", "issue"?, "tool"?, "query"?}` | `200` JSON `{"recorded": true}`; off unless `FEEDBACK_ENABLED=true`, see [Feedback](#feedback) |
+| `POST /v2/submissions` | `Authorization: Bearer ctx9sk-…`; JSON `{"repoUrl": "https://github.com/owner/name"}` | `202` JSON `{"state": "queued" or "pending_review", "libraryId"}`, `200` `{"state": "existing", "libraryId"}`; ours, see [Submissions](#submissions-ours) |
+| `GET /v2/submissions` | `Authorization: Bearer ctx9sk-…` | `200` JSON `{"submissions": [...]}`, the caller's own; ours, see [Submissions](#submissions-ours) |
 | `POST /v1/refresh` | | later milestones |
 
 A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<version>` or `/owner/repo@<version>`. A GitHub owner named `llmstxt`, `openapi` or `websites` gets the host-qualified ID `/github.com/{owner}~{name}`, as repositories on other hosts do, so it never shares an ID with an llms.txt, OpenAPI or website library; the migration that moved such repositories leaves nothing at the old ID, so a client holding one resolves the ID again. The `version` parameter wins over a version in the ID. The upstream client sends `query`, `libraryId`, `language`, `version` as query-string parameters and never sends `type`, so the MCP path always gets text.
@@ -140,16 +142,18 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
 | 401 | `unauthorized` | a `ctx9sk-` bearer key that is unknown or revoked; `WWW-Authenticate: Bearer` is set (see [Authentication](#authentication)) | `This API key is unknown or revoked. Send no key to call anonymously.` |
+| 401 | | `GET` or `POST /v2/submissions` without a key (the framework's body, `{"message": "Unauthenticated."}`) | `Unauthenticated.` |
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
 | 404 | `not_found` | a `GET` to a path no route serves, in or out of `/api`, `/.well-known/` included (MCP clients take this 404 as "no OAuth") | `Endpoint not found. Use /mcp for MCP protocol communication.` (upstream's catch-all) |
+| 422 | `rejected` | `POST /v2/submissions` for a repository that cannot be indexed (see [Submissions](#submissions-ours)) | the reason |
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
-| 503 | `busy` | `GET /v2/context` for an unknown library while `ONDEMAND_MAX_PENDING` runs are pending; `Retry-After` is set | the limited text (see [Unknown libraries](#unknown-libraries-on-demand)) |
+| 503 | `busy` | `GET /v2/context` for an unknown library while `ONDEMAND_MAX_PENDING` runs are pending, or a submission while the review queue or `ONDEMAND_MAX_PENDING` is full or the GitHub API did not answer; `Retry-After` is set | the limited text (see [Unknown libraries](#unknown-libraries-on-demand)) |
 
 Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a tool error (`isError: true`) for an unknown library.
 
 ## Authentication
 
-Reads need no key: every route above answers an anonymous caller. A free API key raises the caller's [limits](#limits) and attributes its submissions; it unlocks nothing else. Send it as `Authorization: Bearer ctx9sk-…` to `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` or `POST /mcp`. The upstream MCP server sends `CONTEXT7_API_KEY` (or `--api-key`) that way, so setting it to a context9 key is all a client needs.
+Reads need no key: every read route above answers an anonymous caller. A free API key raises the caller's [limits](#limits) and attributes its submissions; it unlocks nothing else. Send it as `Authorization: Bearer ctx9sk-…` to `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` or `POST /mcp`; [`/v2/submissions`](#submissions-ours) takes nothing else. The upstream MCP server sends `CONTEXT7_API_KEY` (or `--api-key`) that way, so setting it to a context9 key is all a client needs.
 
 - A key is made on the account page (`/account`) after signing in with GitHub, once the GitHub account is 30 days old; an account has at most 3 active keys. It is `ctx9sk-` and 43 letters and digits, shown once, when it is made. context9 keeps only its SHA-256 and the 8 characters after `ctx9sk-`, which the account page shows to tell keys apart.
 - A bearer token that does not start with `ctx9sk-` is not a context9 key and is ignored: the call is anonymous, so a client still holding an upstream key keeps working.
@@ -161,7 +165,7 @@ Reads need no key: every route above answers an anonymous caller. A free API key
 
 `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` and `POST /mcp` each count calls in a bucket of their own, so a caller that spent its minute on one still has the others. A call with a key counts against the key; any other call, and one whose `ctx9sk-` key is refused, counts against the client network: an IPv4 address, or an IPv6 /48, so the 65,536 /64s of one site are one caller. A key's calls spend nothing of its network's. A count refills steadily (a token bucket): a caller may spend its minute at once, then gets a call back every second without a key, ten a second with one.
 
-On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `LIMIT_SUBMISSIONS_PER_DAY` and `LIMIT_REPORTS_PER_DAY` count a signed-in user's submissions and reports, routes not served yet.
+On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `GET` and `POST /v2/submissions` count a key's calls in their own bucket at `LIMIT_KEY_PER_MINUTE`, and `LIMIT_SUBMISSIONS_PER_DAY` a user's [submissions](#submissions-ours); `LIMIT_REPORTS_PER_DAY` counts their reports, a route not served yet.
 
 | Setting | Default | What it limits |
 | --- | --- | --- |
@@ -218,7 +222,7 @@ The texts:
 
 - pending: `{id} is being indexed. This is not an error. Ask again in about {n} seconds with the same library ID; until then there is no documentation to return.` `{n}` is `ONDEMAND_ETA_SECONDS` less the time since the library was queued, at least 15.
 - failed: `Indexing {id} failed: {reason}. It will be tried again in about {m} minutes. This is not an error in your request.` (`1 minute` in the singular). The first lookup `ONDEMAND_RETRY_MINUTES` after the failure starts a new run. A library with nothing served answers as failed with the reason `the indexer is not running` once its version has not changed, and no on-demand run has moved (started, saved an embedding batch, ended), for three times `ONDEMAND_STALE_MINUTES`.
-- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is archived`, `the repository has fewer than {n} stars` or, for a first run past a cap, `over the limit of {n} snippets across the library's versions` (or `{n} documentation files`, `{n} bytes of documentation`).
+- rejected: `{id} cannot be indexed: {reason}.`, the reason being `licence {spdx id or none} is not an OSI-approved licence we index`, `it is not allowed on this server`, `the repository is not public`, `the repository is archived`, `the repository is 5 GB or more`, `the repository has fewer than {n} stars` or, for a first run past a cap, `over the limit of {n} snippets across the library's versions` (or `{n} documentation files`, `{n} bytes of documentation`).
 - limited: `New libraries are being added at a limited rate. Try this lookup again in about {m} minutes.` (`1 minute` in the singular).
 
 The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and ignores `state`, so the pending entry reads as an ordinary result whose description says to ask again; context9's own tool text leaves the line out the same way. The client treats any `2xx` from `/v2/context` as the answer, so the `202` body reaches the agent as the tool's text with `isError: false`.
@@ -234,6 +238,23 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 | 400 | `invalid_request` | unknown provider, a body without a `url` string, a URL that is not public https, not on the provider's host or not `https://host/owner/name` (user info, a query, a fragment or a `\` included), or a `ref` that is not a branch or tag name |
 | 409 | `conflict` | the library is already added, or its ID belongs to another repository |
 | 429 | `rate_limited` | throttled |
+
+## Submissions (ours)
+
+`POST /api/v2/submissions` is context9's own route: a signed-in user's API key submits a repository to index (a browser's form comes later, on a web route with a session). The body is JSON `{"repoUrl": "…"}`, at most 300 characters and 4 KB, an https repository URL or `owner/name` on GitHub. The registries and the GitHub API are asked within the on-demand timeouts; nothing is cloned in the request. [QUICKSTART](QUICKSTART.md#submitting-a-library) has the rules.
+
+| Status | Body | When |
+| --- | --- | --- |
+| `202` | `{"state": "queued", "libraryId": "/owner/name"}` | a registry names the GitHub repository: it is queued as an on-demand lookup would be ([above](#unknown-libraries-on-demand)), or was already |
+| `202` | `{"state": "pending_review", "libraryId": "/owner/name"}` | it waits for an operator, or already did |
+| `200` | `{"state": "existing", "libraryId": "/owner/name"}` | a library has the ID |
+| `401` | `{"message": "Unauthenticated."}` | no key; a refused `ctx9sk-` key is the `401 unauthorized` of [Authentication](#authentication) |
+| `422` | `{"error": "rejected", "message": "<reason>"}` | it cannot be indexed: on-demand's reasons ([above](#unknown-libraries-on-demand)), `the repository does not exist or is not public`, `it is not a repository URL, such as https://github.com/owner/name`, or the stored reason of a rejection in the last 30 days |
+| `422` | `{"message", "errors": {"repoUrl": [...]}}` | `repoUrl` is missing or over 300 characters |
+| `429` | `rate_limited`, `Retry-After` | the user's `LIMIT_SUBMISSIONS_PER_DAY`, or the key's minute |
+| `503` | `busy`, `Retry-After` | 200 submissions wait for review, `ONDEMAND_MAX_PENDING` is reached, or the GitHub API did not answer; nothing is kept |
+
+`GET /api/v2/submissions` answers the caller's own newest 50: `{"submissions": [{"repoUrl", "libraryId", "state", "reason", "createdAt"}]}`, `state` being `queued`, `pending_review`, `approved`, `rejected`, `indexed` or `failed`.
 
 ## Refreshing a library (ours)
 

@@ -539,7 +539,7 @@ async fn rejected_is_cached_and_never_registered(_app: Application) -> laravel::
 }
 
 #[laravel::test(app = enabled)]
-async fn archived_and_proprietary_repositories_are_rejected(_app: Application) -> laravel::Result<()> {
+async fn archived_private_huge_and_proprietary_repositories_are_rejected(_app: Application) -> laravel::Result<()> {
     let _workflows = workflow::fake();
     let _http = client::fake()
         .with(
@@ -549,8 +549,21 @@ async fn archived_and_proprietary_repositories_are_rejected(_app: Application) -
         .with(
             "api.github.com/repos/acme/busl",
             json!({ "stargazers_count": 500, "license": { "spdx_id": "BUSL-1.1" } }),
+        )
+        .with(
+            "api.github.com/repos/acme/secret",
+            json!({ "stargazers_count": 500, "private": true, "license": { "spdx_id": "MIT" } }),
+        )
+        .with(
+            "api.github.com/repos/acme/huge",
+            json!({ "stargazers_count": 500, "size": 6_000_000, "license": { "spdx_id": "MIT" } }),
         );
-    for (id, says) in [("/acme/old", "archived"), ("/acme/busl", "BUSL-1.1")] {
+    for (id, says) in [
+        ("/acme/old", "archived"),
+        ("/acme/busl", "BUSL-1.1"),
+        ("/acme/secret", "not public"),
+        ("/acme/huge", "5 GB"),
+    ] {
         let Lookup::Rejected { reason, .. } = ondemand::request_by_id(&id.parse()?).await? else {
             panic!("expected Rejected for {id}");
         };

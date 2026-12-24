@@ -3,7 +3,7 @@
 pub mod name;
 pub mod policy;
 pub mod registry;
-mod request;
+pub(crate) mod request;
 pub mod requeue;
 pub mod source;
 pub mod status;

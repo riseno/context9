@@ -103,6 +103,33 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
     })
 }
 
+/// [`FoundVia::Registry`] when a registry names the repository as a package's: the registries are
+/// asked for its name and its `owner/name` (Packagist's form) within half of
+/// `ONDEMAND_RESOLVE_SECONDS`, as [`resolve_among`] asks them, and one that does not answer in
+/// time names nothing. Reads only.
+pub async fn registry_names_repo(url: &str) -> Option<FoundVia> {
+    let repo = register::parse_repo(url).ok()?;
+    let owner = repo.url.rsplit('/').nth(1)?;
+    let names = [repo.name.clone(), format!("{owner}/{}", repo.name)];
+    let asks: Vec<(Registry, String)> = Registry::ALL
+        .iter()
+        .flat_map(|registry| names.iter().map(|name| (*registry, name.clone())))
+        .collect();
+    let half = Duration::from_secs(OnDemand::current().resolve_seconds) / 2;
+    let answers = task::map(asks, names.len() * Registry::ALL.len(), async |(registry, name)| {
+        let lookup = task::timeout(half, registry::lookup(registry, &name)).await;
+        Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok).flatten())
+    })
+    .await
+    .ok()?;
+    answers
+        .iter()
+        .flatten()
+        .filter_map(|found| found.repo_url.as_deref())
+        .any(|named| register::parse_repo(named).is_ok_and(|named| named.slug == repo.slug))
+        .then_some(FoundVia::Registry)
+}
+
 /// A repository a registry names, as [`pick`] weighs it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {

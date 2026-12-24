@@ -37,6 +37,14 @@ pub fn owner_trusted(clone_url: &str, config: &OnDemand) -> bool {
             .any(|trusted| trusted.trim().eq_ignore_ascii_case(owner))
 }
 
+/// The stars the repository needs: `ONDEMAND_MIN_STARS_SEARCH`, or none under a trusted owner.
+pub fn min_stars(clone_url: &str, config: &OnDemand) -> i64 {
+    match owner_trusted(clone_url, config) {
+        true => 0,
+        false => config.min_stars_search,
+    }
+}
+
 /// Whether the library ID passes `ONDEMAND_DENY`, then `ONDEMAND_ALLOW` when that is set. A glob
 /// that does not parse admits nothing, so a typo never opens the deny list.
 pub fn slug_allowed(slug: &str, config: &OnDemand) -> bool {

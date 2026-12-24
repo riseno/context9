@@ -127,10 +127,7 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
         return Ok(stopped);
     }
     let url = format!("https://github.com/{owner}/{name}");
-    let min_stars = match policy::owner_trusted(&url, &config) {
-        true => 0,
-        false => config.min_stars_search,
-    };
+    let min_stars = policy::min_stars(&url, &config);
     let lookup = add(LibraryKind::Git, &url, min_stars, FoundVia::Id, &config).await?;
     remember(&key, &lookup, false, &config).await?;
     Ok(lookup)
@@ -338,9 +335,12 @@ where
     .await
 }
 
+/// Why the operator's policy refuses a library.
+pub(crate) const NOT_ALLOWED: &str = "it is not allowed on this server";
+
 /// The found source as a library: an existing one's status, else the operator's policy and the
 /// GitHub API's view (with at least `min_stars`), then the library row and its first run.
-async fn add(
+pub(crate) async fn add(
     kind: LibraryKind,
     target: &str,
     min_stars: i64,
@@ -356,7 +356,7 @@ async fn add(
         }
         // Registry answers were host-checked in `source`; an ID or a GitHub search hit was not.
         if !policy::slug_allowed(&slug, config) || (kind == LibraryKind::Git && !policy::host_allowed(target, config)) {
-            return Ok(rejected(&slug, "it is not allowed on this server"));
+            return Ok(rejected(&slug, NOT_ALLOWED));
         }
         if kind == LibraryKind::Git
             && let Some(lookup) = precheck(target, &slug, min_stars).await
@@ -368,13 +368,18 @@ async fn add(
     .await
 }
 
+/// The GitHub `size` from which a repository is refused before its clone. `size` is the whole
+/// history, which a depth-1 clone does not fetch, so only one at GitHub's own recommended ceiling
+/// is; under it, the clone's own cap (`INGEST_MAX_CLONE_BYTES`) decides.
+const MAX_REPO_KB: i64 = 5 * 1024 * 1024;
+
 /// What GitHub already says about the repository, so a clone that would be refused is never
-/// made: an archived repository, fewer than `min_stars`, or a licence GitHub names that the
-/// pipeline would refuse. No licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned
-/// file, and the size to the clone's own cap, as GitHub's `size` is the whole history. A failed
-/// API call (60 an hour without `GITHUB_TOKEN`) checks none of it, so the lookup is tried again
-/// later, a trusted owner's too.
-async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
+/// made: a private (a scoped token shows them) or archived repository, a history of 5 GB or more,
+/// fewer than `min_stars`, or a licence GitHub names that the pipeline would refuse. No licence (or
+/// GitHub's `NOASSERTION`) leaves the licence to the cloned file. A failed API call (60 an hour
+/// without `GITHUB_TOKEN`) checks none of it, so the lookup is tried again later, a trusted
+/// owner's too.
+pub(crate) async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
         return None;
     }
@@ -384,7 +389,9 @@ async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup>
         Err(_) => return Some(Lookup::Busy),
     };
     let reason = match meta.license.as_deref() {
+        _ if meta.private => "the repository is not public".to_owned(),
         _ if meta.archived => "the repository is archived".to_owned(),
+        _ if meta.size_kb.is_some_and(|size| size >= MAX_REPO_KB) => "the repository is 5 GB or more".to_owned(),
         _ if meta.stars.unwrap_or(0) < min_stars => format!("the repository has fewer than {min_stars} stars"),
         Some(id) if license::known(id).is_none() => license::not_indexed(Some(id)),
         _ => return None,

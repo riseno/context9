@@ -34,8 +34,8 @@ pub async fn spend_as_network(request: &Request) -> laravel::Result<Quota> {
 }
 
 /// One call by `caller` in the route's bucket, the last segment of its path (`search`, `context`,
-/// `feedback`, `mcp`), or a `429` past `per_minute`. `Throttle` is not used because its count's
-/// key is its own, and the guard has to spend the same count.
+/// `feedback`, `mcp`, `submissions`), or a `429` past `per_minute`. `Throttle` is not used because
+/// its count's key is its own, and the guard has to spend the same count.
 async fn spend(request: &Request, caller: &str, per_minute: u32) -> laravel::Result<Quota> {
     let bucket = request
         .current_route()

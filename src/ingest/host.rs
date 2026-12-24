@@ -63,6 +63,10 @@ pub struct RepoMeta {
     pub license: Option<String>,
     pub archived: bool,
     pub created_at: Option<Timestamp>,
+    /// GitHub only: a repository the token can see that is not public.
+    pub private: bool,
+    /// GitHub only: the whole history's size, in KiB.
+    pub size_kb: Option<i64>,
 }
 
 /// The repository's description, stars, default branch, license and creation time from its host's
@@ -110,6 +114,8 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
                 .map(|id| license::known(id).unwrap_or(id).to_owned()),
             archived: body["archived"].as_bool().unwrap_or(false),
             created_at: created_at(&body["created_at"]),
+            private: body["private"].as_bool().unwrap_or(false),
+            size_kb: body["size"].as_i64(),
         },
         Host::GitLab => RepoMeta {
             description: text(&body["description"]),

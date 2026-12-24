@@ -7,6 +7,7 @@ pub mod libs;
 pub mod mcp;
 pub mod refresh;
 pub mod repos;
+pub mod submissions;
 pub mod webhooks;
 pub mod welcome;
 

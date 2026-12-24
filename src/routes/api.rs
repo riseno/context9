@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::guards::ApiKeys;
-use crate::http::handlers::{context, feedback, libs, not_found, refresh, repos, webhooks};
+use crate::http::handlers::{context, feedback, libs, not_found, refresh, repos, submissions, webhooks};
 use crate::http::middleware::throttle_api;
 
 pub fn routes(route: &mut Router) {
@@ -19,6 +19,13 @@ pub fn routes(route: &mut Router) {
         .middleware(feedback::feedback_enabled)
         .middleware(caller())
         .middleware(LimitBody::bytes(feedback::MAX_BODY_BYTES));
+    // A key's holder only: a browser submits through a web route, which has a session and CSRF.
+    let member = || (Authenticate::via::<ApiKeys>(), throttle_api);
+    route.get("/v2/submissions", submissions::index).middleware(member());
+    route
+        .post("/v2/submissions", submissions::store)
+        .middleware(member())
+        .middleware(LimitBody::bytes(submissions::MAX_BODY_BYTES));
     route
         .post("/v2/add/repo/{provider}", repos::store)
         .middleware(Throttle::per_minute(10).bucket("add"));
