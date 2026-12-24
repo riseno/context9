@@ -94,6 +94,13 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     better.summary.hit_at_5 += 0.1;
     assert!(run::regressions(&report, &report, 0.02).is_empty());
     assert_eq!(run::regressions(&report, &better, 0.02).len(), 1);
+
+    // A baseline read back from JSON compares equal to the report it was written from.
+    let mut elevenths = report.clone();
+    elevenths.summary.hit_at_5 = 10.0 / 11.0;
+    elevenths.summary.mrr = 29.0 / 36.0;
+    let read_back: run::Report = serde_json::from_str(&serde_json::to_string(&elevenths)?)?;
+    assert!(run::regressions(&elevenths, &read_back, 0.0).is_empty());
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
