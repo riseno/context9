@@ -75,14 +75,23 @@ pub fn error_body(code: &str, message: &str) -> Json<Value> {
     Json(json!({ "error": code, "message": message }))
 }
 
-/// The fallback for unknown paths. Not `abort(404)`: that renders the Inertia error page, whose root
-/// view the image doesn't ship. MCP clients take this 404 on `/.well-known/` as "no OAuth".
+/// The JSON 404 for unknown API, MCP and `/.well-known/` paths.
 pub async fn not_found() -> Response {
     error_body(
         "not_found",
         "Endpoint not found. Use /mcp for MCP protocol communication.",
     )
     .with_status(404)
+}
+
+/// The fallback outside `/api`: the error page, except for MCP paths and `/.well-known/`, where MCP
+/// clients take the JSON 404 as "no OAuth".
+pub async fn web_not_found(request: Request) -> laravel::Result<Response> {
+    let path = request.path();
+    if path == "/mcp" || path.starts_with("/mcp/") || path.starts_with("/.well-known/") {
+        return Ok(not_found().await);
+    }
+    Err(laravel::abort(404))
 }
 
 /// The 429 the API's throttle answers, for the on-demand quota.

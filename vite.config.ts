@@ -4,16 +4,20 @@ import react from '@vitejs/plugin-react';
 import laravel from 'laravel-vite-plugin';
 import { defineConfig, lazyPlugins } from 'vite-plus';
 
+// Only resources/: the fixtures and golden files elsewhere are byte-exact test inputs. (Oxfmt
+// re-includes directories but not single files after `/*`, so the root configs are left out too.)
+const outsideFrontend = ['/*', '!/resources/'];
+
 export default defineConfig(({ isSsrBuild }) => ({
     lint: {
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
+        ignorePatterns: outsideFrontend,
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        ignorePatterns: [...outsideFrontend, '**/*.md', 'resources/views/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({

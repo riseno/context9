@@ -1,12 +1,14 @@
 use laravel::config::ai::Ai;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::Client;
-use laravel::prelude::Json;
+use laravel::inertia::props;
+use laravel::prelude::*;
 use laravel::rate_limit::TooManyAttempts;
 use laravel::{Application, inertia, model};
+use serde_json::json;
 
 use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
-use crate::http::middleware::{HandleInertiaRequests, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware};
 use crate::models::User;
 use crate::routes;
 
@@ -39,16 +41,33 @@ pub fn configure() -> ApplicationBuilder {
             errors.render(|error: &ApiError, _request, status| {
                 Some((status, error_body(error.code(), &error.to_string())))
             });
-            errors.render(|_: &TooManyAttempts, request, status| match request.path() {
-                "/mcp" => Some((status, Json(laravel_mcp::error(None, -32004, RATE_LIMITED_TEXT, None)))),
-                path if path.starts_with("/api/") => Some((status, error_body("rate_limited", RATE_LIMITED_TEXT))),
-                _ => None,
+            errors.render(|limited: &TooManyAttempts, request, status| match request.path() {
+                "/mcp" => {
+                    Some((status, Json(laravel_mcp::error(None, -32004, RATE_LIMITED_TEXT, None))).into_response())
+                }
+                path if path.starts_with("/api/") => {
+                    Some((status, error_body("rate_limited", RATE_LIMITED_TEXT)).into_response())
+                }
+                _ if request.expects_json() => None,
+                _ => {
+                    // The page says how long to wait, which a browser can't read from the header.
+                    let wait = limited.retry_after();
+                    let page = request.inertia()?.render(
+                        "Error",
+                        props! {
+                            error => json!({ "status": status.as_u16(), "message": status.canonical_reason() }),
+                            retryAfter => (wait.as_secs() + u64::from(wait.subsec_nanos() > 0)).max(1),
+                        },
+                    );
+                    Some((status, page).into_response())
+                }
             });
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
-                    .append(example_middleware);
+                    .append(example_middleware)
+                    .append(add_security_headers);
             });
         })
 }

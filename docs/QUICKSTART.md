@@ -24,6 +24,8 @@ The `docs` command prints the snippets that `query-docs` returns; `target/releas
 
 To run queued index runs and the scheduled refresh too, start the whole stack instead of `cargo run`: `scripts/stack.sh up` starts the server, the queue worker (`queue:work --queue=indexing,default --concurrency=2`) and the scheduler (`schedule:work`) in the background, with pid files and logs in `storage/logs/{server,worker,scheduler}.{pid,log}`; `scripts/stack.sh status` and `scripts/stack.sh down` check and stop them. In Docker, `docker compose --profile app up -d --wait` builds one image (`Dockerfile`) and runs the migrations, then the same three processes; it reads `APP_KEY` from `.env`, and the server answers on `127.0.0.1:SERVER_PORT` (8000). Each service restarts after a crash or a restart of Docker, so the stack outlives the shell that started it, until `docker compose --profile app stop` (or `down`).
 
+To run the tests, build the frontend first (`npm ci && npm run build`: the web shell tests render pages from `public/build` and fail without it), then `cargo test --workspace` against the Postgres in `DATABASE_URL`, whose database the tests wipe.
+
 For the milestone 3 demo in one command (a library at its default branch and a tag, version ranges, a refresh with nothing to do, and the upstream Context7 MCP client against context9), run `scripts/demo.sh`; see [DEMO.md](DEMO.md).
 
 Index another repository with `cargo run -- library:add <owner>/<repo> --sync`; `library:reindex` and `library:remove` take the library ID, such as `/pinojs/pino`. The upstream Context7 MCP server also works against context9: start it with `CONTEXT7_API_URL=http://127.0.0.1:8000/api` (see [CONTRACT.md](CONTRACT.md#conformance-check)).
