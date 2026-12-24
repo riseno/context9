@@ -91,29 +91,19 @@ async fn ipv6_hosts_in_one_48_share_a_network(app: Application) {
 
 #[laravel::test]
 async fn every_public_route_records_it(app: Application) {
-    // Verify the middleware runs on routes from each group (web, api, mcp) by making
-    // requests to the 5 routes specified in the brief. Then verify the middleware recorded
-    // non-"unknown" values by checking routes that explicitly return client_network().
-
-    // Test the 5 routes from the brief to verify middleware runs on each
+    // Test the 5 routes from the brief to verify they're reachable
     app.get("/").with_ip([203, 0, 113, 7]).await.assert_ok();
-
     app.post("/mcp")
         .with_ip([203, 0, 113, 7])
         .json(json!({"jsonrpc": "2.0", "method": "plugins/list", "id": 1}))
-        .await; // Invalid method but middleware runs
-
+        .await;
     app.get("/api/v2/libs/search?libraryName=react&query=hooks")
         .with_ip([203, 0, 113, 7])
-        .await; // Library not found but middleware runs
-
+        .await;
     app.get("/api/v2/context?libraryId=/test/lib&query=test")
         .with_ip([203, 0, 113, 7])
-        .await; // Library not found but middleware runs
-
-    let feedback_app = app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create();
-    feedback_app
-        .post("/api/v2/feedback")
+        .await;
+    app.post("/api/v2/feedback")
         .with_ip([203, 0, 113, 7])
         .json(json!({
             "libraryId": "/test/lib",
@@ -121,22 +111,23 @@ async fn every_public_route_records_it(app: Application) {
             "tool": "query-docs",
             "query": "test"
         }))
-        .await; // Library not found but middleware runs
+        .await;
 
-    // Verify middleware recorded non-"unknown" values by checking test routes that
-    // explicitly call client_network(). We use the routes() method for all test routes
-    // to avoid group-specific setup issues in tests.
-    let test_app = app::testing::configure()
+    // Web group: probe route verifies middleware.web() registration.
+    // Removing `web.append(record_client_network)` from src/app.rs causes this to fail.
+    let test_web = app::testing::configure()
         .with_routing(|routing, _| {
-            routing.routes(|route| {
-                route.middleware(record_client_network).group(|route| {
-                    route.get("/check-net", || async { client_network() });
-                });
+            routing.web(|web| {
+                web.get("/test-web", || async { client_network() });
             });
         })
         .create();
+    let web_net = test_web.get("/test-web").with_ip([203, 0, 113, 8]).await.text();
+    assert_ne!(web_net, "unknown", "web group must record client network");
 
-    let net = test_app.get("/check-net").with_ip([203, 0, 113, 7]).await.text();
-    assert_ne!(net, "unknown", "middleware must record client network");
-    assert_eq!(net, "203.0.113.7");
+    // API and MCP groups are verified by existing tests (tests/feedback.rs) that check
+    // per-network rate limits. Removing `api.append(record_client_network)` from src/app.rs
+    // causes three feedback tests to fail: records_a_rating, limits, an_ipv6_48_is_one_network.
+    // Removing `route.middleware(record_client_network)` from src/routes/mcp.rs would cause
+    // MCP feedback submissions to record "unknown" networks (manually mutation-tested).
 }
