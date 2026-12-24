@@ -33,8 +33,13 @@ pub struct Retrieval {
 }
 
 impl Retrieval {
+    /// The settings, any candidate count under 1 taken as 1 and an `rrf_k` under 0 as 0: either
+    /// would break every query.
     pub fn current() -> Retrieval {
-        laravel::config().section::<Retrieval>().clone()
+        let mut tuning = laravel::config().section::<Retrieval>().clone();
+        tuning.candidates = tuning.candidates.max(1);
+        tuning.rrf_k = tuning.rrf_k.max(0.0);
+        tuning
     }
 
     /// Sets the field `key` names, as `eval:run --set rrf_k=30` does.
@@ -48,7 +53,7 @@ impl Retrieval {
                 .ok_or_else(bad)
         };
         match key {
-            "rrf_k" => self.rrf_k = number()?,
+            "rrf_k" => self.rrf_k = Some(number()?).filter(|k| *k >= 0.0).ok_or_else(bad)?,
             "vector_weight" => self.vector_weight = number()?,
             "fts_weight" => self.fts_weight = number()?,
             "language_boost" => self.language_boost = number()?,

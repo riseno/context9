@@ -145,6 +145,27 @@ async fn language_boost_applies_to_the_requested_language(_app: Application) -> 
     Ok(())
 }
 
+fn out_of_range() -> Application {
+    app::testing::configure()
+        .with_env("RETRIEVAL_CANDIDATES", "0")
+        .with_env("RETRIEVAL_RRF_K", "-1")
+        .create()
+}
+
+/// The review's L6: `RETRIEVAL_CANDIDATES=0` broke every query and `RETRIEVAL_RRF_K=-1` divided a
+/// first place by zero.
+#[laravel::test(app = out_of_range)]
+async fn settings_out_of_range_are_taken_at_their_bounds(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    seed(vec![("The Salt", "Salt the hash.", None, axis(0))]).await?;
+
+    let tuning = Retrieval::current();
+
+    assert_eq!((tuning.candidates, tuning.rrf_k), (1, 0.0));
+    assert_eq!(tuned(&request("salt", None), &tuning).await?, ["The Salt"]);
+    Ok(())
+}
+
 #[laravel::test]
 async fn set_rejects_unknown_keys_and_bad_numbers(_app: Application) -> laravel::Result<()> {
     let mut tuning = Retrieval::current();
@@ -158,6 +179,7 @@ async fn set_rejects_unknown_keys_and_bad_numbers(_app: Application) -> laravel:
         ("rrf", "30"),
         ("rrf_k", "thirty"),
         ("rrf_k", "NaN"),
+        ("rrf_k", "-1"),
         ("candidates", "0"),
         ("candidates", "1.5"),
     ] {
