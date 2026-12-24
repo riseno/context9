@@ -104,6 +104,47 @@ async fn a_network_cannot_borrow_anothers_quota(app: Application) {
         .assert_header("x-ratelimit-remaining", "59");
 }
 
+#[laravel::test]
+async fn keyed_calls_leave_the_networks_quota(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let key = keys(1).await?.remove(0);
+    for _ in 0..100 {
+        app.get(SEARCH).with_ip(HOME).token(&key).await.assert_ok();
+    }
+
+    for _ in 0..60 {
+        app.get(SEARCH).with_ip(HOME).await.assert_ok();
+    }
+    app.get(SEARCH).with_ip(HOME).await.assert_too_many_requests();
+    Ok(())
+}
+
+fn feedback_on() -> Application {
+    app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create()
+}
+
+/// Ratings of an unknown library are answered 404 after the count, so they spend it.
+#[laravel::test(app = feedback_on)]
+async fn feedback_counts_in_its_own_bucket(app: Application) {
+    app.freeze_time();
+    let rate = || {
+        app.post("/api/v2/feedback")
+            .with_ip(HOME)
+            .json(json!({ "libraryId": "/acme/unknown", "score": 4, "comment": "Covers routing." }))
+    };
+    for _ in 0..60 {
+        app.get(SEARCH).with_ip(HOME).await.assert_ok();
+    }
+
+    for remaining in (0..60).rev() {
+        rate()
+            .await
+            .assert_not_found()
+            .assert_header("x-ratelimit-remaining", &remaining.to_string());
+    }
+    rate().await.assert_too_many_requests();
+}
+
 /// Each route counts in its own bucket.
 #[laravel::test]
 async fn one_route_spent_leaves_the_others(app: Application) {

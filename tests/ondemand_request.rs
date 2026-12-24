@@ -384,6 +384,31 @@ async fn global_limit(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+fn one_an_hour_each_and_one_a_day() -> Application {
+    on(&[("ONDEMAND_PER_IP_PER_HOUR", "1"), ("ONDEMAND_GLOBAL_PER_DAY", "1")])
+}
+
+/// A lookup the day's cap refuses spends nothing of its network's hour, so the network is told to
+/// wait for the day, again and again, not for an hour it never used.
+#[laravel::test(app = one_an_hour_each_and_one_a_day)]
+async fn a_refused_lookup_spends_no_other_quota(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 404);
+    context::add_hidden("client_net", "203.0.113.1");
+    assert_eq!(ondemand::request_by_name("first").await?, Lookup::Unknown);
+
+    context::add_hidden("client_net", "203.0.113.2");
+    for name in ["second", "third"] {
+        let Lookup::Throttled { retry_after_seconds } = ondemand::request_by_name(name).await? else {
+            panic!("expected Throttled");
+        };
+        assert!(
+            retry_after_seconds > 3600,
+            "the day's cap, not the network's hour: {retry_after_seconds}"
+        );
+    }
+    Ok(())
+}
+
 fn one_pending() -> Application {
     on(&[("ONDEMAND_MAX_PENDING", "1")])
 }

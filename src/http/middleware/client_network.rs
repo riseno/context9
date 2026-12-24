@@ -1,11 +1,14 @@
 use std::net::{IpAddr, Ipv6Addr};
 
+use laravel::context;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
+use serde_json::Value;
 
-/// Puts the caller's network (an IPv4 address or an IPv6 /48) and address in the context for the
-/// on-demand quota and the feedback limits, hidden from log lines. Reads no body, so `/mcp` still
-/// parses its own.
+use crate::http::guards::KEY_ID;
+
+/// Puts the caller's network (an IPv4 address or an IPv6 /48) in the context for the limits,
+/// hidden from log lines. Reads no body, so `/mcp` still parses its own.
 #[middleware]
 pub async fn record_client_network(request: Request, next: Next) -> Response {
     let network = match request.ip() {
@@ -15,12 +18,33 @@ pub async fn record_client_network(request: Request, next: Next) -> Response {
             format!("{}/48", Ipv6Addr::from(bits))
         }
     };
-    laravel::context::add_hidden("client_net", network);
-    laravel::context::add_hidden("client_ip", request.ip().to_string());
+    context::add_hidden(CLIENT_NET, network);
     next.run(request).await
 }
 
+const CLIENT_NET: &str = "client_net";
+
 /// The caller's network, as `record_client_network` stored it.
 pub fn client_network() -> String {
-    laravel::context::get_hidden::<String>("client_net").unwrap_or_else(|| "unknown".to_owned())
+    context::get_hidden::<String>(CLIENT_NET).unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// Runs `work` with the caller's network and key out of the context, and puts them back after:
+/// the queue stores the context's hidden values with every job and workflow run started in it.
+/// A run started inside a database transaction is queued at commit, after they are back; no
+/// request starts one so.
+// ponytail: the values leave the context the whole request shares, so a lookup running beside
+// the start in the same request would read no network; none does.
+pub async fn without_caller<T>(work: impl IntoFuture<Output = T>) -> T {
+    let saved = [CLIENT_NET, KEY_ID].map(|key| (key, context::get_hidden::<Value>(key)));
+    for (key, _) in &saved {
+        context::forget_hidden(key);
+    }
+    let output = work.await;
+    for (key, value) in saved {
+        if let Some(value) = value {
+            context::add_hidden(key, value);
+        }
+    }
+    output
 }

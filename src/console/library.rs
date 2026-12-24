@@ -194,7 +194,7 @@ async fn find(slug: &str) -> laravel::Result<Library> {
 
 async fn index(run: IndexLibraryVersion, library: &Library, sync: bool, console: &mut Console) -> laravel::Result<()> {
     let version_id = run.library_version_id;
-    let start = run.start_once(library.origin);
+    let start = run.pending_start(library.origin);
     let start = if sync { start.on_connection("sync") } else { start };
     register::ensure_started(start.await?, sync)?;
     if !sync {

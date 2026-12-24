@@ -2,6 +2,7 @@ use laravel::queue::Queueable;
 use laravel::time::ToSpan;
 use laravel::workflow::{PendingStart, Run, Started, StepFailed, workflow};
 
+use crate::http::middleware::client_network::without_caller;
 use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::pipeline;
 use crate::models::LibraryOrigin;
@@ -36,8 +37,14 @@ impl IndexLibraryVersion {
     }
 
     /// The version's run, started unless one is live (`index.{id}`), on the queue of a library of
-    /// `origin`: [`ONDEMAND_QUEUE`] for an on-demand one, `indexing` for an operator's.
-    pub fn start_once(self, origin: LibraryOrigin) -> PendingStart<Self, Started> {
+    /// `origin`: [`ONDEMAND_QUEUE`] for an on-demand one, `indexing` for an operator's. The run and
+    /// its jobs keep the context's values, so the caller's network and key are left out.
+    pub async fn start_once(self, origin: LibraryOrigin) -> laravel::Result<Started> {
+        without_caller(self.pending_start(origin)).await
+    }
+
+    /// [`start_once`](Self::start_once) still to be changed, for a command, which has no caller.
+    pub fn pending_start(self, origin: LibraryOrigin) -> PendingStart<Self, Started> {
         let id = self.library_version_id;
         let start = self.start().unique(format!("index.{id}"));
         match origin {

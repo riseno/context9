@@ -454,6 +454,8 @@ async fn refused_and_failed(app: &Application, refused: [&str; 2], live: &str) -
 /// A refused key costs the caller's network its quota, so guessing keys is throttled.
 #[laravel::test]
 async fn a_refused_key_spends_the_callers_quota(app: Application) {
+    // The count refills a call a second, so a slow run would otherwise get one back.
+    app.freeze_time();
     let token = format!("ctx9sk-{}", laravel::str::random(43));
     for _ in 0..60 {
         app.post("/mcp")

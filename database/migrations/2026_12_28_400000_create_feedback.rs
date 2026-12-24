@@ -1,7 +1,7 @@
 use laravel::db::Transaction;
 
-/// Agents' ratings of a library's documentation. Anonymous: the client network is kept for the
-/// limits and for counting a network's ratings once, and no query text is kept.
+/// Agents' ratings of a library's documentation. Anonymous: the client network is kept only as a
+/// keyed hash, for counting a network's ratings once, and no query text is kept.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("feedback", |table| {

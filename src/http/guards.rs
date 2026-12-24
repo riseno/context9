@@ -36,7 +36,7 @@ impl RequestGuard for ApiKeys {
     }
 }
 
-const KEY_ID: &str = "api_key_id";
+pub(crate) const KEY_ID: &str = "api_key_id";
 
 /// The key the current request authenticated with, for code that has no request.
 pub fn current_key() -> Option<KeyId> {

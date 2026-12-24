@@ -108,7 +108,7 @@ async fn web_routes_record_it(_app: Application) {
 
 #[laravel::test(app = enabled)]
 async fn api_routes_record_it(app: Application) -> laravel::Result<()> {
-    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState, feedback};
     use laravel::model::create;
 
     // Create a served library
@@ -140,12 +140,12 @@ async fn api_routes_record_it(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok();
 
-    // Assert the stored Feedback row's network is "203.0.113.7"
+    // The stored network is the hash of 203.0.113.7's; without the middleware it would be `unknown`'s.
     let feedbacks = Feedback::all().await?;
     assert_eq!(feedbacks.len(), 1);
     assert_eq!(
-        feedbacks[0].network.as_str(),
-        "203.0.113.7",
+        feedbacks[0].network,
+        feedback::network_hash("203.0.113.7"),
         "api group must record client network"
     );
     Ok(())
@@ -153,7 +153,7 @@ async fn api_routes_record_it(app: Application) -> laravel::Result<()> {
 
 #[laravel::test(app = enabled)]
 async fn mcp_routes_record_it(app: Application) -> laravel::Result<()> {
-    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+    use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState, feedback};
     use laravel::model::create;
 
     // Create a served library
@@ -192,13 +192,63 @@ async fn mcp_routes_record_it(app: Application) -> laravel::Result<()> {
         .await
         .assert_ok();
 
-    // Assert the stored Feedback row's network is "198.51.100.7"
+    // The stored network is the hash of 198.51.100.7's; without the middleware it would be `unknown`'s.
     let feedbacks = Feedback::all().await?;
     assert_eq!(feedbacks.len(), 1);
     assert_eq!(
-        feedbacks[0].network.as_str(),
-        "198.51.100.7",
+        feedbacks[0].network,
+        feedback::network_hash("198.51.100.7"),
         "mcp route must record client network"
     );
     Ok(())
+}
+
+fn on_demand_on_a_database_queue() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .with_env("WORKFLOW_STORE", "database")
+        .with_env("ONDEMAND_ENABLED", "true")
+        .create()
+}
+
+/// The queue stores the context's values with each job and workflow run, so the caller's address
+/// must be out of the context when a lookup starts one.
+#[laravel::test(app = on_demand_on_a_database_queue)]
+async fn a_lookup_leaves_the_callers_address_out_of_jobs_and_runs(app: Application) -> laravel::Result<()> {
+    let _http = laravel::http::client::fake()
+        .with(
+            "api.github.com/repos/acme/widget",
+            json!({ "stargazers_count": 500, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("*", 404);
+
+    app.get("/api/v2/context?libraryId=/acme/widget&query=forms")
+        .with_ip([203, 0, 113, 9])
+        .await
+        .assert_status(202);
+
+    let jobs = laravel::db::query!("SELECT row_to_json(jobs)::text FROM jobs")
+        .select_as::<String>()
+        .await?;
+    let runs = laravel::db::query!("SELECT row_to_json(workflow_runs)::text FROM workflow_runs")
+        .select_as::<String>()
+        .await?;
+    assert!(!jobs.is_empty() && !runs.is_empty(), "the lookup queued its run");
+    for row in jobs.iter().chain(&runs) {
+        assert!(
+            !row.contains("203.0.113.9"),
+            "a job or run holds the caller's address: {row}"
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_callers_values_are_back_after_a_start(_app: Application) {
+    laravel::context::add_hidden("client_net", "203.0.113.9");
+
+    let inside = app::http::middleware::client_network::without_caller(async { client_network() }).await;
+
+    assert_eq!(inside, "unknown");
+    assert_eq!(client_network(), "203.0.113.9");
 }

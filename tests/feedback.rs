@@ -1,12 +1,14 @@
 use std::net::{IpAddr, Ipv6Addr};
 
-use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState, feedback};
 use app::retrieval::trust;
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 fn enabled() -> Application {
     app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create()
@@ -55,8 +57,18 @@ async fn records_a_rating(app: Application) -> laravel::Result<()> {
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(
-        (row.library_id, row.score, row.client.as_str(), row.network.as_str()),
-        (library.id, 4, "api", "203.0.113.7")
+        (row.library_id, row.score, row.client.as_str(), row.network.clone()),
+        (library.id, 4, "api", feedback::network_hash("203.0.113.7"))
+    );
+    let stored: String = db::query!("SELECT row_to_json(feedback)::text FROM feedback")
+        .scalar()
+        .await?
+        .expect("a row");
+    assert!(!stored.contains("203.0.113"), "the row holds the network: {stored}");
+    assert_ne!(
+        row.network,
+        hex::encode(Sha256::digest("203.0.113.7")),
+        "keyed, so the table cannot be checked against every address"
     );
     assert_eq!(
         (row.issue.as_deref(), row.tool.as_deref(), row.comment.as_str()),
@@ -177,7 +189,7 @@ async fn an_ipv6_48_is_one_network(app: Application) -> laravel::Result<()> {
 
     assert_eq!(recorded, 3, "the day's ratings of one library from one network");
     let networks: Vec<String> = Feedback::all().await?.into_iter().map(|row| row.network).collect();
-    assert_eq!(networks, ["2001:db8:1234::/48"; 3]);
+    assert_eq!(networks, vec![feedback::network_hash("2001:db8:1234::/48"); 3]);
     post(
         &app,
         rating("/acme/demo"),

@@ -1,7 +1,9 @@
 use context9_core::LibraryId;
+use hmac::{Hmac, KeyInit, Mac};
 use laravel::model::{create, model};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
+use sha2::Sha256;
 
 use crate::config::feedback::Feedback as Limits;
 use crate::http::middleware::client_network::client_network;
@@ -21,8 +23,8 @@ pub struct Feedback {
     pub comment: String,
     /// `api` or `mcp`.
     pub client: String,
-    /// The client's network (an IPv4 address or an IPv6 /48), for counting a network's ratings of a
-    /// library once.
+    /// The client's network (an IPv4 address or an IPv6 /48) as [`network_hash`] keeps it, for
+    /// counting a network's ratings of a library once.
     pub network: String,
     pub created_at: Timestamp,
 }
@@ -84,7 +86,7 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
             }
         }
     }
-    let network = networks.pop().unwrap_or_default();
+    let network = network_hash(&networks.pop().unwrap_or_default());
     let comment: String = rating
         .comment
         .chars()
@@ -106,4 +108,13 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
 /// The network the client's ratings are limited by: its IPv4 address or IPv6 /48.
 fn networks() -> Vec<String> {
     vec![client_network()]
+}
+
+/// A network as the table keeps it: its HMAC-SHA256 under `APP_KEY`, hex, so one network's ratings
+/// still group while the table names none, and without the key a guess cannot be checked.
+pub fn network_hash(network: &str) -> String {
+    let key = laravel::config().app.key.clone().unwrap_or_default();
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes a key of any length");
+    mac.update(network.as_bytes());
+    hex::encode(mac.finalize().into_bytes())
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use context9_core::LibraryId;
 use laravel::model::update;
-use laravel::rate_limit::{self, Limit};
+use laravel::rate_limit::{self, Limit, TooManyAttempts};
 use laravel::time::ToSpan;
 use laravel::{cache, db};
 use serde::{Deserialize, Serialize};
@@ -231,11 +231,18 @@ async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
             Limit::per_day(limits.ondemand_daily_global.max(1)),
         ),
     ];
-    for (key, limit) in quotas {
-        if let Err(throttled) = rate_limit::attempt(&key, limit).await? {
-            return Ok(Some(Lookup::Throttled {
-                retry_after_seconds: throttled.retry_after().as_secs().max(1),
-            }));
+    let throttled = |limited: TooManyAttempts| Lookup::Throttled {
+        retry_after_seconds: limited.retry_after().as_secs().max(1),
+    };
+    // All are checked before any is spent, so a lookup one refuses spends none of the others.
+    for (key, limit) in &quotas {
+        if let Err(limited) = rate_limit::check(key, *limit).await? {
+            return Ok(Some(throttled(limited)));
+        }
+    }
+    for (key, limit) in &quotas {
+        if let Err(limited) = rate_limit::attempt(key, *limit).await? {
+            return Ok(Some(throttled(limited)));
         }
     }
     Ok(None)
