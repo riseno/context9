@@ -974,6 +974,55 @@ async fn a_trusted_owner_skips_only_the_star_floor(_app: Application) -> laravel
     Ok(())
 }
 
+/// The re-review's R2: with the GitHub API out of requests, a trusted owner's repository was taken
+/// unchecked, so a free registry name or an ID could pin a name to a repository that does not
+/// exist. Whether it exists, is archived or has a licence is checked first, or tried again later.
+#[laravel::test(app = trusting_riseno)]
+async fn a_trusted_owner_is_checked_like_any_other(_app: Application) -> laravel::Result<()> {
+    let _workflows = workflow::fake();
+    let registries = || {
+        client::fake()
+            .with(
+                "crates.io/api/v1/crates/laravel-rota",
+                json!({ "crate": { "repository": "https://github.com/riseno/laravel-rota" } }),
+            )
+            .with(
+                "registry.npmjs.org/widget/*",
+                json!({ "repository": "github:acme/widget" }),
+            )
+            .with(
+                "pypi.org/pypi/widget/json",
+                json!({ "info": { "project_urls": { "Source": "https://github.com/riseno/widget-fake" } } }),
+            )
+            .with("api.github.com/search/*", json!({ "items": [] }))
+    };
+    let _http = registries().with("api.github.com/repos/*", 403).with("*", 404);
+    assert_eq!(ondemand::request_by_name("laravel-rota").await?, Lookup::Busy);
+    assert_eq!(ondemand::request_by_name("widget").await?, Lookup::Busy);
+    assert_eq!(
+        ondemand::request_by_id(&"/riseno/made-up-1".parse()?).await?,
+        Lookup::Busy
+    );
+    assert_eq!(on_demand_count().await?, 0);
+
+    let _http = registries()
+        .with(
+            "api.github.com/repos/riseno/laravel-rota",
+            json!({ "stargazers_count": 0, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("api.github.com/repos/*", 404)
+        .with("*", 404);
+    assert_eq!(
+        ondemand::request_by_name("laravel-rota").await?,
+        pending("/riseno/laravel-rota")
+    );
+    assert_eq!(
+        ondemand::request_by_id(&"/riseno/made-up-1".parse()?).await?,
+        Lookup::Unknown
+    );
+    Ok(())
+}
+
 #[laravel::test(app = enabled)]
 async fn an_id_github_does_not_have_is_unknown(_app: Application) -> laravel::Result<()> {
     let http = client::fake().with("api.github.com/repos/acme/ghost", 404);

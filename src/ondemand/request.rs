@@ -353,8 +353,8 @@ async fn add(
 /// made: an archived repository, fewer than `min_stars`, or a licence GitHub names that the
 /// pipeline would refuse. No licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned
 /// file, and the size to the clone's own cap, as GitHub's `size` is the whole history. A failed
-/// API call (60 an hour without `GITHUB_TOKEN`) proves nothing: the pipeline still checks the
-/// cloned licence file, but a star floor it cannot check is tried again later.
+/// API call (60 an hour without `GITHUB_TOKEN`) checks none of it, so the lookup is tried again
+/// later, a trusted owner's too.
 async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
         return None;
@@ -362,8 +362,7 @@ async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup>
     let meta = match host::find(clone_url).await {
         Ok(Some(meta)) => meta,
         Ok(None) => return Some(Lookup::Unknown),
-        Err(_) if min_stars > 0 => return Some(Lookup::Busy),
-        Err(_) => return None,
+        Err(_) => return Some(Lookup::Busy),
     };
     let reason = match meta.license.as_deref() {
         _ if meta.archived => "the repository is archived".to_owned(),

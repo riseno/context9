@@ -734,6 +734,22 @@ fn unknown_stars_count_as_zero_and_need_the_floor() {
 }
 
 #[test]
+fn a_trusted_owner_skips_the_floor_but_needs_known_stars() {
+    let trusted = |stars: Option<i64>| {
+        source::pick(
+            vec![Candidate {
+                trusted: true,
+                ..candidate("https://github.com/riseno/widget", true, stars)
+            }],
+            100,
+        )
+    };
+
+    assert_eq!(trusted(Some(0)).as_deref(), Some("https://github.com/riseno/widget"));
+    assert_eq!(trusted(None), None, "the host did not say whether it exists");
+}
+
+#[test]
 fn a_single_candidate_needs_the_floor() {
     let only = |stars: Option<i64>| source::pick(vec![candidate("https://github.com/a/b", false, stars)], 100);
 
