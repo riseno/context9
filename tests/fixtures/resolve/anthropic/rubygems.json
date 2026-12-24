@@ -1,0 +1,8 @@
+{
+  "name": "anthropic",
+  "version": "2.25.0",
+  "homepage_uri": "https://gemdocs.org/gems/anthropic",
+  "source_code_uri": "https://github.com/anthropics/anthropic-sdk-ruby",
+  "bug_tracker_uri": null,
+  "documentation_uri": null
+}

@@ -1,0 +1,8 @@
+{
+  "name": "openai",
+  "version": "1.20.1",
+  "homepage_uri": "https://gemdocs.org/gems/openai",
+  "source_code_uri": "https://github.com/openai/openai-ruby",
+  "bug_tracker_uri": null,
+  "documentation_uri": null
+}

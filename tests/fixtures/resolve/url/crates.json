@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "url",
+    "max_version": "2.5.9",
+    "repository": "https://github.com/servo/rust-url",
+    "homepage": null,
+    "documentation": "https://docs.rs/url"
+  }
+}

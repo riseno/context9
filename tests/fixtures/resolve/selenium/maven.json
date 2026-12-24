@@ -1,0 +1,102 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.testcontainers:selenium",
+        "g": "org.testcontainers",
+        "a": "selenium",
+        "latestVersion": "1.21.3"
+      },
+      {
+        "id": "com.thegoate:selenium",
+        "g": "com.thegoate",
+        "a": "selenium",
+        "latestVersion": "0.16.17.202504292036"
+      },
+      {
+        "id": "org.mvnpm:selenium",
+        "g": "org.mvnpm",
+        "a": "selenium",
+        "latestVersion": "2.20.0"
+      },
+      {
+        "id": "org.shakespeareframework:selenium",
+        "g": "org.shakespeareframework",
+        "a": "selenium",
+        "latestVersion": "0.8.4"
+      },
+      {
+        "id": "com.deque.html.axe-core:selenium",
+        "g": "com.deque.html.axe-core",
+        "a": "selenium",
+        "latestVersion": "4.10.1"
+      },
+      {
+        "id": "live.lingting.dependencies:selenium",
+        "g": "live.lingting.dependencies",
+        "a": "selenium",
+        "latestVersion": "0.0.3.1"
+      },
+      {
+        "id": "com.mastfrog:selenium",
+        "g": "com.mastfrog",
+        "a": "selenium",
+        "latestVersion": "2.9.7"
+      },
+      {
+        "id": "no.sanchezrolfsen.framework:selenium",
+        "g": "no.sanchezrolfsen.framework",
+        "a": "selenium",
+        "latestVersion": "1.2.5"
+      },
+      {
+        "id": "com.github.wasiqb.coteafs:selenium",
+        "g": "com.github.wasiqb.coteafs",
+        "a": "selenium",
+        "latestVersion": "4.2.0"
+      },
+      {
+        "id": "com.redis.testcontainers:selenium",
+        "g": "com.redis.testcontainers",
+        "a": "selenium",
+        "latestVersion": "1.15.3"
+      },
+      {
+        "id": "com.cognifide.aet:selenium",
+        "g": "com.cognifide.aet",
+        "a": "selenium",
+        "latestVersion": "3.2.2"
+      },
+      {
+        "id": "org.gemini4j:selenium",
+        "g": "org.gemini4j",
+        "a": "selenium",
+        "latestVersion": "0.0.1"
+      },
+      {
+        "id": "org.rnorth.test-containers:selenium",
+        "g": "org.rnorth.test-containers",
+        "a": "selenium",
+        "latestVersion": "0.9.5"
+      },
+      {
+        "id": "org.rnorth:selenium",
+        "g": "org.rnorth",
+        "a": "selenium",
+        "latestVersion": "0.9.3"
+      },
+      {
+        "id": "org.seleniumhq.selenium:selenium",
+        "g": "org.seleniumhq.selenium",
+        "a": "selenium",
+        "latestVersion": "2.0rc2"
+      },
+      {
+        "id": "org.jvnet.hudson.plugins:selenium",
+        "g": "org.jvnet.hudson.plugins",
+        "a": "selenium",
+        "latestVersion": "1.3"
+      }
+    ]
+  }
+}

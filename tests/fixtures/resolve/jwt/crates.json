@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "jwt",
+    "max_version": "0.16.0",
+    "repository": "http://github.com/mikkyang/rust-jwt",
+    "homepage": "http://github.com/mikkyang/rust-jwt",
+    "documentation": "https://docs.rs/jwt"
+  }
+}

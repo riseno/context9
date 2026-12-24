@@ -1,0 +1,9 @@
+{
+  "name": "jwt",
+  "version": "0.2.0",
+  "repository": {
+    "url": "git://github.com/mattrobenolt/jwt-node.git",
+    "type": "git"
+  },
+  "homepage": null
+}

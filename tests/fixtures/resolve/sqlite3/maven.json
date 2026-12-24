@@ -1,0 +1,18 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.webjars.npm:sqlite3",
+        "g": "org.webjars.npm",
+        "a": "sqlite3",
+        "latestVersion": "5.1.4"
+      },
+      {
+        "id": "io.github.iqosjay:sqlite3",
+        "g": "io.github.iqosjay",
+        "a": "sqlite3",
+        "latestVersion": "1.0.0"
+      }
+    ]
+  }
+}

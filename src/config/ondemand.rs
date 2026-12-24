@@ -27,7 +27,7 @@ pub struct OnDemand {
     /// The first answer's "ask again in about N seconds".
     #[env("ONDEMAND_ETA_SECONDS", default = 90)]
     pub eta_seconds: u64,
-    /// The registry and search lookups of one call, all together.
+    /// The registry and search lookups of one call, all together; the registries get half.
     #[env("ONDEMAND_RESOLVE_SECONDS", default = 6)]
     pub resolve_seconds: u64,
     /// How long a name nothing was found for stays unknown.
@@ -46,7 +46,8 @@ pub struct OnDemand {
     /// A queued version untouched this long is started again.
     #[env("ONDEMAND_STALE_MINUTES", default = 15)]
     pub stale_minutes: u64,
-    /// The stars a GitHub search hit needs when no registry knows the name.
+    /// The stars every repository found on demand needs: a registry's pick, a GitHub search hit
+    /// and an `/owner/name` ID's. The name stays from when only a search hit needed them.
     #[env("ONDEMAND_MIN_STARS_SEARCH", default = 100)]
     pub min_stars_search: i64,
     /// Sent to api.github.com only; without it the API allows 60 requests an hour.

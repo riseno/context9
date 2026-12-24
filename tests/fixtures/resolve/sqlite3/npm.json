@@ -1,0 +1,9 @@
+{
+  "name": "sqlite3",
+  "version": "6.0.1",
+  "repository": {
+    "url": "git+https://github.com/TryGhost/node-sqlite3.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/TryGhost/node-sqlite3"
+}

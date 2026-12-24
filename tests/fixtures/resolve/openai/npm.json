@@ -1,0 +1,9 @@
+{
+  "name": "openai",
+  "version": "7.82.1",
+  "repository": {
+    "url": "git+https://github.com/openai/openai-node.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/openai/openai-node#readme"
+}

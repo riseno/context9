@@ -462,7 +462,7 @@ async fn hostile_names_never_reach_the_network(_app: Application) -> laravel::Re
 
 #[laravel::test(app = enabled)]
 async fn rejected_is_cached_and_never_registered(_app: Application) -> laravel::Result<()> {
-    let http = registries(json!({ "stargazers_count": 5, "license": { "spdx_id": "BUSL-1.1" } }));
+    let http = registries(json!({ "stargazers_count": 500, "license": { "spdx_id": "BUSL-1.1" } }));
     let workflows = workflow::fake();
 
     let Lookup::Rejected { slug, reason } = ondemand::request_by_name("widget").await? else {
@@ -705,7 +705,12 @@ async fn a_denied_library_is_rejected_without_a_licence_request(_app: Applicatio
         ondemand::request_by_name("widget").await?,
         Lookup::Rejected { .. }
     ));
-    http.assert_not_sent(|request| request.url().contains("api.github.com/repos"));
+    let github = http
+        .sent()
+        .iter()
+        .filter(|request| request.url().contains("api.github.com/repos"))
+        .count();
+    assert_eq!(github, 1, "only the stars the pick weighs");
     assert_eq!(on_demand_count().await?, 0);
     Ok(())
 }
@@ -752,6 +757,7 @@ async fn a_name_that_resolves_to_a_known_library_is_ready(_app: Application) -> 
             "registry.npmjs.org/pino/*",
             json!({ "repository": "git+https://github.com/pinojs/pino.git" }),
         )
+        .with("api.github.com/repos/pinojs/pino", mit())
         .with("*", 404);
     let workflows = workflow::fake();
 

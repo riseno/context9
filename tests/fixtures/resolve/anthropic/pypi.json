@@ -1,0 +1,11 @@
+{
+  "info": {
+    "name": "anthropic",
+    "version": "2.25.0",
+    "home_page": null,
+    "project_urls": {
+      "Homepage": "https://github.com/anthropics/anthropic-sdk-python",
+      "Repository": "https://github.com/anthropics/anthropic-sdk-python"
+    }
+  }
+}

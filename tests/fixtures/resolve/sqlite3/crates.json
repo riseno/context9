@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "sqlite3",
+    "max_version": "0.24.0",
+    "repository": "https://github.com/ivanceras/sqlite3",
+    "homepage": "https://github.com/ivanceras/sqlite3",
+    "documentation": "https://docs.rs/sqlite3"
+  }
+}

@@ -1017,6 +1017,15 @@
         "spdx_id": "BSD-3-Clause"
       }
     },
+    "pallets/markupsafe": {
+      "full_name": "pallets/markupsafe",
+      "stargazers_count": 705,
+      "archived": false,
+      "fork": false,
+      "license": {
+        "spdx_id": "BSD-3-Clause"
+      }
+    },
     "pandas-dev/pandas": {
       "full_name": "pandas-dev/pandas",
       "stargazers_count": 50950,

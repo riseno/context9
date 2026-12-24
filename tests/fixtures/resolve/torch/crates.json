@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "torch",
+    "max_version": "0.1.0",
+    "repository": "http://github.com/posix4e/rust-torch",
+    "homepage": null,
+    "documentation": null
+  }
+}

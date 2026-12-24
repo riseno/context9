@@ -1,0 +1,10 @@
+{
+  "info": {
+    "name": "url",
+    "version": "0.4.2",
+    "home_page": "http://github.com/seomoz/url-py",
+    "project_urls": {
+      "Homepage": "http://github.com/seomoz/url-py"
+    }
+  }
+}

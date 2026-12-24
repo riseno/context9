@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "tensorflow",
+    "max_version": "0.21.0",
+    "repository": "https://github.com/tensorflow/rust",
+    "homepage": null,
+    "documentation": "https://tensorflow.github.io/rust/tensorflow"
+  }
+}

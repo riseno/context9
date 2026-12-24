@@ -32,7 +32,7 @@ fn registries() -> HttpFake {
         )
         .with(
             "api.github.com/repos/acme/widget",
-            json!({ "stargazers_count": 5, "license": { "spdx_id": "MIT" } }),
+            json!({ "stargazers_count": 500, "license": { "spdx_id": "MIT" } }),
         )
         .with("api.github.com/search/*", json!({ "items": [] }))
         .with("*", 404)

@@ -1,0 +1,9 @@
+{
+  "name": "torch",
+  "version": "0.2.7",
+  "repository": {
+    "url": "git://github.com/TorchlightSoftware/torch.git",
+    "type": "git"
+  },
+  "homepage": "http://github.com/TorchlightSoftware/torch"
+}

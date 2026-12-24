@@ -1,0 +1,10 @@
+{
+  "full_name": "anthropics/anthropic-sdk-rust",
+  "stargazers_count": 245,
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "license": {
+    "spdx_id": "Apache-2.0"
+  }
+}

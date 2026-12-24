@@ -152,7 +152,7 @@ pub fn parse(registry: Registry, body: &[u8], name: &str) -> Option<Found> {
                 .flatten()
                 .next()
                 .or(info.home_page.0);
-            (project_urls(&PROJECT_URL_LABELS[..5]), homepages, homepage)
+            (project_urls(&PROJECT_URL_LABELS[..6]), homepages, homepage)
         }
         Registry::Crates => {
             let found = serde_json::from_slice::<Crates>(body).ok()?.krate;
@@ -209,7 +209,8 @@ fn github_module(module: &str) -> Option<String> {
 
 /// The `https://host/owner/name` clone URL of a repository link as package metadata writes it:
 /// `git+https://…`, `git://…`, `http://…`, `github:o/r`, `o/r`, `git@github.com:o/r.git`, with any
-/// `.git`, `#fragment`, `/tree/…`, `/blob/…` or `/issues…` dropped. Refuses `ssh://`, user info,
+/// `.git`, `#fragment`, `/tree/…`, `/blob/…`, `/issues…`, `/tags`, `/releases/…` or `/archive/…`
+/// dropped. Refuses `ssh://`, user info,
 /// whitespace, a query, a port, a host that is an address or ends in a dot, a path that is not
 /// `owner/name`, and anything but a URL or shorthand.
 pub fn clean_repo_url(raw: &str) -> Option<String> {
@@ -237,10 +238,12 @@ pub fn clean_repo_url(raw: &str) -> Option<String> {
     }
     let host = url.domain().filter(|host| !host.ends_with('.'))?;
     let mut segments: Vec<&str> = url.path_segments()?.filter(|segment| !segment.is_empty()).collect();
-    if segments
-        .get(2)
-        .is_some_and(|route| matches!(*route, "tree" | "blob" | "issues" | "-"))
-    {
+    if segments.get(2).is_some_and(|route| {
+        matches!(
+            *route,
+            "tree" | "blob" | "issues" | "tags" | "releases" | "archive" | "-"
+        )
+    }) {
         segments.truncate(2);
     }
     let [owner, name] = segments[..] else {
@@ -312,9 +315,20 @@ fn maven_url(name: &str) -> Option<String> {
     }
 }
 
+/// Group prefixes Maven Central gives anyone with an account on that host.
+const SELF_SERVICE_GROUPS: [&str; 6] = [
+    "io.github.",
+    "com.github.",
+    "io.gitlab.",
+    "com.gitlab.",
+    "io.gitee.",
+    "io.bitbucket.",
+];
+
 /// The `<scm>` repository of the latest release's POM. A bare artifact name is taken only for the
 /// artifact whose group is that name or ends with it (`junit:junit`, `com.google.guava:guava`), as
-/// many unrelated groups publish an artifact of a popular name.
+/// many unrelated groups publish an artifact of a popular name; a group anyone can claim
+/// ([`SELF_SERVICE_GROUPS`]) only when no other group has it.
 async fn maven(name: &str) -> laravel::Result<Option<Found>> {
     let Some(url) = maven_url(name) else {
         return Ok(None);
@@ -331,10 +345,20 @@ async fn maven(name: &str) -> laravel::Result<Option<Found>> {
         }
         None => {
             let search: MavenSearch = serde_json::from_str(&body)?;
-            let doc = search.response.docs.into_iter().find(|doc| {
+            let mut docs: Vec<MavenDoc> = search
+                .response
+                .docs
+                .into_iter()
+                .filter(|doc| {
+                    let group = doc.g.0.as_deref().unwrap_or_default();
+                    doc.a.0.as_deref() == Some(name) && (group == name || group.ends_with(&format!(".{name}")))
+                })
+                .collect();
+            docs.sort_by_key(|doc| {
                 let group = doc.g.0.as_deref().unwrap_or_default();
-                doc.a.0.as_deref() == Some(name) && (group == name || group.ends_with(&format!(".{name}")))
+                SELF_SERVICE_GROUPS.iter().any(|prefix| group.starts_with(prefix))
             });
+            let doc = docs.into_iter().next();
             let Some(doc) = doc else {
                 return Ok(None);
             };
@@ -375,13 +399,15 @@ fn element<'a>(xml: &'a str, tag: &str) -> Option<&'a str> {
     Some(xml[start..end].trim())
 }
 
-/// The PyPI project URL labels read, case aside: the repository's first, in order.
-const PROJECT_URL_LABELS: [&str; 7] = [
+/// The PyPI project URL labels read, case aside: the repository's first, in order (tensorflow
+/// names its repository only as `Download`).
+const PROJECT_URL_LABELS: [&str; 8] = [
     "Source",
     "Source Code",
     "Repository",
     "Code",
     "GitHub",
+    "Download",
     "Homepage",
     "Documentation",
 ];

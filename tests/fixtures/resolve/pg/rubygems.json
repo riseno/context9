@@ -1,0 +1,8 @@
+{
+  "name": "pg",
+  "version": "1.7.1",
+  "homepage_uri": "https://github.com/ged/ruby-pg",
+  "source_code_uri": "https://github.com/ged/ruby-pg",
+  "bug_tracker_uri": null,
+  "documentation_uri": "http://deveiate.org/code/pg"
+}

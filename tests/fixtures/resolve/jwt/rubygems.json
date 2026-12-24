@@ -1,0 +1,8 @@
+{
+  "name": "jwt",
+  "version": "3.5.0",
+  "homepage_uri": "https://github.com/jwt/ruby-jwt",
+  "source_code_uri": null,
+  "bug_tracker_uri": "https://github.com/jwt/ruby-jwt/issues",
+  "documentation_uri": null
+}

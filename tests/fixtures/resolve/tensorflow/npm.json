@@ -1,0 +1,9 @@
+{
+  "name": "tensorflow",
+  "version": "0.7.0",
+  "repository": {
+    "url": "git+https://github.com/nikhilk/node-tensorflow.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/nikhilk/node-tensorflow#readme"
+}

@@ -1,0 +1,10 @@
+{
+  "info": {
+    "name": "jwt",
+    "version": "1.4.0",
+    "home_page": null,
+    "project_urls": {
+      "Repository": "https://github.com/GehirnInc/python-jwt.git"
+    }
+  }
+}

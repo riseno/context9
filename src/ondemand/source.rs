@@ -37,14 +37,17 @@ pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
 /// all. Each registry speaks for its own ecosystem, so they never vote: of the repositories they
 /// name on an allowed host, the one [`pick`] picks. With none, the llms.txt of the
 /// homepage when one registry alone knows the name; and only for a name no registry knows, a
-/// GitHub search hit. A registry that fails or is still asking at the deadline counts as one that
-/// does not know the name. Reads only: nothing is stored here.
+/// GitHub search hit. A registry that fails or is still asking at half the time counts as one
+/// that does not know the name, so the stars of what the others named are read in the rest.
+/// Reads only: nothing is stored here.
 pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Option<Source>> {
     let config = OnDemand::current();
-    let deadline = Instant::now() + Duration::from_secs(config.resolve_seconds);
+    let bound = Duration::from_secs(config.resolve_seconds);
+    let (started, deadline) = (Instant::now(), Instant::now() + bound);
     let left = || deadline.saturating_duration_since(Instant::now());
     let answers = task::map(registries.iter().copied(), registries.len().max(1), async |registry| {
-        let lookup = task::timeout(left(), registry::lookup(registry, name)).await;
+        let half_left = (started + bound / 2).saturating_duration_since(Instant::now());
+        let lookup = task::timeout(half_left, registry::lookup(registry, name)).await;
         Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok).flatten())
     })
     .await?;
@@ -104,12 +107,8 @@ fn candidates(name: &str, found: &[Found], config: &OnDemand) -> Vec<Candidate> 
     candidates
 }
 
-/// Each candidate's stars from its host, unless there is only one; a repository the host does not
-/// have is left out.
+/// Each candidate's stars from its host; a repository the host does not have is left out.
 async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> laravel::Result<Vec<Candidate>> {
-    if candidates.len() == 1 {
-        return Ok(candidates);
-    }
     let records = task::map(candidates.iter(), candidates.len(), async |candidate| {
         let found = task::timeout(left(), host::find(&candidate.url)).await;
         Ok::<_, laravel::Error>(found.ok().and_then(Result::ok))
@@ -129,28 +128,37 @@ async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> 
         .collect())
 }
 
-/// The only candidate; of several, among those named like the package (all of them when none is),
-/// the one with at least twice the runner-up's stars. Unknown stars count as 0, and the winner of
-/// a contest with unknown stars needs `min_stars` too. `None` otherwise: no answer is better than
-/// a name given to the wrong library.
+/// A repository named like the package is weighed before others with more stars, but never
+/// before one with this many times its stars.
+const NAME_MATCH_RATIO: i64 = 10;
+
+/// Of the candidates with at least `min_stars` (unknown stars count as 0, so a host that gives
+/// none, as Bitbucket, never clears it), the one with at least twice the runner-up's stars.
+/// Those named like the package are weighed alone, unless another has ten times the stars of
+/// the best of them: `regex` is rust-lang/regex, not GraalVM's regex artifact with five times its
+/// stars, while `openai` is not a 128-star crate. `None` otherwise: no answer is better than a
+/// name given to the wrong library.
 pub fn pick(mut candidates: Vec<Candidate>, min_stars: i64) -> Option<String> {
-    if candidates.len() == 1 {
-        return candidates.pop().map(|candidate| candidate.url);
-    }
-    if candidates.iter().any(|candidate| candidate.name_matches) {
+    let stars = |candidate: &Candidate| candidate.stars.unwrap_or(0);
+    candidates.retain(|candidate| stars(candidate) >= min_stars);
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(stars(candidate)));
+    let most = candidates.first().map(stars)?;
+    if candidates
+        .iter()
+        .find(|candidate| candidate.name_matches)
+        .is_some_and(|named| stars(named).saturating_mul(NAME_MATCH_RATIO) > most)
+    {
         candidates.retain(|candidate| candidate.name_matches);
     }
-    let unknown = candidates.iter().any(|candidate| candidate.stars.is_none());
-    let stars = |candidate: &Candidate| candidate.stars.unwrap_or(0);
-    candidates.sort_by_key(|candidate| std::cmp::Reverse(stars(candidate)));
     let (winner, runner_up) = match candidates.as_slice() {
         [] => return None,
         [only] => (only, None),
         [first, second, ..] => (first, Some(stars(second))),
     };
     let most = stars(winner);
-    let leads = runner_up.is_none_or(|next| most > next && most >= next.saturating_mul(2));
-    (leads && (!unknown || most >= min_stars)).then(|| winner.url.clone())
+    runner_up
+        .is_none_or(|next| most > next && most >= next.saturating_mul(2))
+        .then(|| winner.url.clone())
 }
 
 /// The clone URL of the most-starred GitHub repository named exactly `name` (case aside) with at

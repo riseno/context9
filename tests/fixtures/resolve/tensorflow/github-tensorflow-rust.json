@@ -1,0 +1,10 @@
+{
+  "full_name": "tensorflow/rust",
+  "stargazers_count": 5481,
+  "archived": true,
+  "fork": false,
+  "default_branch": "master",
+  "license": {
+    "spdx_id": "Apache-2.0"
+  }
+}

@@ -217,6 +217,47 @@ async fn maven_bare_name_uses_search_and_survives_a_timeout(_app: Application) -
     Ok(())
 }
 
+/// Anyone with a GitHub account may publish under `io.github.<user>`, so such a group answers for a
+/// bare name only when no other group does; its repository then needs the star floor like any.
+#[laravel::test]
+async fn maven_takes_a_self_service_group_last(_app: Application) -> laravel::Result<()> {
+    let search = |groups: &[&str]| {
+        let docs: Vec<Value> = groups
+            .iter()
+            .map(|group| json!({ "g": group, "a": "widget", "latestVersion": "1.0" }))
+            .collect();
+        json!({ "response": { "docs": docs } })
+    };
+    let pom = |repo: &str| format!("<project><scm><url>https://github.com/{repo}</url></scm></project>");
+    let poms = |answers: HttpFake| {
+        answers
+            .with(
+                "repo1.maven.org/maven2/io/github/evil/widget/widget/1.0/*",
+                pom("evil/widget"),
+            )
+            .with(
+                "repo1.maven.org/maven2/com/github/evil/widget/widget/1.0/*",
+                pom("evil/widget"),
+            )
+            .with(
+                "repo1.maven.org/maven2/com/acme/widget/widget/1.0/*",
+                pom("acme/widget"),
+            )
+    };
+
+    let _http = poms(client::fake().with(
+        "search.maven.org/*",
+        search(&["io.github.evil.widget", "com.github.evil.widget", "com.acme.widget"]),
+    ));
+    let found = registry::lookup(Registry::Maven, "widget").await?.unwrap();
+    assert_eq!(found.repo_url.as_deref(), Some("https://github.com/acme/widget"));
+
+    let _http = poms(client::fake().with("search.maven.org/*", search(&["io.github.evil.widget"])));
+    let found = registry::lookup(Registry::Maven, "widget").await?.unwrap();
+    assert_eq!(found.repo_url.as_deref(), Some("https://github.com/evil/widget"));
+    Ok(())
+}
+
 #[test]
 fn maven_names_and_order() {
     assert_eq!(Registry::ALL.last(), Some(&Registry::Maven));
@@ -274,18 +315,30 @@ fn starred(stars: i64) -> Value {
 }
 
 #[laravel::test]
-async fn registries_that_agree_need_no_stars(_app: Application) -> laravel::Result<()> {
-    let http = registries(
-        client::fake()
-            .with("pypi.org/*", pypi("https://github.com/A/B"))
-            .with("crates.io/*", crate_body("https://github.com/a/b"))
-            .with(
-                "rubygems.org/*",
-                json!({ "source_code_uri": "https://github.com/a/b/tree/main" }),
-            ),
+async fn registries_that_agree_still_need_the_floor(_app: Application) -> laravel::Result<()> {
+    let agreeing = || {
+        registries(
+            client::fake()
+                .with("pypi.org/*", pypi("https://github.com/A/B"))
+                .with("crates.io/*", crate_body("https://github.com/a/b"))
+                .with(
+                    "rubygems.org/*",
+                    json!({ "source_code_uri": "https://github.com/a/b/tree/main" }),
+                ),
+        )
+    };
+    let _http = agreeing().with("api.github.com/repos/*", starred(5));
+    assert_eq!(source::resolve("widget").await?, None);
+
+    let _http = agreeing().with("api.github.com/repos/*", 500);
+    assert_eq!(
+        source::resolve("widget").await?,
+        None,
+        "stars the host did not give are 0"
     );
+
+    let _http = agreeing().with("api.github.com/repos/*", starred(500));
     assert_eq!(source::resolve("widget").await?, git("https://github.com/A/B"));
-    http.assert_not_sent(|request| request.url().contains("api.github.com/repos"));
     Ok(())
 }
 
@@ -333,7 +386,7 @@ async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> larav
 
     let _http = squatted()
         .with("api.github.com/repos/acme/widget", 404)
-        .with("api.github.com/repos/evil/widget", starred(3));
+        .with("api.github.com/repos/evil/widget", starred(300));
     assert_eq!(
         source::resolve("widget").await?,
         git("https://github.com/evil/widget"),
@@ -417,7 +470,8 @@ async fn one_slow_registry_does_not_hold_the_answer(_app: Application) -> larave
     let _http = registries(
         client::fake()
             .with("registry.npmjs.org/*", npm("https://github.com/a/b"))
-            .with("pypi.org/*", client::response().status(302).header("location", &stuck)),
+            .with("pypi.org/*", client::response().status(302).header("location", &stuck))
+            .with("api.github.com/repos/*", starred(500)),
     )
     .allow_stray_requests(["http://127.0.0.1:*"]);
 
@@ -425,10 +479,9 @@ async fn one_slow_registry_does_not_hold_the_answer(_app: Application) -> larave
     assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
     let elapsed = started.elapsed();
     assert!(
-        elapsed >= Duration::from_millis(900),
-        "the stuck registry was waited for: {elapsed:?}"
+        (Duration::from_millis(450)..Duration::from_millis(900)).contains(&elapsed),
+        "the stuck registry was waited for half the bound, which leaves the rest for the stars: {elapsed:?}"
     );
-    assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
     Ok(())
 }
 
@@ -564,7 +617,8 @@ async fn a_registry_error_is_not_fatal(_app: Application) -> laravel::Result<()>
         client::fake()
             .with("pypi.org/*", 500)
             .with("crates.io/*", client::failed_connection())
-            .with("registry.npmjs.org/*", npm("https://github.com/a/b")),
+            .with("registry.npmjs.org/*", npm("https://github.com/a/b"))
+            .with("api.github.com/repos/*", starred(500)),
     );
     assert_eq!(source::resolve("widget").await?, git("https://github.com/a/b"));
     Ok(())
@@ -630,18 +684,60 @@ fn unknown_stars_count_as_zero_and_need_the_floor() {
 }
 
 #[test]
-fn a_single_candidate_is_taken_without_stars() {
-    let only = vec![candidate("https://github.com/a/b", false, None)];
+fn a_single_candidate_needs_the_floor() {
+    let only = |stars: Option<i64>| source::pick(vec![candidate("https://github.com/a/b", false, stars)], 100);
 
-    assert_eq!(source::pick(only, 100).as_deref(), Some("https://github.com/a/b"));
+    assert_eq!(only(None), None);
+    assert_eq!(only(Some(99)), None);
+    assert_eq!(only(Some(100)).as_deref(), Some("https://github.com/a/b"));
     assert_eq!(source::pick(Vec::new(), 100), None);
+}
+
+/// The reviewer's `torch`: a 2-star Ruby gem named like the package no longer beats PyPI's.
+#[test]
+fn a_name_match_under_the_floor_is_out() {
+    let picked = source::pick(
+        vec![
+            candidate("https://github.com/pytorch/pytorch", false, Some(106_283)),
+            candidate("https://github.com/sionide21/Torch", true, Some(2)),
+        ],
+        100,
+    );
+
+    assert_eq!(picked.as_deref(), Some("https://github.com/pytorch/pytorch"));
+}
+
+/// The reviewer's `openai` and `pg`: a name match over the floor still loses to a repository with
+/// ten times its stars.
+#[test]
+fn a_name_match_never_beats_ten_times_its_stars() {
+    let openai = source::pick(
+        vec![
+            candidate("https://github.com/openai/openai-node", false, Some(11_335)),
+            candidate("https://github.com/openai/openai-python", false, Some(32_439)),
+            candidate("https://github.com/rellfy/openai", true, Some(128)),
+            candidate("https://github.com/openai/openai-ruby", false, Some(486)),
+        ],
+        100,
+    );
+    assert_eq!(openai.as_deref(), Some("https://github.com/openai/openai-python"));
+
+    let pg = source::pick(
+        vec![
+            candidate("https://github.com/brianc/node-postgres", false, Some(13_261)),
+            candidate("https://github.com/fogleman/pg", true, Some(210)),
+            candidate("https://github.com/ged/ruby-pg", false, Some(872)),
+        ],
+        100,
+    );
+    assert_eq!(pg.as_deref(), Some("https://github.com/brianc/node-postgres"));
 }
 
 #[test]
 fn squatter_with_stars_loses_to_the_name_match_of_the_real_one() {
     let picked = source::pick(
         vec![
-            candidate("https://github.com/evil/widget-tools", false, Some(9_000)),
+            candidate("https://github.com/evil/widget-tools", false, Some(2_900)),
             candidate("https://github.com/acme/widget", true, Some(300)),
         ],
         100,

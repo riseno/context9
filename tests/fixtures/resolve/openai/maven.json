@@ -1,0 +1,60 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.nasdanika.ai:openai",
+        "g": "org.nasdanika.ai",
+        "a": "openai",
+        "latestVersion": "2025.6.1"
+      },
+      {
+        "id": "com.wesuresoft.sdk:openai",
+        "g": "com.wesuresoft.sdk",
+        "a": "openai",
+        "latestVersion": "2.0.5"
+      },
+      {
+        "id": "com.cjcrafter:openai",
+        "g": "com.cjcrafter",
+        "a": "openai",
+        "latestVersion": "2.1.1"
+      },
+      {
+        "id": "cc.unitmesh:openai",
+        "g": "cc.unitmesh",
+        "a": "openai",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "community.flock.aigentic:openai",
+        "g": "community.flock.aigentic",
+        "a": "openai",
+        "latestVersion": "0.0.6"
+      },
+      {
+        "id": "io.github.yilengyao:openai",
+        "g": "io.github.yilengyao",
+        "a": "openai",
+        "latestVersion": "1.0.0"
+      },
+      {
+        "id": "io.github.cnzbq:openai",
+        "g": "io.github.cnzbq",
+        "a": "openai",
+        "latestVersion": "1.0.8"
+      },
+      {
+        "id": "cn.gjsm:openai",
+        "g": "cn.gjsm",
+        "a": "openai",
+        "latestVersion": "0.1.4"
+      },
+      {
+        "id": "io.github.jetkai:openai",
+        "g": "io.github.jetkai",
+        "a": "openai",
+        "latestVersion": "1.1.2"
+      }
+    ]
+  }
+}

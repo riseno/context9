@@ -1,0 +1,9 @@
+{
+  "name": "vue",
+  "version": "3.5.48",
+  "repository": {
+    "url": "git+https://github.com/vuejs/core.git",
+    "type": "git"
+  },
+  "homepage": "https://vuejs.org/"
+}

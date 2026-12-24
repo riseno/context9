@@ -1,0 +1,8 @@
+{
+  "name": "sqlite3",
+  "version": "2.11.0",
+  "homepage_uri": "https://github.com/sparklemotion/sqlite3-ruby",
+  "source_code_uri": "https://github.com/sparklemotion/sqlite3-ruby",
+  "bug_tracker_uri": "https://github.com/sparklemotion/sqlite3-ruby/issues",
+  "documentation_uri": "https://sparklemotion.github.io/sqlite3-ruby/"
+}

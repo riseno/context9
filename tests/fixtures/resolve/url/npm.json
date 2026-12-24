@@ -1,0 +1,9 @@
+{
+  "name": "url",
+  "version": "0.11.4",
+  "repository": {
+    "url": "git+https://github.com/defunctzombie/node-url.git",
+    "type": "git"
+  },
+  "homepage": "https://github.com/defunctzombie/node-url#readme"
+}

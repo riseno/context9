@@ -1,0 +1,10 @@
+{
+  "full_name": "openai/openai-ruby",
+  "stargazers_count": 486,
+  "archived": false,
+  "fork": false,
+  "default_branch": "main",
+  "license": {
+    "spdx_id": "Apache-2.0"
+  }
+}

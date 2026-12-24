@@ -1,0 +1,9 @@
+{
+  "crate": {
+    "name": "anthropic",
+    "max_version": "0.5.0",
+    "repository": "https://github.com/anthropics/anthropic-sdk-rust",
+    "homepage": "https://platform.claude.com/docs/en/api/sdks/rust",
+    "documentation": "https://docs.rs/anthropic"
+  }
+}

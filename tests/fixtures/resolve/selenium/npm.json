@@ -1,0 +1,9 @@
+{
+  "name": "selenium",
+  "version": "2.20.0",
+  "repository": {
+    "url": "git://github.com/didit-tech/NPM-Selenium.git",
+    "type": "git"
+  },
+  "homepage": "http://github.com/didit-tech/NPM-Selenium"
+}

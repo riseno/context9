@@ -1,0 +1,54 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "org.ops4j.pax:url",
+        "g": "org.ops4j.pax",
+        "a": "url",
+        "latestVersion": "3.0.0"
+      },
+      {
+        "id": "org.mvnpm:url",
+        "g": "org.mvnpm",
+        "a": "url",
+        "latestVersion": "0.11.4"
+      },
+      {
+        "id": "org.webjars.npm:url",
+        "g": "org.webjars.npm",
+        "a": "url",
+        "latestVersion": "0.11.4"
+      },
+      {
+        "id": "com.mastfrog:url",
+        "g": "com.mastfrog",
+        "a": "url",
+        "latestVersion": "2.9.7"
+      },
+      {
+        "id": "org.bitbucket.javatek:url",
+        "g": "org.bitbucket.javatek",
+        "a": "url",
+        "latestVersion": "1.1"
+      },
+      {
+        "id": "com.anatawa12.asar4j:url",
+        "g": "com.anatawa12.asar4j",
+        "a": "url",
+        "latestVersion": "0.0.1"
+      },
+      {
+        "id": "org.owasp:url",
+        "g": "org.owasp",
+        "a": "url",
+        "latestVersion": "1.2.4"
+      },
+      {
+        "id": "org.ow2.util.url:url",
+        "g": "org.ow2.util.url",
+        "a": "url",
+        "latestVersion": "2.0.0"
+      }
+    ]
+  }
+}

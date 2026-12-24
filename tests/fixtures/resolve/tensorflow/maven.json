@@ -1,0 +1,60 @@
+{
+  "response": {
+    "docs": [
+      {
+        "id": "io.github.qsy7.java.examples:tensorflow",
+        "g": "io.github.qsy7.java.examples",
+        "a": "tensorflow",
+        "latestVersion": "0.3.3"
+      },
+      {
+        "id": "org.marketcetera:tensorflow",
+        "g": "org.marketcetera",
+        "a": "tensorflow",
+        "latestVersion": "4.1.1"
+      },
+      {
+        "id": "org.webjars.npm:tensorflow",
+        "g": "org.webjars.npm",
+        "a": "tensorflow",
+        "latestVersion": "0.7.0"
+      },
+      {
+        "id": "org.bytedeco:tensorflow",
+        "g": "org.bytedeco",
+        "a": "tensorflow",
+        "latestVersion": "1.15.5-1.5.8"
+      },
+      {
+        "id": "io.github.openvega:tensorflow",
+        "g": "io.github.openvega",
+        "a": "tensorflow",
+        "latestVersion": "2.9.0.1"
+      },
+      {
+        "id": "dev.icerock.moko:tensorflow",
+        "g": "dev.icerock.moko",
+        "a": "tensorflow",
+        "latestVersion": "0.2.1"
+      },
+      {
+        "id": "org.tensorflow:tensorflow",
+        "g": "org.tensorflow",
+        "a": "tensorflow",
+        "latestVersion": "1.15.0"
+      },
+      {
+        "id": "com.walterjwhite.java.examples:tensorflow",
+        "g": "com.walterjwhite.java.examples",
+        "a": "tensorflow",
+        "latestVersion": "0.0.17"
+      },
+      {
+        "id": "org.bytedeco.javacpp-presets:tensorflow",
+        "g": "org.bytedeco.javacpp-presets",
+        "a": "tensorflow",
+        "latestVersion": "1.12.0-1.4.4"
+      }
+    ]
+  }
+}

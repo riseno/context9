@@ -1,0 +1,11 @@
+{
+  "info": {
+    "name": "tensorflow",
+    "version": "2.22.1",
+    "home_page": "https://www.tensorflow.org/",
+    "project_urls": {
+      "Download": "https://github.com/tensorflow/tensorflow/tags",
+      "Homepage": "https://www.tensorflow.org/"
+    }
+  }
+}

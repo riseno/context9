@@ -304,5 +304,65 @@
   "query": "how do I get started",
   "expect": "/acme/widgetry",
   "group": "source"
+ },
+ {
+  "name": "vue",
+  "query": "how do I get started",
+  "expect": "/vuejs/core",
+  "group": "source"
+ },
+ {
+  "name": "torch",
+  "query": "how do I get started",
+  "expect": "/pytorch/pytorch",
+  "group": "source"
+ },
+ {
+  "name": "openai",
+  "query": "how do I get started",
+  "expect": "/openai/openai-python",
+  "group": "source"
+ },
+ {
+  "name": "pg",
+  "query": "how do I get started",
+  "expect": "/brianc/node-postgres",
+  "group": "source"
+ },
+ {
+  "name": "sqlite3",
+  "query": "how do I get started",
+  "expect": "/tryghost/node-sqlite3",
+  "group": "source"
+ },
+ {
+  "name": "url",
+  "query": "how do I get started",
+  "expect": "/servo/rust-url",
+  "group": "source"
+ },
+ {
+  "name": "selenium",
+  "query": "how do I get started",
+  "expect": null,
+  "group": "source"
+ },
+ {
+  "name": "tensorflow",
+  "query": "how do I get started",
+  "expect": "/tensorflow/tensorflow",
+  "group": "source"
+ },
+ {
+  "name": "anthropic",
+  "query": "how do I get started",
+  "expect": "/anthropics/anthropic-sdk-python",
+  "group": "source"
+ },
+ {
+  "name": "jwt",
+  "query": "how do I get started",
+  "expect": null,
+  "group": "source"
  }
 ]

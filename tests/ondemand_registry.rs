@@ -109,6 +109,17 @@ fn parse_takes_what_a_registry_offers_and_nothing_else() {
     );
     let pypi = parse(
         Registry::PyPi,
+        &json!({ "info": { "home_page": "https://www.tensorflow.org/", "project_urls": { "Download": "https://github.com/tensorflow/tensorflow/tags", "Homepage": "https://www.tensorflow.org/" } } }),
+        "tensorflow",
+    )
+    .unwrap();
+    assert_eq!(
+        pypi.repo_url.as_deref(),
+        Some("https://github.com/tensorflow/tensorflow"),
+        "a download link names the repository it is taken from"
+    );
+    let pypi = parse(
+        Registry::PyPi,
         &json!({ "info": { "home_page": "https://docs.test/" } }),
         "x",
     )
@@ -161,6 +172,9 @@ fn clean_repo_url_table() {
         "https://github.com/o/r/tree/main/docs",
         "https://github.com/o/r/blob/main/README.md",
         "https://github.com/o/r/issues",
+        "https://github.com/o/r/tags",
+        "https://github.com/o/r/releases/download/v1.0/r.tar.gz",
+        "https://github.com/o/r/archive/refs/tags/v1.0.tar.gz",
         "https://www.github.com/o/r",
     ] {
         let expected = match raw.contains("www.") {

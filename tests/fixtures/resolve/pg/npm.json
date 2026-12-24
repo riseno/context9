@@ -1,0 +1,10 @@
+{
+  "name": "pg",
+  "version": "8.23.1",
+  "repository": {
+    "url": "git://github.com/brianc/node-postgres.git",
+    "type": "git",
+    "directory": "packages/pg"
+  },
+  "homepage": "https://github.com/brianc/node-postgres"
+}
