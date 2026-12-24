@@ -30,20 +30,6 @@ services:
     volumes:
       - ${CONTEXT9_DATA_DIR:-./storage/docker}/ollama:/root/.ollama
 
-  # The optional cross-encoder at http://127.0.0.1:8080 (RERANK_ENABLED=true), with
-  # `docker compose --profile rerank up -d`: Text Embeddings Inference 1.10.1 serving
-  # BAAI/bge-reranker-base (MIT licence) at revision 2cfc18c, checked 2026-12-23. The `cpu-` tag
-  # is amd64 only; on arm64 set RERANK_IMAGE_TAG=cpu-arm64-1.10.1.
-  reranker:
-    profiles: ["rerank"]
-    image: ghcr.io/huggingface/text-embeddings-inference:${RERANK_IMAGE_TAG:-cpu-1.10.1}
-    restart: unless-stopped
-    command: ["--model-id", "BAAI/bge-reranker-base", "--revision", "2cfc18c9415c912f9d8155881c133215df768a70"]
-    ports:
-      - "127.0.0.1:8080:80"
-    volumes:
-      - ${CONTEXT9_DATA_DIR:-./storage/docker}/reranker:/data
-
   # `docker compose --profile app up -d --wait` adds context9 itself, from one image: the
   # migrations once, then the server, the queue worker and the scheduler. Plain `docker compose
   # up` stays Postgres and Ollama, for running context9 on the host (scripts/stack.sh).

@@ -1,7 +1,6 @@
 #![allow(dead_code, reason = "each test file uses some of these")]
 
 pub mod git;
-pub mod rerank;
 pub mod resolve;
 
 use std::sync::OnceLock;

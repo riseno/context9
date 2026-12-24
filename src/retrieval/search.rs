@@ -5,7 +5,6 @@ use laravel::time::Timestamp;
 
 use super::pack;
 use super::rank::{self, Ranked};
-use super::rerank;
 use crate::ai::{self, Input};
 use crate::config::retrieval::Retrieval;
 use crate::models::{Library, LibraryState, LibraryVersion};
@@ -207,9 +206,7 @@ pub async fn query_context_tuned(
         return Ok(ContextOutcome::NotFound);
     }
     let ordered = rank::order(found, &query, request.language.as_deref(), tuning);
-    let collapsed = rank::collapse_sections(ordered, tuning.per_section);
-    let ranked = rerank::rerank(&query, collapsed)
-        .await
+    let ranked = rank::collapse_sections(ordered, tuning.per_section)
         .into_iter()
         .take(PACKED_FROM)
         .map(|ranked| ranked.snippet)

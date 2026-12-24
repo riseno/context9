@@ -6,6 +6,5 @@ pub mod ingest;
 pub mod mcp;
 pub mod ondemand;
 pub mod refresh;
-pub mod rerank;
 pub mod retrieval;
 pub mod services;

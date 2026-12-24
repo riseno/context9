@@ -2,7 +2,6 @@
 
 mod pack;
 pub mod rank;
-pub mod rerank;
 mod resolve;
 mod search;
 pub mod trust;
