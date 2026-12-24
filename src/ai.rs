@@ -23,24 +23,23 @@ pub enum Input {
 }
 
 /// Adds the embeddings server as the provider `embeddings` and makes it the default for
-/// embeddings (no `embedding_dimensions`, so requests leave `dimensions` out), and the query
-/// server as `query-embeddings` when it is set.
+/// embeddings, and the query server as `query-embeddings` when it is set. Requests leave
+/// `dimensions` out unless `EMBEDDINGS_REQUEST_DIMENSIONS` is set.
 pub fn register(ai: &mut Ai, env: &Env) {
     let config = Embeddings::from_env(env);
+    let provider = |url: String| {
+        let provider = OpenAiCompatible::new(url)
+            .api_key(config.api_key.clone())
+            .embedding_model(config.model.clone());
+        match config.request_dimensions {
+            0 => provider,
+            dimensions => provider.embedding_dimensions(dimensions),
+        }
+    };
     if !config.query_url.is_empty() {
-        ai.add_provider(
-            QUERY_EMBEDDINGS_PROVIDER,
-            OpenAiCompatible::new(config.query_url)
-                .api_key(config.api_key.clone())
-                .embedding_model(config.model.clone()),
-        );
+        ai.add_provider(QUERY_EMBEDDINGS_PROVIDER, provider(config.query_url.clone()));
     }
-    ai.add_provider(
-        EMBEDDINGS_PROVIDER,
-        OpenAiCompatible::new(config.url)
-            .api_key(config.api_key)
-            .embedding_model(config.model),
-    );
+    ai.add_provider(EMBEDDINGS_PROVIDER, provider(config.url.clone()));
     ai.default_embeddings = EMBEDDINGS_PROVIDER.to_owned();
 }
 
@@ -90,6 +89,11 @@ pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector
         .timeout(timeout.seconds())
         .without_cache()
         .await?;
+    tracing::debug!(
+        texts = texts.len(),
+        input_tokens = response.usage.input_tokens,
+        "embedded"
+    );
     response
         .embeddings
         .into_iter()

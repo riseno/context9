@@ -15,8 +15,13 @@ pub struct Embeddings {
     /// Sent as a bearer token when set.
     #[env("EMBEDDINGS_API_KEY", default = "")]
     pub api_key: String,
+    /// The length of the vectors stored; must match the `snippets.embedding` column.
     #[env("EMBEDDINGS_DIMENSIONS", default = 768)]
     pub dimensions: usize,
+    /// Sent as `dimensions` for a Matryoshka model that shortens its vectors on request (Qwen3
+    /// embedding); 0 leaves it out and takes the model's own length.
+    #[env("EMBEDDINGS_REQUEST_DIMENSIONS", default = 0)]
+    pub request_dimensions: u32,
     #[env("EMBEDDINGS_BATCH_SIZE", default = 32)]
     pub batch_size: usize,
     /// Per `embed` call, all of its batches together; indexing sends one batch per call. CPU
@@ -31,7 +36,8 @@ pub struct Embeddings {
     /// seconds, so a slow server answers as this error rather than the request timing out.
     #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 20)]
     pub query_timeout_seconds: u64,
-    /// nomic-embed-text expects task prefixes; set both empty for models that do not.
+    /// nomic-embed-text expects task prefixes (`search_document: `, `search_query: `); Qwen3 embedding
+    /// wants an `Instruct: ...\nQuery: ` on queries only; set both empty for models that need none.
     #[env("EMBEDDINGS_DOCUMENT_PREFIX", default = "search_document: ")]
     pub document_prefix: String,
     #[env("EMBEDDINGS_QUERY_PREFIX", default = "search_query: ")]
