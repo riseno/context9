@@ -1,16 +1,24 @@
-//! Embeddings through the framework's AI providers. Two things stay ours: the nomic task prefixes
-//! (the framework's document and query hints only reach Gemini and Nova) and the dimension check.
-//! The framework client does not retry: indexing relies on the workflow step's retries, and a
-//! failed query embedding is an error the client retries.
+//! Embeddings through the framework's AI providers. What stays ours: the task prefixes (the
+//! framework's document and query hints only reach Gemini and Nova), the dimension check, the wall
+//! time of every call, and a short cache of query vectors. The framework client does not retry:
+//! indexing relies on the workflow step's retries, and a failed query embedding leaves the query
+//! to full text.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
+use laravel::container::singleton;
 use laravel::db::Vector;
 use laravel::http::client::PendingRequest;
 use laravel::http::client::reqwest::Url;
 use laravel::time::ToSpan;
+use sha2::{Digest, Sha256};
 
 use crate::config::embeddings::Embeddings;
+use crate::observability::metrics::{DOCUMENT_EMBEDS, QUERY_EMBEDS};
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
 const QUERY_EMBEDDINGS_PROVIDER: &str = "query-embeddings";
@@ -67,8 +75,20 @@ pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
 }
 
 /// One vector per text, in order, requested `EMBEDDINGS_BATCH_SIZE` texts at a time. Prefixes
-/// each text by `input`; errors when a vector is not `EMBEDDINGS_DIMENSIONS` long.
+/// each text by `input`; errors when a vector is not `EMBEDDINGS_DIMENSIONS` long. Every call's
+/// wall time and failure is counted in `observability::metrics`, by `input`.
 pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
+    let started = Instant::now();
+    let embedded = send(texts, input).await;
+    let calls = match input {
+        Input::Document => &DOCUMENT_EMBEDS,
+        Input::Query => &QUERY_EMBEDS,
+    };
+    calls.record(started.elapsed(), embedded.is_err());
+    embedded
+}
+
+async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
     let config = Embeddings::current();
     let prefix = match input {
         Input::Document => &config.document_prefix,
@@ -105,4 +125,67 @@ pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector
             ))),
         })
         .collect()
+}
+
+/// The query's vector, the one embedded for the same query in the last
+/// `EMBEDDINGS_QUERY_CACHE_SECONDS` if any: agents ask the same question again, and a hosted
+/// embedding costs a network round trip.
+pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
+    let config = Embeddings::current();
+    let (key, ttl) = (
+        query_key(&config, query),
+        Duration::from_secs(config.query_cache_seconds),
+    );
+    let cache = laravel::resolve::<QueryVectors>().await?;
+    if let Some(vector) = cache.get(&key, ttl) {
+        return Ok(vector);
+    }
+    let vector = embed(&[query.to_owned()], Input::Query)
+        .await?
+        .pop()
+        .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
+    cache.put(key, vector.clone(), ttl, config.query_cache_entries);
+    Ok(vector)
+}
+
+/// `sha256(space \0 query_prefix \0 query)`: a vector of another model, size or prefix never answers.
+pub fn query_key(config: &Embeddings, query: &str) -> String {
+    let input = format!("{}\0{}\0{query}", config.space(), config.query_prefix);
+    hex::encode(Sha256::digest(input.as_bytes()))
+}
+
+/// Recent query vectors by [`query_key`], each with when it was embedded; only successful
+/// embeddings are kept.
+// ponytail: one lock over a map that a full cache scans for its oldest entry; fine at the default
+// 2048 entries (8 MB of 1024-dimension vectors), an LRU if it grows by orders of magnitude.
+#[singleton]
+#[derive(Default)]
+pub struct QueryVectors(Mutex<HashMap<String, (Instant, Vector)>>);
+
+impl QueryVectors {
+    fn get(&self, key: &str, ttl: Duration) -> Option<Vector> {
+        let vectors = self.0.lock().expect("the query vector cache");
+        vectors
+            .get(key)
+            .filter(|(embedded_at, _)| embedded_at.elapsed() < ttl)
+            .map(|(_, vector)| vector.clone())
+    }
+
+    fn put(&self, key: String, vector: Vector, ttl: Duration, entries: usize) {
+        if entries == 0 || ttl.is_zero() {
+            return;
+        }
+        let mut vectors = self.0.lock().expect("the query vector cache");
+        vectors.retain(|_, (embedded_at, _)| embedded_at.elapsed() < ttl);
+        if vectors.len() >= entries
+            && !vectors.contains_key(&key)
+            && let Some(oldest) = vectors
+                .iter()
+                .min_by_key(|(_, (embedded_at, _))| *embedded_at)
+                .map(|(key, _)| key.clone())
+        {
+            vectors.remove(&oldest);
+        }
+        vectors.insert(key, (Instant::now(), vector));
+    }
 }

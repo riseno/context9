@@ -132,6 +132,52 @@ fn a_plain_http_app_url_is_a_problem() {
 }
 
 #[test]
+fn a_remote_embeddings_server_without_a_key_is_a_problem() {
+    for (url, query_url) in [
+        ("https://openrouter.ai/api/v1", ""),
+        ("http://127.0.0.1:11434/v1", "https://openrouter.ai/api/v1"),
+    ] {
+        let problem = the_problem(
+            &[("EMBEDDINGS_URL", url), ("EMBEDDINGS_QUERY_URL", query_url)],
+            "EMBEDDINGS_API_KEY",
+        );
+        assert!(problem.contains("https://"), "{problem}");
+    }
+    assert!(
+        problems_with(&[
+            ("EMBEDDINGS_URL", "https://openrouter.ai/api/v1"),
+            ("EMBEDDINGS_API_KEY", "sk-or-v1-secret")
+        ])
+        .is_empty()
+    );
+    assert!(problems_with(&[("EMBEDDINGS_URL", "http://ollama:11434/v1")]).is_empty());
+}
+
+#[test]
+fn requested_dimensions_other_than_the_stored_ones_are_a_problem() {
+    let problem = the_problem(
+        &[("EMBEDDINGS_REQUEST_DIMENSIONS", "1024")],
+        "EMBEDDINGS_REQUEST_DIMENSIONS",
+    );
+
+    assert!(problem.contains("`EMBEDDINGS_DIMENSIONS`"), "{problem}");
+    assert!(
+        problems_with(&[
+            ("EMBEDDINGS_REQUEST_DIMENSIONS", "1024"),
+            ("EMBEDDINGS_DIMENSIONS", "1024")
+        ])
+        .is_empty()
+    );
+    assert!(
+        problems_with(&[
+            ("EMBEDDINGS_REQUEST_DIMENSIONS", "0"),
+            ("EMBEDDINGS_DIMENSIONS", "1024")
+        ])
+        .is_empty()
+    );
+}
+
+#[test]
 fn development_is_never_blocked() {
     for environment in ["local", "testing"] {
         let app = production_app(&[

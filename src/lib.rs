@@ -9,6 +9,7 @@ pub mod ingest;
 pub mod listeners;
 pub mod mcp_tools;
 pub mod models;
+pub mod observability;
 pub mod ondemand;
 pub mod retrieval;
 pub mod routes;

@@ -48,6 +48,16 @@ pub struct Staged {
     /// keeps the served generation.
     #[serde(default)]
     pub unchanged: bool,
+    /// The embedding space the snippets' hashes were computed in, and so their vectors' space;
+    /// written to the version on finalize.
+    #[serde(default = "configured_space")]
+    pub embedding_space: String,
+}
+
+/// For a run staged before the space was recorded: it hashed in the bare model, which is the space
+/// while `EMBEDDINGS_REQUEST_DIMENSIONS` is unset.
+fn configured_space() -> String {
+    Embeddings::current().space()
 }
 
 const INSERT_CHUNK: usize = 1000;
@@ -377,6 +387,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             commit_sha: sha.clone(),
             warnings: fetch.warnings.clone(),
             fallback: fetch.checkout.fallback,
+            embedding_space: embeddings.space(),
             ..Staged::default()
         };
         for file in &fetch.files {
@@ -458,9 +469,25 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
     .await
 }
 
-/// Serves the staged generation and deletes the previous one, in one transaction; an unchanged
-/// run keeps the served generation and its `indexed_at`. The default version's run then starts
-/// runs for the versions never indexed. The library's trust score is computed afresh.
+/// One slice of the staged generation's embedding, in the space it staged in. A worker restarted
+/// with another embedding model or size would put vectors of two spaces in one generation (and
+/// reuse ones by hashes of the old space), so the run ends instead; the version keeps serving its
+/// last generation, and `library:reembed` indexes it again.
+pub async fn embed(version_id: u64, staged: &Staged) -> laravel::Result<Embedded> {
+    let space = Embeddings::current().space();
+    if space != staged.embedding_space {
+        return Err(workflow::fatal(laravel::Error::msg(format!(
+            "the embedding space changed from {} to {space} during the run; `library:reembed` indexes the version again",
+            staged.embedding_space
+        ))));
+    }
+    embedding::embed_pending(version_id, staged.generation).await
+}
+
+/// Serves the staged generation, in its embedding space, and deletes the previous one, in one
+/// transaction; an unchanged run keeps the served generation and its `indexed_at`. The default
+/// version's run then starts runs for the versions never indexed. The library's trust score is
+/// computed afresh.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     let library_id = db::transaction(async |_| {
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
@@ -481,6 +508,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
                 total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
                 total_tokens: i64::try_from(staged.tokens).unwrap_or(i64::MAX),
                 fallback: staged.fallback,
+                embedding_space: staged.embedding_space.as_str(),
                 check_failures: 0,
                 indexed_at: laravel::now(),
             })

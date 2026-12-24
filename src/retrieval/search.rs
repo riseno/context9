@@ -5,7 +5,8 @@ use laravel::time::Timestamp;
 
 use super::pack;
 use super::rank::{self, Ranked};
-use crate::ai::{self, Input};
+use crate::ai;
+use crate::config::embeddings::Embeddings;
 use crate::config::retrieval::Retrieval;
 use crate::models::{Library, LibraryState, LibraryVersion};
 use crate::ondemand::{self, Lookup};
@@ -72,7 +73,8 @@ pub async fn query_or_request(request: &ContextRequest, token_budget: u32) -> la
 }
 
 /// The served generation's snippets that best answer the query, fused from vector and full-text
-/// rankings, within `token_budget`. The requested version is resolved among the finalized ones
+/// rankings (full text alone without a query vector, or for a version embedded in another space),
+/// within `token_budget`. The requested version is resolved among the finalized ones
 /// (see [`version::resolve`]), with a note naming the version served unless it matched exactly;
 /// the newest one answers while the default has never finalized. A served version with no
 /// snippets is not found.
@@ -143,24 +145,24 @@ pub async fn query_context_tuned(
         .flatten()
         .reduce(|moved, version| format!("{moved}; {version}"));
 
-    // An embeddings server busy with indexing still leaves full text to answer from.
-    let embedded = ai::embed(std::slice::from_ref(&query), Input::Query)
-        .await
-        .and_then(|mut vectors| {
-            vectors
-                .pop()
-                .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))
-        });
-    if let Err(error) = &embedded {
+    // Vectors of another space than the query's can't be compared, so a version not re-embedded
+    // since the embedding config changed answers from full text, as it does when an embeddings
+    // server busy with indexing (or down) gives no query vector.
+    let space = Embeddings::current().space();
+    let embedded = match served.embedding_space.as_deref() == Some(space.as_str()) {
+        true => Some(ai::embed_query(&query).await),
+        false => None,
+    };
+    if let Some(Err(error)) = &embedded {
         tracing::warn!(%error, "the query embedding failed; ranking by full text alone");
     }
-    let query_vec = embedded.as_ref().ok().cloned();
+    let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
     let fallback = query_vec.is_none();
     let (version_id, candidates) = (served.id, tuning.candidates);
-    // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
-    // embedding call, may have been replaced and deleted by a re-index since. Full text alone, the
-    // fallback, matches any word of the question, as hardly one snippet holds all of them; beside
-    // the vector ranking it needs them all, which ranks better there.
+    // Reads the served generation and its space in the snippets' snapshot: `served`, read before
+    // the embedding call, may have been replaced and deleted by a re-index since. Full text alone,
+    // the fallback, matches any word of the question, as hardly one snippet holds all of them;
+    // beside the vector ranking it needs them all, which ranks better there.
     // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval on the real corpus (docs/spikes/retrieval-latency.md), so measure it again past 100k snippets of real text.
     let rows = db::query!(
         "WITH vec AS (
@@ -168,7 +170,8 @@ pub async fn query_context_tuned(
                  SELECT id, embedding <=> {query_vec} AS distance
                  FROM snippets
                  WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND {query_vec}::vector IS NOT NULL
-                   AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
+                   AND generation = (SELECT generation FROM library_versions
+                                     WHERE id = {version_id} AND embedding_space = {space})
                  ORDER BY distance LIMIT {candidates}
              ) nearest
          ), fts AS (
@@ -216,7 +219,7 @@ pub async fn query_context_tuned(
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     if found.is_empty() {
-        embedded?;
+        embedded.transpose()?;
         return Ok(ContextOutcome::NotFound);
     }
     let ordered = rank::order(found, &query, request.language.as_deref(), tuning);

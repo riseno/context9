@@ -1,9 +1,11 @@
 use context9_core::reputation;
 use laravel::console::{Console, command};
+use laravel::workflow::Started;
 
+use crate::config::embeddings::Embeddings;
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
-use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
+use crate::models::{Library, LibraryKind, LibraryState, LibraryVersion, VersionSource, VersionState};
 use crate::retrieval::trust;
 use crate::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
 
@@ -77,6 +79,50 @@ pub async fn refresh(
         "Checked {} versions: {} started, {} failed.",
         summary.checked, summary.started, summary.failed
     ));
+    Ok(())
+}
+
+/// Queue a forced re-index of every served version embedded in another space than the configured
+/// one (`EMBEDDINGS_MODEL` and `EMBEDDINGS_REQUEST_DIMENSIONS`); each answers from full text until
+/// its run finalizes. A version with a run already is left to it: run this again once the queues
+/// are idle, and it queues only what is still in another space.
+#[command("library:reembed")]
+pub async fn reembed(console: &mut Console) -> laravel::Result<()> {
+    let space = Embeddings::current().space();
+    let active = Library::query()
+        .filter(Library::state.eq(LibraryState::Active))
+        .select_column(Library::id);
+    let stale = LibraryVersion::query()
+        .filter(
+            LibraryVersion::library_id.is_in(active)
+                & LibraryVersion::generation.gt(0)
+                & (LibraryVersion::embedding_space.is_null() | LibraryVersion::embedding_space.ne(&space)),
+        )
+        .order_by(LibraryVersion::id)
+        .get()
+        .await?;
+    let (mut queued, mut snippets, mut running) = (0, 0, 0);
+    for version in stale {
+        let library = Library::find_or_fail(version.library_id).await?;
+        match IndexLibraryVersion::forced(version.id)
+            .start_once(library.origin)
+            .await?
+        {
+            Started::Existing(_) => running += 1,
+            _ => {
+                queued += 1;
+                snippets += version.total_snippets;
+            }
+        }
+    }
+    console.success(format!(
+        "Queued {queued} versions to re-embed in {space}, about {snippets} snippets (fewer where versions share text)."
+    ));
+    if running > 0 {
+        console.info(format!(
+            "{running} versions already have a run; run library:reembed again once the queues are idle."
+        ));
+    }
     Ok(())
 }
 

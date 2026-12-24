@@ -1,6 +1,7 @@
 #![allow(dead_code, reason = "each test file uses some of these")]
 
 pub mod git;
+pub mod logs;
 pub mod resolve;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -21,10 +22,15 @@ pub const MIT: &str =
 
 /// Answers every embeddings request with one 768-dimensional vector per input.
 pub fn fake_embeddings() -> HttpFake {
-    client::fake().with("*/embeddings", |request: &Request| {
+    fake_embeddings_of(768)
+}
+
+/// Answers every embeddings request with one `dimensions`-long vector per input.
+pub fn fake_embeddings_of(dimensions: usize) -> HttpFake {
+    client::fake().with("*/embeddings", move |request: &Request| {
         let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
         let data: Vec<Value> = (0..inputs)
-            .map(|index| json!({ "index": index, "embedding": vec![0.1; 768] }))
+            .map(|index| json!({ "index": index, "embedding": vec![0.1; dimensions] }))
             .collect();
         json!({ "data": data })
     })

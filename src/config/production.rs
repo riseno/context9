@@ -5,6 +5,7 @@ use laravel::config::database::Source;
 use laravel::config::session::Driver;
 use laravel::config::{Config, Section};
 
+use super::embeddings::Embeddings;
 use super::ingest::Ingest;
 use super::ondemand::OnDemand;
 
@@ -44,6 +45,7 @@ pub fn problems(config: &Config) -> Vec<String> {
     let on_demand = config.section::<OnDemand>();
     let proxies = &config.section::<Production>().trusted_proxies;
     let admin_token = &config.section::<Ingest>().admin_token;
+    let embeddings = config.section::<Embeddings>();
     let mut problems = Vec::new();
 
     if app.key.as_deref().is_none_or(str::is_empty) {
@@ -103,6 +105,26 @@ pub fn problems(config: &Config) -> Vec<String> {
              in the session for one redirect, and would be stored there as plain text; set it to true."
                 .to_owned(),
         );
+    }
+    if embeddings.api_key.is_empty()
+        && [&embeddings.url, &embeddings.query_url]
+            .iter()
+            .any(|url| url.starts_with("https://"))
+    {
+        problems.push(
+            "`EMBEDDINGS_API_KEY` is empty while an `https://` embeddings server is set: a hosted provider refuses \
+             every embedding without one, so queries answer from full text and indexing stops; set the key."
+                .to_owned(),
+        );
+    }
+    if embeddings.request_dimensions != 0
+        && usize::try_from(embeddings.request_dimensions).ok() != Some(embeddings.dimensions)
+    {
+        problems.push(format!(
+            "`EMBEDDINGS_REQUEST_DIMENSIONS` is {} but `EMBEDDINGS_DIMENSIONS` is {}: every vector the server \
+             returns would be refused; set them to the same length.",
+            embeddings.request_dimensions, embeddings.dimensions
+        ));
     }
     if !app.url.starts_with("https://") {
         problems.push(

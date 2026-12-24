@@ -1,6 +1,7 @@
-//! A snippet's embedding: the text it is computed from, and reuse. A snippet whose model, prefix
-//! and text hash like another snippet's (any generation, version or library) copies that vector
-//! instead of embedding again; vectors live only in `snippets`, so nothing needs evicting.
+//! A snippet's embedding: the text it is computed from, and reuse. A snippet whose embedding space
+//! (the model and the size asked for), prefix and text hash like another snippet's (any
+//! generation, version or library) copies that vector instead of embedding again; vectors live
+//! only in `snippets`, so nothing needs evicting.
 
 use std::time::{Duration, Instant};
 
@@ -40,9 +41,11 @@ pub fn text(title: &str, description: &str, content: &str) -> String {
         .collect()
 }
 
-/// SHA-256 hex of the model, the document prefix and `text`: everything the vector depends on.
+/// SHA-256 hex of the embedding space, the document prefix and `text`: everything the vector
+/// depends on. Without `EMBEDDINGS_REQUEST_DIMENSIONS` the space is the model, as the hash had
+/// before spaces, so those vectors are still reused.
 pub fn hash(config: &Embeddings, text: &str) -> String {
-    let input = format!("{}\0{}{text}", config.model, config.document_prefix);
+    let input = format!("{}\0{}{text}", config.space(), config.document_prefix);
     hex::encode(Sha256::digest(input.as_bytes()))
 }
 

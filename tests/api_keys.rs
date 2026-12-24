@@ -1,7 +1,6 @@
 mod support;
 
-use std::fmt::{self, Write as _};
-use std::sync::{Arc, Mutex};
+use std::fmt::Write as _;
 
 use app::http::guards::{ApiKeys, KeyId};
 use app::models::api_key::{self, KeyError};
@@ -14,10 +13,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use support::logs::Logs;
 use support::{fake_embeddings, seed_demo};
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
 
 const SEARCH: &str = "/api/v2/libs/search?libraryName=demo&query=routing";
 const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
@@ -489,49 +486,4 @@ async fn another_users_key_cannot_be_revoked(app: Application) -> laravel::Resul
         .assert_inertia()
         .has_count("keys", 0);
     Ok(())
-}
-
-/// Every span and event field logged on this thread while it is the default subscriber.
-#[derive(Clone, Default)]
-struct Logs(Arc<Mutex<String>>);
-
-impl Logs {
-    fn text(&self) -> String {
-        self.0.lock().expect("the log buffer").clone()
-    }
-
-    fn clear(&self) {
-        self.0.lock().expect("the log buffer").clear();
-    }
-}
-
-impl Visit for Logs {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        let _ = writeln!(self.0.lock().expect("the log buffer"), "{}={value:?}", field.name());
-    }
-}
-
-impl Subscriber for Logs {
-    fn enabled(&self, _: &Metadata<'_>) -> bool {
-        true
-    }
-
-    fn new_span(&self, span: &Attributes<'_>) -> Id {
-        span.record(&mut self.clone());
-        Id::from_u64(1)
-    }
-
-    fn record(&self, _: &Id, values: &Record<'_>) {
-        values.record(&mut self.clone());
-    }
-
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        event.record(&mut self.clone());
-    }
-
-    fn enter(&self, _: &Id) {}
-
-    fn exit(&self, _: &Id) {}
 }

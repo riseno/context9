@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::config::embeddings::Embeddings;
 use crate::models::{Library, Snippet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -54,6 +55,10 @@ pub struct LibraryVersion {
     /// Refresh checks that failed in a row.
     #[default]
     pub check_failures: i32,
+    /// The embedding space of the served generation's vectors (`Embeddings::space`). A version in
+    /// another space than the configured one answers from full text until a run finalizes in it
+    /// (`library:reembed` starts one).
+    pub embedding_space: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -72,6 +77,7 @@ impl LibraryVersionFactory {
             library: Library::factory(),
             label: "latest",
             is_default: true,
+            embedding_space: Embeddings::current().space(),
         })
     }
 }

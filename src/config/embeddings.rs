@@ -15,7 +15,7 @@ pub struct Embeddings {
     /// Sent as a bearer token when set.
     #[env("EMBEDDINGS_API_KEY", default = "")]
     pub api_key: String,
-    /// The length of the vectors stored; must match the `snippets.embedding` column.
+    /// The length of the vectors stored; a vector of another length is an error, never stored.
     #[env("EMBEDDINGS_DIMENSIONS", default = 768)]
     pub dimensions: usize,
     /// Sent as `dimensions` for a Matryoshka model that shortens its vectors on request (Qwen3
@@ -36,8 +36,15 @@ pub struct Embeddings {
     /// seconds, so a slow server answers as this error rather than the request timing out.
     #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 20)]
     pub query_timeout_seconds: u64,
-    /// nomic-embed-text expects task prefixes (`search_document: `, `search_query: `); Qwen3 embedding
-    /// wants an `Instruct: ...\nQuery: ` on queries only; set both empty for models that need none.
+    /// How long a query's vector is kept in the process for the same query; 0 keeps none.
+    #[env("EMBEDDINGS_QUERY_CACHE_SECONDS", default = 600)]
+    pub query_cache_seconds: u64,
+    /// The most query vectors kept; the oldest goes first.
+    #[env("EMBEDDINGS_QUERY_CACHE_ENTRIES", default = 2048)]
+    pub query_cache_entries: usize,
+    /// nomic-embed-text expects task prefixes (`search_document: `, `search_query: `); the hosted
+    /// qwen3-embedding-8b profile sets both empty, as its card's `Instruct:` query prefix did not
+    /// help on the eval.
     #[env("EMBEDDINGS_DOCUMENT_PREFIX", default = "search_document: ")]
     pub document_prefix: String,
     #[env("EMBEDDINGS_QUERY_PREFIX", default = "search_query: ")]
@@ -47,5 +54,14 @@ pub struct Embeddings {
 impl Embeddings {
     pub fn current() -> Embeddings {
         laravel::config().section::<Embeddings>().clone()
+    }
+
+    /// What makes vectors comparable: the model, and the length it was asked for, as
+    /// `model@1024`; the bare model without `EMBEDDINGS_REQUEST_DIMENSIONS`.
+    pub fn space(&self) -> String {
+        match self.request_dimensions {
+            0 => self.model.clone(),
+            dimensions => format!("{}@{dimensions}", self.model),
+        }
     }
 }
