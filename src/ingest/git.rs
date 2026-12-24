@@ -341,8 +341,9 @@ const MAX_SPHINX_FILE_BYTES: u64 = 64 * 1024;
 /// The directories whose `.txt` files are reStructuredText, read from the tree without checking
 /// anything out: a directory whose Sphinx `conf.py` (at the root or up to three directories down)
 /// names `.txt` in `source_suffix`, and a root-level `docs/` or `doc/` whose `index.txt` or
-/// `contents.txt` starts like reStructuredText. The file is scanned as text, never run. One that
-/// is a symlink, binary or over 64 KB is skipped with a warning.
+/// `contents.txt` starts like reStructuredText. A root `conf.py` marks [`root_conf_dirs`] only, so
+/// the `.txt` files of tests and data stay out. The file is scanned as text, never run. One that is
+/// a symlink, binary or over 64 KB is skipped with a warning.
 async fn rst_text_roots(config: &Ingest, dir: &str, blobs: &[Blob]) -> laravel::Result<(Vec<String>, Vec<String>)> {
     let mut roots = Vec::new();
     let mut warnings = Vec::new();
@@ -372,10 +373,23 @@ async fn rst_text_roots(config: &Ingest, dir: &str, blobs: &[Blob]) -> laravel::
             false => starts_like_rst(&text),
         };
         if rst {
-            roots.push(parent.to_owned());
+            match parent {
+                "" => roots.extend(root_conf_dirs(blobs)),
+                _ => roots.push(parent.to_owned()),
+            }
         }
     }
     Ok((roots, warnings))
+}
+
+/// The directories a root-level `conf.py`'s `.txt` sources may be in: `docs/`, `doc/`, and those
+/// below the root holding an `index.txt` or `contents.txt`, the names of a Sphinx root document.
+fn root_conf_dirs(blobs: &[Blob]) -> impl Iterator<Item = String> {
+    let indexes = blobs.iter().filter_map(|blob| {
+        let (parent, name) = blob.path.rsplit_once('/')?;
+        matches!(name, "index.txt" | "contents.txt").then(|| parent.to_owned())
+    });
+    ["docs", "doc"].map(str::to_owned).into_iter().chain(indexes)
 }
 
 /// Whether a `conf.py` sets `source_suffix` to include `.txt`, in its string, list or dict form.
