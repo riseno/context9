@@ -143,10 +143,10 @@ async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Resu
     Ok(Checked::Started)
 }
 
-/// Checks the due versions of active libraries (finalized, or in error), oldest check first, at
-/// most `REFRESH_BATCH`, starting none after `REFRESH_MAX_SECONDS`. A version whose first run
-/// failed serves nothing yet, so it is retried on the hot schedule, with the same backoff. A row
-/// that fails is reported and skipped.
+/// Checks the due versions of active libraries no takedown covers (finalized, or in error),
+/// oldest check first, at most `REFRESH_BATCH`, starting none after `REFRESH_MAX_SECONDS`. A
+/// version whose first run failed serves nothing yet, so it is retried on the hot schedule, with
+/// the same backoff. A row that fails is reported and skipped.
 // ponytail: every version not checked within the shortest interval is read and `is_due` picks in
 // Rust, so a cold library checked long ago never crowds out a due hot one; compute the due time in
 // SQL if that read grows slow. Checks run one at a time, one `ls-remote` each; add a small
@@ -167,6 +167,8 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
                     WHERE day > {since} GROUP BY library_id) q ON q.library_id = l.id
          WHERE l.state = 'active' AND v.state IN ('finalized', 'error')
            AND (v.checked_at IS NULL OR v.checked_at <= {due_before})
+           AND NOT EXISTS (SELECT 1 FROM takedowns t
+                           WHERE t.slug = lower(l.slug) OR t.repo_url = lower(l.repo_url))
          ORDER BY v.checked_at NULLS FIRST, v.id"
     )
     .select()

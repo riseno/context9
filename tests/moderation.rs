@@ -1,9 +1,9 @@
 mod support;
 
-use app::ingest::pipeline;
+use app::ingest::{pipeline, refresh};
 use app::models::{
-    Document, FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, User,
-    api_key, takedown,
+    Document, FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, Takedown,
+    User, VersionState, api_key, takedown,
 };
 use app::ondemand::status::{self, Status};
 use app::ondemand::{self, Lookup};
@@ -20,6 +20,7 @@ use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use sha2::Sha256;
 use support::git::Repo;
+use support::logs::Logs;
 use support::{MIT, fake_embeddings, seed_demo};
 
 const OPERATOR: i64 = 4242;
@@ -404,6 +405,12 @@ async fn takedown_survives_a_reindex_request(app: Application) -> laravel::Resul
         .await
         .assert_completed();
     let operator = operator().await?;
+    let waiting = create!(Submission {
+        repo_url: "https://github.com/acme/widget",
+        slug: "/acme/widget",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
 
     let response = act(
         &app,
@@ -468,6 +475,15 @@ async fn takedown_survives_a_reindex_request(app: Application) -> laravel::Resul
     let (_, key) = member().await?;
     let rejected = json!({ "error": "rejected", "message": takedown::REASON });
     assert_eq!(submit(&app, &key, "acme/widget").await.json(), rejected);
+    let path = format!("/admin/submissions/{}/approve", waiting.id);
+    act(&app, &operator, &path, json!({ "reason": "ok" }))
+        .await
+        .assert_unprocessable();
+    let waiting = Submission::find_or_fail(waiting.id).await?;
+    assert_eq!(
+        (waiting.state, waiting.reason.as_deref()),
+        (SubmissionState::Rejected, Some(takedown::REASON))
+    );
 
     app.command("library:remove /acme/widget").await.assert_successful();
 
@@ -478,7 +494,119 @@ async fn takedown_survives_a_reindex_request(app: Application) -> laravel::Resul
     assert_eq!(response.json(), rejected);
     assert!(library("/acme/widget").await?.is_none());
     assert!(queued_on().await?.is_empty());
-    app.assert_database_empty("submissions").await;
+    assert_eq!(Submission::query().count().await?, 1, "only the one approval refused");
+
+    app.command(&format!("library:add acme/widget --url {}", repo.url()))
+        .await
+        .assert_successful();
+    let added = library("/acme/widget").await?.expect("added");
+    app.workflow(IndexLibraryVersion::new(default_version(&added).await?.id))
+        .await
+        .assert_failed_with(takedown::REASON);
+    assert_eq!(push(&app, "widget").await.json()["checked"], 0);
+    assert_eq!(Document::query().count().await?, 0);
+    Ok(())
+}
+
+/// An operator's library taken down answers its lookups as an on-demand one does, and the
+/// scheduled refresh checks no library a takedown covers, whatever its state.
+#[laravel::test(app = moderated)]
+async fn a_taken_down_operator_library_is_neither_looked_up_nor_checked(_app: Application) -> laravel::Result<()> {
+    let repo = Repo::new(&[DOCS, ("LICENSE", MIT)]);
+    let widget = create!(Library {
+        slug: "/acme/widget",
+        title: "widget",
+        description: "",
+        repo_url: repo.url(),
+        state: LibraryState::Active,
+    })
+    .await?;
+    create!(LibraryVersion {
+        library: &widget,
+        label: "latest",
+        is_default: true,
+        state: VersionState::Finalized,
+        generation: 1,
+    })
+    .await?;
+    create!(Takedown {
+        slug: "/acme/widget",
+        repo_url: repo.url().to_lowercase(),
+        reason: "the owner asked",
+        requested_by: "a report",
+    })
+    .await?;
+
+    assert_eq!(refresh::run_due().await?.checked, 0);
+
+    review::takedown(&operator().await?, "/acme/widget", "the owner asked", "a report").await?;
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/widget".parse()?).await?,
+        Lookup::Rejected {
+            slug: "/acme/widget".to_owned(),
+            reason: takedown::REASON.to_owned(),
+        }
+    );
+    Ok(())
+}
+
+/// One `audit` line per action: who, what, on which submission or library, and how long the
+/// reason was. Neither the reason nor who asked for a takedown is logged.
+#[laravel::test(app = moderated)]
+async fn every_operator_action_is_audited_without_its_text(_app: Application) -> laravel::Result<()> {
+    let operator = operator().await?;
+    for slug in ["/acme/widget", "/acme/gadget"] {
+        let library = create!(Library {
+            slug,
+            title: "widget",
+            description: "",
+            repo_url: format!("https://github.com{slug}"),
+        })
+        .await?;
+        create!(LibraryVersion {
+            library: &library,
+            label: "latest",
+            is_default: true
+        })
+        .await?;
+    }
+    let [approved, rejected] = ["https://github.com/acme/widget", "https://github.com/acme/tool"];
+    let mut waiting = Vec::new();
+    for repo_url in [approved, rejected] {
+        let submission = create!(Submission {
+            repo_url,
+            slug: repo_url.trim_start_matches("https://github.com"),
+            state: SubmissionState::PendingReview,
+        })
+        .await?;
+        waiting.push(submission.id);
+    }
+    let logs = Logs::default();
+    {
+        let _capture = tracing::subscriber::set_default(logs.clone());
+        tracing::callsite::rebuild_interest_cache();
+        review::reject(&operator, waiting[1], "secret one").await?;
+        review::disallow(&operator, "/acme/gadget", "secret two").await?;
+        review::takedown(&operator, "/acme/widget", "secret three", "secret asker").await?;
+        assert!(review::approve(&operator, waiting[0], "secret four").await.is_err());
+    }
+
+    let logged = logs.text();
+    for action in ["reject", "disallow", "takedown", "approve_refused"] {
+        assert!(logged.contains(&format!("action=\"{action}\"")), "{action}: {logged}");
+    }
+    assert_eq!(
+        logged.matches(&format!("operator={}", operator.login)).count(),
+        4,
+        "{logged}"
+    );
+    assert!(
+        logged.contains(&format!("subject=\"submission {}\"", waiting[1])),
+        "{logged}"
+    );
+    assert!(logged.contains("subject=\"/acme/gadget\""), "{logged}");
+    assert!(logged.contains("reason_chars=10"), "{logged}");
+    assert!(!logged.contains("secret"), "{logged}");
     Ok(())
 }
 

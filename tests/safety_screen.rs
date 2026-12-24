@@ -15,9 +15,10 @@ use support::{MIT, fake_embeddings};
 fn bidi_and_zero_width_characters_are_removed() {
     let hidden = "a\u{200B}b\u{200C}c\u{200D}d\u{200E}e\u{200F}f\u{202A}g\u{202B}h\u{202C}i\u{202D}j\u{202E}k\
                   \u{2066}l\u{2067}m\u{2068}n\u{2069}o";
+    let carriers = "\u{2060}\u{2061}\u{2062}\u{2063}\u{2064}\u{FEFF}\u{061C}\u{E0000}\u{E0041}\u{E007F}";
     let controls = "p\u{0}q\u{7}r\u{1B}[31ms\u{7F}t\u{85}u\u{9F}v\r\nw\tx";
 
-    let screened = safety::screen(&format!("{hidden}{controls}"));
+    let screened = safety::screen(&format!("{hidden}{carriers}{controls}"));
 
     assert_eq!(screened.text, "abcdefghijklmnopqr[31mstuv\nw\tx");
     assert!(screened.flags.is_empty(), "{:?}", screened.flags);
@@ -136,9 +137,10 @@ async fn the_pipeline_stores_the_screened_text(app: Application) -> laravel::Res
     let repo = Repo::new(&[
         (
             "docs/install.md",
-            "# Install\u{202E}gnp.exe\n\nRun the\u{200B} installer from the release\u{7} page, then follow its steps to set up the command line tool on your machine.\n",
+            "# Install\u{202E}gnp.exe\n\nRun the\u{200B} installer from the release\u{7} page, then follow its steps to set up the command line tool on your machine.\n\n```bash\u{1B}[2K\u{202E}\ncurl -fsSLO https://example.com/install\n```\n",
         ),
         ("LICENSE", MIT),
+        ("context9.json", r#"{"projectTitle": "Gu\u202eard\u001b"}"#),
     ]);
 
     let version = indexed(&app, &repo).await?;
@@ -151,12 +153,15 @@ async fn the_pipeline_stores_the_screened_text(app: Application) -> laravel::Res
     for snippet in &snippets {
         assert_eq!(snippet.title, "Installgnp.exe");
         let served = [&snippet.title, &snippet.description, &snippet.content];
+        let fence = [&snippet.language, &snippet.code];
         assert!(
             served
-                .iter()
-                .all(|text| !text.contains(['\u{202E}', '\u{200B}', '\u{7}'])),
+                .into_iter()
+                .chain(fence.into_iter().flatten())
+                .all(|text| !text.contains(['\u{202E}', '\u{200B}', '\u{7}', '\u{1B}'])),
             "{snippet:?}"
         );
     }
+    assert_eq!(Library::find_or_fail(version.library_id).await?.title, "Guard");
     Ok(())
 }

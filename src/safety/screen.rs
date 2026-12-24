@@ -60,8 +60,8 @@ pub struct Screened {
 }
 
 /// `text` without the characters that hide what it says (control characters but `\n` and `\t`,
-/// zero-width characters and bidirectional overrides), and the imperatives to an agent it holds,
-/// looked for once the hiding is gone.
+/// zero-width and invisible format characters, bidirectional marks and overrides, tag
+/// characters), and the imperatives to an agent it holds, looked for once the hiding is gone.
 pub fn screen(text: &str) -> Screened {
     let text: String = text.chars().filter(|&c| !hides(c)).collect();
     let flags = PATTERNS
@@ -74,5 +74,14 @@ pub fn screen(text: &str) -> Screened {
 
 fn hides(c: char) -> bool {
     (c.is_control() && !matches!(c, '\n' | '\t'))
-        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+                | '\u{E0000}'..='\u{E007F}'
+        )
 }

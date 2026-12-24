@@ -51,6 +51,7 @@ pub async fn approve(operator: &User, submission_id: u64, reason: &str) -> larav
         Some(refusal) => Err(refusal),
         None => registered(&repo).await?,
     };
+    let subject = format!("submission {submission_id}");
     match library {
         // Registered before the submission reads as approved, which a library gone would close.
         Ok(library) => {
@@ -62,10 +63,12 @@ pub async fn approve(operator: &User, submission_id: u64, reason: &str) -> larav
                 Some(library.id),
             )
             .await?;
+            audit(operator, "approve", &subject, reason);
             Ok(submission.slug)
         }
         Err(refusal) => {
             review(&mut submission, operator, SubmissionState::Rejected, &refusal, None).await?;
+            audit(operator, "approve_refused", &subject, reason);
             Err(Refused::Checks(refusal).into())
         }
     }
@@ -113,6 +116,7 @@ async fn registered(repo: &Repo) -> laravel::Result<Result<Library, String>> {
 pub async fn reject(operator: &User, submission_id: u64, reason: &str) -> laravel::Result<String> {
     let mut submission = waiting(submission_id).await?;
     review(&mut submission, operator, SubmissionState::Rejected, reason, None).await?;
+    audit(operator, "reject", &format!("submission {submission_id}"), reason);
     Ok(submission.slug)
 }
 
@@ -120,7 +124,7 @@ pub async fn reject(operator: &User, submission_id: u64, reason: &str) -> larave
 /// with `reason` until `library:remove`. Returns the library ID.
 pub async fn disallow(operator: &User, slug: &str, reason: &str) -> laravel::Result<String> {
     let library = db::transaction(async |_| withdraw(slug, reason).await).await?;
-    tracing::info!(operator = operator.id, library = %library.slug, reason, "library disallowed");
+    audit(operator, "disallow", &library.slug, reason);
     Ok(library.slug)
 }
 
@@ -128,7 +132,7 @@ pub async fn disallow(operator: &User, slug: &str, reason: &str) -> laravel::Res
 /// its repository URL, so no run, lookup, submission or approval indexes either again. Nothing
 /// else is cleared. Returns the library ID.
 pub async fn takedown(operator: &User, slug: &str, reason: &str, requested_by: &str) -> laravel::Result<String> {
-    db::transaction(async |_| {
+    let slug = db::transaction(async |_| {
         let library = withdraw(slug, takedown::REASON).await?;
         create!(Takedown {
             slug: &library.slug,
@@ -140,7 +144,9 @@ pub async fn takedown(operator: &User, slug: &str, reason: &str, requested_by: &
         .await?;
         Ok(library.slug)
     })
-    .await
+    .await?;
+    audit(operator, "takedown", &slug, reason);
+    Ok(slug)
 }
 
 async fn waiting(submission_id: u64) -> laravel::Result<Submission> {
@@ -172,7 +178,11 @@ async fn review(
 /// which its status answers. The owner's `disallow` is dropped from the config, so the library is
 /// [`withdrawn`](pipeline::withdrawn) and no run indexes it, whatever the owner's config says next.
 async fn withdraw(slug: &str, reason: &str) -> laravel::Result<Library> {
-    let mut library = Library::first_where(Library::slug.eq(slug))
+    // Locked first, as `pipeline::finalize` locks it.
+    let mut library = Library::query()
+        .filter(Library::slug.eq(slug))
+        .lock_for_update()
+        .first()
         .await?
         .ok_or(Refused::NoLibrary)?;
     let mut config = library.config.clone();
@@ -186,4 +196,17 @@ async fn withdraw(slug: &str, reason: &str) -> laravel::Result<Library> {
     })
     .await?;
     Ok(library)
+}
+
+/// The `audit` line of an operator's action: who, what, on which submission or library, and how
+/// long the reason was. No reason, report or submitter text is logged.
+fn audit(operator: &User, action: &str, subject: &str, reason: &str) {
+    tracing::info!(
+        target: "audit",
+        operator = %operator.login,
+        action,
+        subject,
+        reason_chars = reason.chars().count(),
+        "operator action"
+    );
 }

@@ -106,10 +106,14 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
 }
 
 /// A library ID the agent asked for that is not served: `/owner/name` is looked for on GitHub.
-/// IDs of the other kinds and hosts, and of operator libraries, start nothing.
+/// IDs of the other kinds and hosts, and of operator libraries, start nothing; a library taken
+/// down answers so, whoever added it.
 pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     let slug = id.slug();
     if let Some(library) = Library::first_where(Library::slug.eq(&slug)).await? {
+        if Takedown::covers(&library.slug, &library.repo_url).await? {
+            return Ok(rejected(&slug, takedown::REASON));
+        }
         return Ok(match library.origin {
             LibraryOrigin::OnDemand => known(&slug).await?.unwrap_or(Lookup::Unknown),
             LibraryOrigin::Operator => Lookup::Disabled,

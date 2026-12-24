@@ -105,7 +105,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         .delete()
         .await?;
 
-    refuse_withdrawn(&library, &version).await?;
+    refuse_withdrawn(&library).await?;
     if !version.is_default && matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect) {
         return Err(workflow::fatal(laravel::Error::msg(
             "the library is disallowed or moved by its owner",
@@ -174,15 +174,15 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         ),
         None => (library.config.clone(), library.rules.clone()),
     };
-    // The source's title and description are the owner's text: the description is screened as
-    // snippets are (a NUL shown as the parser shows it), and the title is one line of a `string`
+    // The source's title and description are the owner's text, screened as snippets are: the
+    // description with a NUL shown as the parser shows it, the title on one line of a `string`
     // column. An on-demand library keeps its repository's name, so its owner cannot title it after
     // another library.
     let title = fetch
         .title
         .as_deref()
         .filter(|_| library.origin == LibraryOrigin::Operator)
-        .and_then(|title| clean(title, MAX_TITLE_CHARS));
+        .and_then(|title| clean(&safety::screen(title).text, MAX_TITLE_CHARS));
     let description = fetch.description.clone().unwrap_or(fresh.description);
     update!(library {
         title: title.unwrap_or(fresh.title),
@@ -506,9 +506,16 @@ pub async fn embed(version_id: u64, staged: &Staged) -> laravel::Result<Embedded
 /// computed afresh.
 pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
     let library_id = db::transaction(async |_| {
+        // Locked first, as `review::withdraw` locks it, so a withdrawal lands wholly before this
+        // run serves or after.
+        let versions = LibraryVersion::query().filter(LibraryVersion::id.eq(version_id));
+        let mut library = Library::query()
+            .filter(Library::id.is_in(versions.select_column(LibraryVersion::library_id)))
+            .lock_for_update()
+            .first_or_fail()
+            .await?;
         let mut version = LibraryVersion::find_or_fail(version_id).await?;
-        let mut library = Library::find_or_fail(version.library_id).await?;
-        refuse_withdrawn(&library, &version).await?;
+        refuse_withdrawn(&library).await?;
         if staged.unchanged {
             update!(version {
                 state: VersionState::Finalized,
@@ -601,19 +608,26 @@ pub(crate) fn withdrawn(library: &Library) -> bool {
     library.state == LibraryState::Disallowed && by_owner.and_then(serde_json::Value::as_bool) != Some(true)
 }
 
-/// Ends a run of a library taken down or [`withdrawn`], with the reason its lookups answer: before
-/// it fetches, and again before it serves, for a run already going when the library was withdrawn.
-async fn refuse_withdrawn(library: &Library, version: &LibraryVersion) -> laravel::Result<()> {
+/// Ends a run of any version of a library taken down or [`withdrawn`], with the reason its lookups
+/// answer (its default version's error): before it fetches, and again before it serves, for a run
+/// already going when the library was withdrawn.
+async fn refuse_withdrawn(library: &Library) -> laravel::Result<()> {
     let reason = match Takedown::covers(&library.slug, &library.repo_url).await? {
         true => takedown::REASON.to_owned(),
-        false if withdrawn(library) => status::reason(version.error.as_deref()),
+        false if withdrawn(library) => {
+            let default = LibraryVersion::query()
+                .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+                .first()
+                .await?;
+            status::reason(default.and_then(|version| version.error).as_deref())
+        }
         false => return Ok(()),
     };
     Err(workflow::fatal(laravel::Error::msg(reason)))
 }
 
 /// Screens what the document will serve, in place ([`safety::screen`]): its title and each
-/// snippet's text. Returns each snippet's flags, a kind once per snippet.
+/// snippet's text, code and fence language. Returns each snippet's flags, a kind once per snippet.
 fn screen_parsed(parsed: &mut ParsedDoc) -> Vec<Flag> {
     if let Some(title) = &mut parsed.title {
         *title = safety::screen(title).text;
@@ -622,7 +636,7 @@ fn screen_parsed(parsed: &mut ParsedDoc) -> Vec<Flag> {
     for snippet in &mut parsed.snippets {
         let mut found = Vec::new();
         let texts = [&mut snippet.title, &mut snippet.description, &mut snippet.content];
-        for text in texts.into_iter().chain(snippet.code.as_mut()) {
+        for text in texts.into_iter().chain(&mut snippet.code).chain(&mut snippet.language) {
             let screened = safety::screen(text);
             *text = screened.text;
             found.extend(screened.flags);

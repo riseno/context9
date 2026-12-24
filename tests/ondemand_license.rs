@@ -85,6 +85,29 @@ async fn on_demand_repo_without_a_licence_is_disallowed(app: Application) -> lar
     Ok(())
 }
 
+/// Another version's run answers the licence too, as the library's lookups do.
+#[laravel::test]
+async fn another_version_of_a_withdrawn_library_fails_with_its_reason(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[DOCS]);
+    let (library, version) = library(&repo, LibraryOrigin::OnDemand).await?;
+    let v1 = create!(LibraryVersion {
+        library: &library,
+        label: "v1",
+        is_default: false,
+    })
+    .await?;
+    let reason = "licence none is not an OSI-approved licence we index";
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_failed_with(reason);
+
+    app.workflow(IndexLibraryVersion::new(v1.id))
+        .await
+        .assert_failed_with(reason);
+    Ok(())
+}
+
 #[laravel::test]
 async fn on_demand_proprietary_text_is_rejected(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
