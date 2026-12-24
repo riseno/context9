@@ -116,6 +116,16 @@ fn an_insecure_session_cookie_is_a_problem() {
     assert!(problems_with(&[("SESSION_SECURE_COOKIE", "true")]).is_empty());
 }
 
+/// A new API key waits in the session for one redirect.
+#[test]
+fn unencrypted_sessions_on_the_server_are_a_problem() {
+    for driver in ["database", "file"] {
+        the_problem(&[("SESSION_DRIVER", driver)], "SESSION_ENCRYPT");
+        assert!(problems_with(&[("SESSION_DRIVER", driver), ("SESSION_ENCRYPT", "true")]).is_empty());
+    }
+    assert!(problems_with(&[("SESSION_DRIVER", "cookie"), ("SESSION_ENCRYPT", "false")]).is_empty());
+}
+
 #[test]
 fn a_plain_http_app_url_is_a_problem() {
     the_problem(&[("APP_URL", "http://context9.example.com")], "APP_URL");

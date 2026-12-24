@@ -2,6 +2,7 @@ use std::fmt;
 use std::net::IpAddr;
 
 use laravel::config::database::Source;
+use laravel::config::session::Driver;
 use laravel::config::{Config, Section};
 
 use super::ingest::Ingest;
@@ -94,6 +95,13 @@ pub fn problems(config: &Config) -> Vec<String> {
     if config.session.secure == Some(false) {
         problems.push(
             "`SESSION_SECURE_COOKIE` is false: browsers would send the session cookie over plain HTTP.".to_owned(),
+        );
+    }
+    if config.session.driver != Driver::Cookie && !config.session.encrypt {
+        problems.push(
+            "`SESSION_ENCRYPT` is false while `SESSION_DRIVER` keeps sessions on the server: a new API key waits \
+             in the session for one redirect, and would be stored there as plain text; set it to true."
+                .to_owned(),
         );
     }
     if !app.url.starts_with("https://") {

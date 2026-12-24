@@ -66,7 +66,8 @@ async fn call(app: &Application, route: &str, token: &str) -> TestResponse {
         "search" => app.get(SEARCH).token(token).await,
         "context" => app.get(CONTEXT).token(token).await,
         "feedback" => app.post("/api/v2/feedback").token(token).json(rating()).await,
-        _ => app.post("/mcp").token(token).json(mcp_list()).await,
+        "mcp" => app.post("/mcp").token(token).json(mcp_list()).await,
+        _ => unreachable!("no keyed route {route}"),
     }
 }
 
@@ -129,6 +130,7 @@ async fn the_plaintext_is_shown_once(app: Application) -> laravel::Result<()> {
     created.assert_redirect_to("/account");
 
     let shown = app.get("/account").acting_as(&user).with_cookies_from(&created).await;
+    shown.assert_header("cache-control", "no-store");
     let page = shown.assert_inertia();
     page.component("Account")
         .equals("login", &user.login)
@@ -212,6 +214,47 @@ async fn at_most_three_active_keys(app: Application) -> laravel::Result<()> {
     assert!(reload(&first).await?.revoked_at.is_some());
     api_key::issue(&user, None).await?;
     app.assert_database_count("api_keys", 4).await;
+    Ok(())
+}
+
+/// Revoked keys stay, so the page lists the newest 20 of them, after every active key.
+#[laravel::test]
+async fn the_key_list_is_bounded_and_keeps_the_active_keys(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let (_, active) = api_key::issue(&user, None).await?;
+    for _ in 0..25 {
+        let (_, key) = api_key::issue(&user, None).await?;
+        api_key::revoke(user.id, key.id).await?;
+    }
+
+    app.get("/account")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("keys", 21)
+        .equals("keys.0.id", active.id)
+        .equals("keys.0.revoked", false);
+    Ok(())
+}
+
+/// A leaked key can be revoked at once, however many keys were made in the hour.
+#[laravel::test]
+async fn making_keys_does_not_hold_back_revoking(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    for _ in 0..20 {
+        app.post("/account/keys").acting_as(&user).await.assert_redirect();
+    }
+    app.post("/account/keys")
+        .acting_as(&user)
+        .await
+        .assert_too_many_requests();
+
+    let key = ApiKey::first_where(ApiKey::user_id.eq(user.id)).await?.expect("a key");
+    app.delete(format!("/account/keys/{}", key.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/account");
+    assert!(reload(&key).await?.revoked_at.is_some());
     Ok(())
 }
 

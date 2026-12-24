@@ -17,11 +17,11 @@ pub fn routes(route: &mut Router) {
         .middleware((Authenticate, Throttle::per_minute(60).bucket("account")))
         .group(|route| {
             route.get("/account", account::show);
-            // Each change writes a row, and a revoked key's row stays.
-            route.middleware(Throttle::per_hour(20).bucket("keys")).group(|route| {
-                route.post("/account/keys", keys::store);
-                route.delete("/account/keys/{id}", keys::destroy);
-            });
+            // Each key made is a row that stays once revoked. Revoking stays open, for a leaked key.
+            route
+                .post("/account/keys", keys::store)
+                .middleware(Throttle::per_hour(20).bucket("keys"));
+            route.delete("/account/keys/{id}", keys::destroy);
         });
 
     route.fallback(web_not_found);

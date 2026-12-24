@@ -17,14 +17,27 @@ struct Key {
     revoked: bool,
 }
 
-/// `GET /account`: the user's keys. The page is encrypted in the browser's history, as it holds a
-/// new key once, and logging out clears that history.
+/// Revoked keys stay, so only the newest are listed.
+const REVOKED_SHOWN: u64 = 20;
+
+/// `GET /account`: the user's active keys (at most 3), then their newest revoked ones. The page
+/// holds a new key once, so no cache keeps it, the browser's history encrypts it, and logging out
+/// clears that history.
 pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
-    let keys: Vec<Key> = ApiKey::query()
-        .filter(ApiKey::user_id.eq(user.id))
-        .order_by(ApiKey::id.desc())
-        .get()
-        .await?
+    let user_keys = || {
+        ApiKey::query()
+            .filter(ApiKey::user_id.eq(user.id))
+            .order_by(ApiKey::id.desc())
+    };
+    let mut listed = user_keys().filter(ApiKey::revoked_at.is_null()).get().await?;
+    listed.extend(
+        user_keys()
+            .filter(ApiKey::revoked_at.is_not_null())
+            .limit(REVOKED_SHOWN)
+            .get()
+            .await?,
+    );
+    let keys: Vec<Key> = listed
         .into_iter()
         .map(|key| Key {
             id: key.id,
@@ -45,5 +58,6 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
             mayMakeKeysAt => user.may_make_keys_at(),
         },
     )
-    .encrypt_history(true))
+    .encrypt_history(true)
+    .with_header("cache-control", "no-store"))
 }
