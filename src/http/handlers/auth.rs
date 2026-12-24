@@ -1,10 +1,24 @@
 use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
+use laravel::http::middleware::Throttle;
+use laravel::http::{Next, middleware};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
+use crate::http::middleware::client_network::client_network;
 use crate::models::User;
+
+/// 10 a minute per client network, as every other limit counts, so the /64s of one IPv6 /48
+/// share them. A callback with a valid state costs a token exchange and a profile read at GitHub.
+#[middleware]
+pub async fn throttle_logins(request: Request, next: Next) -> laravel::Result<Response> {
+    Throttle::per_minute(10)
+        .bucket("auth")
+        .by(format!("net:{}", client_network()))
+        .handle(request, next)
+        .await
+}
 
 pub async fn redirect() -> laravel::Result<Redirect> {
     social::redirect(Provider::GITHUB)

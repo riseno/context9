@@ -1,3 +1,5 @@
+use std::net::Ipv6Addr;
+
 use app::models::User;
 use app::social::GitHub;
 use laravel::auth::social::{self, Driver, Provider};
@@ -224,14 +226,28 @@ async fn the_driver_requests_no_scopes(app: Application) {
     );
 }
 
+/// Counted per client network, as every other limit is: two /64s of one IPv6 /48 share the 10.
 #[laravel::test]
 async fn the_login_routes_are_throttled(app: Application) {
     let _social = social::fake();
+    let in_one_48 = [
+        Ipv6Addr::new(0x2001, 0xdb8, 1, 0, 0, 0, 0, 1),
+        Ipv6Addr::new(0x2001, 0xdb8, 1, 0xffff, 0, 0, 0, 1),
+    ];
 
-    for _ in 0..10 {
-        app.get("/auth/github/redirect").await.assert_redirect();
+    for ip in in_one_48.iter().cycle().take(10) {
+        app.get("/auth/github/redirect").with_ip(*ip).await.assert_redirect();
     }
-    app.get("/auth/github/redirect").await.assert_too_many_requests();
+    for ip in in_one_48 {
+        app.get("/auth/github/redirect")
+            .with_ip(ip)
+            .await
+            .assert_too_many_requests();
+    }
+    app.get("/auth/github/redirect")
+        .with_ip(Ipv6Addr::new(0x2001, 0xdb8, 2, 0, 0, 0, 0, 1))
+        .await
+        .assert_redirect();
 }
 
 #[path = "../database/migrations/2026_12_30_100000_users_for_github.rs"]
