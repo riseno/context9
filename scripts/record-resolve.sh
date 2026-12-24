@@ -30,7 +30,7 @@ keep() {
         code=000
     if [ "$code" = 200 ]; then
         jq "$filter" "$out.part" >"$out"
-        rm "$out.part"
+        rm -f "$out.part" "$out.status"
     else
         rm -f "$out.part"
         : >"$out"
