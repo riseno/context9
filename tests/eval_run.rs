@@ -94,6 +94,13 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     better.summary.hit_at_5 += 0.1;
     assert!(run::regressions(&report, &report, 0.02).is_empty());
     assert_eq!(run::regressions(&report, &better, 0.02).len(), 1);
+    let mut more_code = report.clone();
+    more_code.summary.code_at_10 += 0.1;
+    assert_eq!(
+        run::regressions(&report, &more_code, 0.02),
+        ["all: code@10 fell from 0.100 to 0.000"]
+    );
+    assert!(report.markdown().contains("| MRR | code@10 |"), "{}", report.markdown());
 
     // A baseline read back from JSON compares equal to the report it was written from.
     let mut elevenths = report.clone();

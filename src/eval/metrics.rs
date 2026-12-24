@@ -8,12 +8,20 @@ use crate::retrieval::rank;
 
 /// How far down an answer recall looks.
 const RECALL_DEPTH: usize = 5;
+/// How far down an answer code coverage looks.
+const CODE_DEPTH: usize = 10;
 
 /// One question's answer, judged against its expected sections.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Judged {
     /// 1-based position of the first snippet that meets an expectation.
     pub rank_of_first_hit: Option<usize>,
+    /// 1-based position of the first code snippet that meets an expectation.
+    #[serde(default)]
+    pub rank_of_first_code: Option<usize>,
+    /// The question asks for a code block (`api` or `howto`).
+    #[serde(default)]
+    pub needs_code: bool,
     /// Expectations met within the first five snippets.
     pub found: usize,
     pub expected: usize,
@@ -40,6 +48,11 @@ pub fn judge(question: &Question, answer: &[ContextSnippet], latency_ms: u64) ->
     let mut sections = HashSet::new();
     let mut judged = Judged {
         rank_of_first_hit: answer.iter().position(meets).map(|index| index + 1),
+        rank_of_first_code: answer
+            .iter()
+            .position(|snippet| snippet.kind == "code" && meets(snippet))
+            .map(|index| index + 1),
+        needs_code: matches!(question.kind, Kind::Api | Kind::Howto),
         found: question
             .expect
             .iter()
@@ -78,6 +91,10 @@ pub struct Summary {
     pub hit_at_10: f64,
     pub recall_at_5: f64,
     pub mrr: f64,
+    /// Of the questions that need code, the share with a code snippet of an expected section among
+    /// the first ten.
+    #[serde(default)]
+    pub code_at_10: f64,
     /// The share of answer tokens outside the expected sections.
     pub token_waste: f64,
     pub duplicate_token_share: f64,
@@ -101,6 +118,10 @@ impl From<&[Judged]> for Summary {
         let (history, ordinary_tokens) = ordinary.fold((0, 0), |(history, tokens), one| {
             (history + one.history_tokens, tokens + one.tokens)
         });
+        let needs_code: Vec<&Judged> = judged.iter().filter(|one| one.needs_code).collect();
+        let code_hits = needs_code
+            .iter()
+            .filter(|one| one.rank_of_first_code.is_some_and(|rank| rank <= CODE_DEPTH));
         let mut latencies: Vec<u64> = judged.iter().map(|one| one.latency_ms).collect();
         latencies.sort_unstable();
         Summary {
@@ -124,6 +145,7 @@ impl From<&[Judged]> for Summary {
                     .sum(),
                 count,
             ),
+            code_at_10: ratio(code_hits.count() as f64, needs_code.len() as f64),
             token_waste: ratio(sum(|one| one.tokens - one.relevant_tokens), sum(|one| one.tokens)),
             duplicate_token_share: ratio(sum(|one| one.duplicate_tokens), sum(|one| one.tokens)),
             history_token_share: ratio(history as f64, ordinary_tokens as f64),

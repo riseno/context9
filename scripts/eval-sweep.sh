@@ -3,7 +3,7 @@
 #
 #   scripts/eval-sweep.sh rrf_k 10 30 60 100
 #
-# prints a Markdown table, a row per value: hit@5, MRR, token waste, duplicate and history shares
+# prints a Markdown table, a row per value: hit@5, MRR, code@10, token waste, duplicate and history shares
 # and p95 on the tune split, the same on holdout, then hit@5 of the version questions. Run it in
 # the eval stack's environment (eval "$(scripts/eval-stack.sh env)"). EVAL_SET adds settings to
 # every run ("fts_weight=1.5 title_boost=0.01"); EVAL_SERVER runs that binary instead of building
@@ -29,10 +29,10 @@ for setting in ${EVAL_SET:-}; do
 done
 
 mkdir -p eval/runs
-cells='def cells: [.hit_at_5, .mrr, .token_waste, .duplicate_token_share, .history_token_share | . * 1000 | round / 1000 | tostring]
+cells='def cells: [.hit_at_5, .mrr, .code_at_10, .token_waste, .duplicate_token_share, .history_token_share | . * 1000 | round / 1000 | tostring]
                 + [.p95_ms | round | tostring];'
-echo "| $key | tune hit@5 | MRR | waste | dup | hist | p95 ms | holdout hit@5 | MRR | waste | dup | hist | p95 ms | version hit@5 |"
-echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+echo "| $key | tune hit@5 | MRR | code@10 | waste | dup | hist | p95 ms | holdout hit@5 | MRR | code@10 | waste | dup | hist | p95 ms | version hit@5 |"
+echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
 for value in "$@"; do
     out=eval/runs/sweep-$key-$value
     "$server" eval:run ${fixed[@]+"${fixed[@]}"} --set "$key=$value" --out "$out.json" </dev/null >"$out.log" 2>&1

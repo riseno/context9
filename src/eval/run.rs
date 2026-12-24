@@ -39,6 +39,9 @@ pub struct QuestionResult {
 pub struct Returned {
     pub source_file: String,
     pub title: String,
+    /// `code` or `info`.
+    #[serde(default)]
+    pub kind: String,
 }
 
 /// Asks every question of its library, as `query-docs` would, and judges the answers against the
@@ -89,6 +92,7 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
                 .map(|snippet| Returned {
                     source_file: snippet.source_file.clone(),
                     title: snippet.title.clone(),
+                    kind: snippet.kind.clone(),
                 })
                 .collect(),
         });
@@ -120,9 +124,9 @@ impl Report {
     /// The overall, per-split, per-kind and per-library rows, as a Markdown table.
     pub fn markdown(&self) -> String {
         let mut lines = vec![
-            "| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | waste | dup | hist | p50 ms | p95 ms |"
+            "| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms |"
                 .to_owned(),
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
         ];
         let rows = [("all".to_owned(), &self.summary)]
             .into_iter()
@@ -139,7 +143,7 @@ impl Report {
             .chain(self.by_library.iter().map(|(name, summary)| (name.clone(), summary)));
         for (name, s) in rows {
             lines.push(format!(
-                "| {name} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.0} | {:.0} |",
+                "| {name} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.0} | {:.0} |",
                 s.questions,
                 s.hit_at_1,
                 s.hit_at_3,
@@ -147,6 +151,7 @@ impl Report {
                 s.hit_at_10,
                 s.recall_at_5,
                 s.mrr,
+                s.code_at_10,
                 s.token_waste,
                 s.duplicate_token_share,
                 s.history_token_share,
@@ -168,12 +173,16 @@ impl Report {
 /// A library asked fewer questions has no score of its own: one question moves it too far.
 const SCORED_QUESTIONS: usize = 8;
 
-/// Where hit@5 or MRR fell by more than `max_drop` against `baseline`: overall, and for every
-/// library with at least 8 questions in both.
+/// Where hit@5, MRR or code@10 fell by more than `max_drop` against `baseline`: overall, and for
+/// every library with at least 8 questions in both.
 pub fn regressions(report: &Report, baseline: &Report, max_drop: f64) -> Vec<String> {
     let mut found = Vec::new();
     let mut compare = |name: &str, now: &Summary, then: &Summary| {
-        for (metric, now, then) in [("hit@5", now.hit_at_5, then.hit_at_5), ("MRR", now.mrr, then.mrr)] {
+        for (metric, now, then) in [
+            ("hit@5", now.hit_at_5, then.hit_at_5),
+            ("MRR", now.mrr, then.mrr),
+            ("code@10", now.code_at_10, then.code_at_10),
+        ] {
             if then - now > max_drop {
                 found.push(format!("{name}: {metric} fell from {then:.3} to {now:.3}"));
             }

@@ -149,3 +149,30 @@ fn split_is_stable() {
         .count();
     assert!((150..=250).contains(&holdout), "{holdout}");
 }
+
+#[test]
+fn code_coverage_is_expected_code_in_the_first_ten_of_api_and_howto_answers() {
+    let code = |source_file: &str, title: &str| ContextSnippet {
+        kind: "code".into(),
+        ..snippet(source_file, title, 10)
+    };
+    let howto = question(Kind::Howto, &[("a.md", Some("Salt"))]);
+    let prose_only = metrics::judge(&howto, &[snippet("a.md", "Salt", 10)], 0);
+    let other_code = metrics::judge(&howto, &[code("b.md", "Salt"), snippet("a.md", "Salt", 10)], 0);
+    let second = metrics::judge(&howto, &[snippet("a.md", "Salt", 10), code("a.md", "Salt")], 0);
+    let mut eleven: Vec<ContextSnippet> = (0..10).map(|n| snippet("b.md", &format!("Other {n}"), 10)).collect();
+    eleven.push(code("a.md", "Salt"));
+    let eleventh = metrics::judge(&howto, &eleven, 0);
+    let concept = metrics::judge(
+        &question(Kind::Concept, &[("a.md", Some("Salt"))]),
+        &[code("a.md", "Salt")],
+        0,
+    );
+
+    let ranks = [&prose_only, &other_code, &second, &eleventh, &concept].map(|judged| judged.rank_of_first_code);
+    assert_eq!(ranks, [None, None, Some(2), Some(11), Some(1)]);
+    assert!(second.needs_code && !concept.needs_code);
+    let summary = Summary::from(&[prose_only, other_code, second, eleventh, concept.clone()][..]);
+    assert_eq!(summary.code_at_10, 0.25, "one of the four howto answers");
+    assert_eq!(Summary::from(&[concept][..]).code_at_10, 0.0);
+}
