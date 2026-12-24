@@ -1,3 +1,4 @@
+use laravel::auth::social::Provider;
 use laravel::config::ai::Ai;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::Client;
@@ -12,6 +13,7 @@ use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware, record_client_network};
 use crate::models::User;
 use crate::routes;
+use crate::social::GitHub;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -24,6 +26,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_services(|app| {
             app.instance(Client::new().before_sending(crate::ai::lift_request_timeout));
+            app.social().extend(Provider::GITHUB, |_| GitHub);
         })
         .with_migrations(migrations())
         .with_schema(laravel::db::schema!("database/schema"))

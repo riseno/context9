@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod context;
 pub mod feedback;
 pub mod libs;

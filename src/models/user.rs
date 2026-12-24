@@ -1,21 +1,34 @@
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp, ToSpan};
 
+/// A GitHub login: its id and login, and the account's creation date for the key waiting period.
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
-    pub name: String,
-    pub email: String,
-    pub email_verified_at: Option<Timestamp>,
+    pub github_id: i64,
+    /// `model::Users` needs a login field to compile; nobody logs in by it.
+    #[auth(username)]
+    pub login: String,
+    pub github_created_at: Option<Timestamp>,
+    /// Never set: `Authenticatable` needs the field, and a GitHub login has no password.
     #[serde(skip)]
-    pub password: PasswordHash,
+    pub password: Option<PasswordHash>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl User {
+    /// Whether the GitHub account is 30 days old, the age a key needs, so freshly made accounts
+    /// farm none. An account whose age GitHub did not send never is old enough.
+    pub fn old_enough_for_keys(&self) -> bool {
+        self.github_created_at
+            .is_some_and(|created| created.plus(30.days()).is_past())
+    }
 }
 
 #[factory(User)]
@@ -24,14 +37,9 @@ pub struct UserFactory;
 impl UserFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<User> {
         create!(User {
-            name: fake.name(),
-            email: fake.unique().email(),
-            email_verified_at: laravel::now(),
-            password: "password",
+            github_id: fake.unique().number(1..=i64::from(i32::MAX)),
+            login: fake.unique().user_name(),
+            github_created_at: laravel::now().minus(1.year()),
         })
-    }
-
-    pub fn unverified(self) -> Self {
-        self.state(|user, _| user.email_verified_at(None::<Timestamp>))
     }
 }
