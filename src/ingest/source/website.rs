@@ -30,7 +30,7 @@ pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
             start.path()
         ))));
     }
-    let mut budget = Budget::from_config();
+    let mut budget = Budget::for_library(library);
     if let Some(seconds) = robots.crawl_delay() {
         budget.delay = budget
             .delay

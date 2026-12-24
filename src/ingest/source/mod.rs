@@ -9,6 +9,7 @@ use std::path::PathBuf;
 
 use context9_parser::Format;
 
+use crate::config::ingest::Ingest;
 use crate::ingest::git::{self, Checkout};
 use crate::ingest::repo_config::RepoConfig;
 use crate::models::{Library, LibraryKind, LibraryVersion};
@@ -38,6 +39,23 @@ pub struct Fetch {
     /// The owner's config, for sources that have one; saved to `libraries.config`.
     pub config: Option<RepoConfig>,
     pub warnings: Vec<String>,
+}
+
+/// A fetch or a stage past one of its library's caps ([`Ingest::for_library`]): asking again
+/// cannot change it, so the run ends.
+#[derive(Debug, thiserror::Error)]
+#[error("over the limit of {0}")]
+pub struct OverLimit(pub String);
+
+/// Refuses `files` documentation files of `bytes` in all past the caps of `config`.
+pub fn check_caps(config: &Ingest, files: usize, bytes: u64) -> laravel::Result<()> {
+    if files > config.max_files {
+        return Err(OverLimit(format!("{} documentation files", config.max_files)).into());
+    }
+    if bytes > config.max_total_bytes {
+        return Err(OverLimit(format!("{} bytes of documentation", config.max_total_bytes)).into());
+    }
+    Ok(())
 }
 
 pub async fn fetch(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {

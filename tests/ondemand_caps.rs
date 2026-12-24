@@ -4,7 +4,9 @@
 mod support;
 
 use app::ingest::{embedding, host, pipeline, refresh};
-use app::models::{Document, IndexRun, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
+use app::models::{
+    Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, VersionState,
+};
 use app::ondemand::status::{self, Status};
 use app::ondemand::{self, Lookup};
 use app::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
@@ -157,6 +159,113 @@ async fn the_operator_cap_holds_when_it_is_the_smaller(app: Application) -> lara
         .error
         .unwrap_or_default();
     assert!(error.contains("over the limit of 2 snippets"), "{error}");
+    Ok(())
+}
+
+fn on_demand_cap_under_the_operator_cap() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_MAX_FILES", "3")
+        .with_env("ONDEMAND_MAX_FILES", "2")
+        .create()
+}
+
+/// Past the operator's cap the file walk failed first, with an error the step tried again (one
+/// clone each) and that withdrew nothing, so the next lookup cloned it again.
+#[laravel::test(app = on_demand_cap_under_the_operator_cap)]
+async fn a_repository_past_the_operator_cap_is_withdrawn_at_once(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let pages: Vec<(String, String)> = (0..5)
+        .map(|i| {
+            (
+                format!("docs/{i}.md"),
+                format!("# Page {i}\n\nWidget page {i} explains one more part of the API.\n"),
+            )
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+    files.push(("LICENSE", MIT));
+    let repo = Repo::new(&files);
+
+    let (widget, on_demand) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
+    app.workflow(IndexLibraryVersion::new(on_demand.id))
+        .await
+        .assert_failed()
+        .assert_step_tries("fetch and parse", 1);
+    let error = LibraryVersion::find_or_fail(on_demand.id)
+        .await?
+        .error
+        .unwrap_or_default();
+    assert_eq!(error, "over the limit of 2 documentation files");
+    assert_eq!(Library::find_or_fail(widget.id).await?.state, LibraryState::Disallowed);
+
+    // The operator's library fails at its own cap, once, and stays the operator's to fix.
+    let (operator, version) = library(&repo, "/acme/operator", LibraryOrigin::Operator).await?;
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_failed()
+        .assert_step_tries("fetch and parse", 1);
+    let error = LibraryVersion::find_or_fail(version.id)
+        .await?
+        .error
+        .unwrap_or_default();
+    assert_eq!(error, "over the limit of 3 documentation files");
+    assert_ne!(
+        Library::find_or_fail(operator.id).await?.state,
+        LibraryState::Disallowed
+    );
+    Ok(())
+}
+
+const LLMS: &str = "# Widget\n\n- [A](/a.md)\n- [B](/b.md)\n- [C](/c.md)\n";
+const PAGE: &str = "# Page\n\nWidget pages explain one more part of the widget API each.\n";
+
+/// Room for the llms.txt and one page.
+fn few_on_demand_bytes() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_MAX_BYTES", (LLMS.len() + PAGE.len() + 10).to_string())
+        .create()
+}
+
+/// An on-demand crawl downloaded up to `INGEST_MAX_TOTAL_BYTES` before the run refused it.
+#[laravel::test(app = few_on_demand_bytes)]
+async fn an_on_demand_crawl_stops_at_its_byte_cap(app: Application) -> laravel::Result<()> {
+    let markdown = |body: &str| {
+        client::response()
+            .header("content-type", "text/markdown")
+            .body(body.to_owned())
+    };
+    let http = fake_embeddings()
+        .with("docs.test/llms.txt", markdown(LLMS))
+        .with("docs.test/*.md", markdown(PAGE));
+    let library = create!(Library {
+        slug: "/llmstxt/docs.test",
+        kind: LibraryKind::Llmstxt,
+        title: "widget",
+        description: "",
+        repo_url: "https://docs.test/llms.txt",
+        origin: LibraryOrigin::OnDemand,
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+
+    let documents = Document::query()
+        .filter(Document::library_version_id.eq(version.id))
+        .count()
+        .await?;
+    assert_eq!(documents, 2, "the llms.txt and the page that fit");
+    http.assert_not_sent(|request| request.url().ends_with("/c.md"));
     Ok(())
 }
 

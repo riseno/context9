@@ -10,7 +10,7 @@ use crate::ingest::source::pages::{Budget, PageStore, media_type};
 use crate::models::Library;
 
 pub async fn fetch_llms(library: &Library) -> laravel::Result<Fetch> {
-    let mut store = PageStore::new(Budget::from_config())?;
+    let mut store = PageStore::new(Budget::for_library(library))?;
     let index = store.fetch_first(&library.repo_url).await?;
     store.save(&index, Format::Llms)?;
     let text = String::from_utf8_lossy(&index.body).into_owned();

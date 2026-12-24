@@ -11,6 +11,7 @@ use crate::config::ingest::Ingest;
 use crate::ingest::git::{self, Checkout};
 use crate::ingest::net::{self, Page};
 use crate::ingest::source::DocFile;
+use crate::models::Library;
 
 const MAX_WARNINGS: usize = 20;
 
@@ -28,10 +29,12 @@ pub struct Budget {
 }
 
 impl Budget {
-    pub fn from_config() -> Budget {
-        let config = Ingest::current();
+    /// The crawl's budget within the library's caps ([`Ingest::for_library`]), so a crawl stops
+    /// with a warning where the run would otherwise be refused.
+    pub fn for_library(library: &Library) -> Budget {
+        let config = Ingest::for_library(library);
         Budget {
-            max_pages: config.crawl_max_pages,
+            max_pages: config.crawl_max_pages.min(config.max_files),
             max_bytes: config.max_total_bytes,
             max_page_bytes: config.max_file_bytes,
             deadline: Instant::now() + Duration::from_secs(config.crawl_max_seconds),

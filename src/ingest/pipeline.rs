@@ -10,11 +10,10 @@ use sha2::{Digest, Sha256};
 
 use crate::config::embeddings::Embeddings;
 use crate::config::ingest::Ingest;
-use crate::config::ondemand::OnDemand;
 use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
-use crate::ingest::source::{self, Fetch};
+use crate::ingest::source::{self, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
 use crate::ingest::{files, license, register};
 use crate::models::{
@@ -50,11 +49,6 @@ pub struct Staged {
     #[serde(default)]
     pub unchanged: bool,
 }
-
-/// A run past one of its library's caps ([`caps`]).
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-struct OverLimit(String);
 
 const INSERT_CHUNK: usize = 1000;
 /// `documents.path` holds at most this.
@@ -112,7 +106,8 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         }
         _ => None,
     };
-    let mut fetch = source::fetch(&fresh, &version).await?;
+    let fetched = source::fetch(&fresh, &version).await;
+    let mut fetch = refuse_past_caps(&mut library, &version, fetched).await?;
     if let Some(refusal) = licence_refusal(
         &library,
         &version,
@@ -141,7 +136,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     if !version.is_default {
         return match unchanged {
             true => Ok(unchanged_run(&version, fetch)),
-            false => stage_or_refuse(&mut library, &version, &fetch, generation).await,
+            false => {
+                let staged = stage(&library, version_id, &fetch, generation).await;
+                refuse_past_caps(&mut library, &version, staged).await
+            }
         };
     }
     let default_branch = match version.git_ref {
@@ -190,7 +188,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     fetch.warnings.extend(synced.warnings);
     let mut staged = match unchanged {
         true => unchanged_run(&version, fetch),
-        false => stage_or_refuse(&mut library, &version, &fetch, generation).await?,
+        false => {
+            let staged = stage(&library, version_id, &fetch, generation).await;
+            refuse_past_caps(&mut library, &version, staged).await?
+        }
     };
     staged.new_versions = synced.queued;
     Ok(staged)
@@ -321,36 +322,23 @@ async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> larave
     Ok(warning)
 }
 
-/// [`stage`], the run ending for good at a cap. A first run of an on-demand library over one
-/// withdraws the library, so no lookup starts it again; a served one keeps serving.
-async fn stage_or_refuse(
+/// `result`, unless the fetch or stage it is from passed one of the library's caps: that ends
+/// the run without another try, and a first run of an on-demand library withdraws it, so no
+/// lookup starts it again; a served one keeps serving.
+async fn refuse_past_caps<T>(
     library: &mut Library,
     version: &LibraryVersion,
-    fetch: &Fetch,
-    generation: i32,
-) -> laravel::Result<Staged> {
-    let over = match stage(library, version.id, fetch, generation).await {
+    result: laravel::Result<T>,
+) -> laravel::Result<T> {
+    let over = match result {
         Err(error) if error.is::<OverLimit>() => error,
-        staged => return staged,
+        result => return result,
     };
     if library.origin == LibraryOrigin::OnDemand && version.is_default && version.generation == 0 {
         let config = library.config.clone();
         withdraw(library, config).await?;
     }
     Err(workflow::fatal(over))
-}
-
-/// The caps of the library's runs: an on-demand library gets the smaller of each
-/// `INGEST_MAX_*` cap and its `ONDEMAND_MAX_*` one, as one lookup pays for its run.
-fn caps(library: &Library) -> Ingest {
-    let mut config = Ingest::current();
-    if library.origin == LibraryOrigin::OnDemand {
-        let on_demand = OnDemand::current();
-        config.max_files = config.max_files.min(on_demand.max_files);
-        config.max_total_bytes = config.max_total_bytes.min(on_demand.max_bytes);
-        config.max_library_snippets = config.max_library_snippets.min(on_demand.max_snippets);
-    }
-    config
 }
 
 /// Inserts one document row per file and its snippets, with no embeddings yet. Fails, staging
@@ -360,15 +348,14 @@ fn caps(library: &Library) -> Ingest {
 pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation: i32) -> laravel::Result<Staged> {
     let base = library.repo_url.trim_end_matches('/').trim_end_matches(".git");
     let host = Host::from_url(base);
-    let config = caps(library);
+    let config = Ingest::for_library(library);
     let max_file_bytes = config.max_file_bytes;
-    let over = |message: String| -> laravel::Error { OverLimit(format!("over the limit of {message}")).into() };
-    if fetch.files.len() > config.max_files {
-        return Err(over(format!("{} documentation files", config.max_files)));
-    }
-    if fetch.files.iter().map(|file| file.bytes).sum::<u64>() > config.max_total_bytes {
-        return Err(over(format!("{} bytes of documentation", config.max_total_bytes)));
-    }
+    // The sources stop at these too, but a fallback checkout lists its files on its own.
+    source::check_caps(
+        &config,
+        fetch.files.len(),
+        fetch.files.iter().map(|file| file.bytes).sum(),
+    )?;
     let embeddings = Embeddings::current();
     db::transaction(async |_| {
         // Two versions staging at once must not both fit under the cap; the lock ends with the
@@ -405,10 +392,11 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             })
             .await??;
             if held + staged.snippets + parsed.snippets.len() as u64 > config.max_library_snippets {
-                return Err(over(format!(
+                return Err(OverLimit(format!(
                     "{} snippets across the library's versions",
                     config.max_library_snippets
-                )));
+                ))
+                .into());
             }
             let document = create!(Document {
                 library_version_id: version_id,

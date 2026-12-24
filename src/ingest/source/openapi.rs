@@ -11,7 +11,7 @@ use crate::models::Library;
 pub async fn fetch_openapi(library: &Library) -> laravel::Result<Fetch> {
     let budget = Budget {
         max_page_bytes: Ingest::current().max_spec_bytes,
-        ..Budget::from_config()
+        ..Budget::for_library(library)
     };
     let mut store = PageStore::new(budget)?;
     let spec = store.fetch_first(&library.repo_url).await?;

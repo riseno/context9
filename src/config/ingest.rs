@@ -2,6 +2,9 @@ use std::fmt;
 
 use laravel::config::Section;
 
+use crate::config::ondemand::OnDemand;
+use crate::models::{Library, LibraryOrigin};
+
 /// Limits for fetching repositories to index.
 #[derive(Clone, Section)]
 pub struct Ingest {
@@ -44,8 +47,7 @@ pub struct Ingest {
     /// Versions per library, `latest` included.
     #[env("INGEST_MAX_VERSIONS", default = 10)]
     pub max_versions: usize,
-    /// Snippets per library across its versions and staged generations. An on-demand library's
-    /// snippets, files and bytes are held to `ONDEMAND_MAX_*` where that is smaller.
+    /// Snippets per library across its versions and staged generations.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
     /// The bearer token for `POST /api/v2/add/repo/{provider}` and `POST /api/v2/refresh`; empty
@@ -60,6 +62,20 @@ pub struct Ingest {
 impl Ingest {
     pub fn current() -> Ingest {
         laravel::config().section::<Ingest>().clone()
+    }
+
+    /// The limits of the library's runs: an on-demand library gets the smaller of each
+    /// `INGEST_MAX_*` cap on files, bytes and snippets and its `ONDEMAND_MAX_*` one, as one
+    /// lookup pays for its run.
+    pub fn for_library(library: &Library) -> Ingest {
+        let mut config = Ingest::current();
+        if library.origin == LibraryOrigin::OnDemand {
+            let on_demand = OnDemand::current();
+            config.max_files = config.max_files.min(on_demand.max_files);
+            config.max_total_bytes = config.max_total_bytes.min(on_demand.max_bytes);
+            config.max_library_snippets = config.max_library_snippets.min(on_demand.max_snippets);
+        }
+        config
     }
 }
 

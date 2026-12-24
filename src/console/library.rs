@@ -5,7 +5,7 @@ use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
 use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
 use crate::retrieval::trust;
-use crate::workflows::IndexLibraryVersion;
+use crate::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
 
 /// Add a library and index its documentation.
 #[command("library:add")]
@@ -198,7 +198,9 @@ async fn index(run: IndexLibraryVersion, library: &Library, sync: bool, console:
     let start = if sync { start.on_connection("sync") } else { start };
     register::ensure_started(start.await?, sync)?;
     if !sync {
-        console.info("Indexing is queued; run `laravel queue:work --queue=indexing,ondemand` to process it.");
+        console.info(format!(
+            "Indexing is queued; run `laravel queue:work --queue=indexing,{ONDEMAND_QUEUE}` to process it."
+        ));
         return Ok(());
     }
 

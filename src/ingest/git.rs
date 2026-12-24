@@ -15,7 +15,7 @@ use laravel::time::ToSpan;
 
 use crate::config::ingest::Ingest;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
-use crate::ingest::source::{DocFile, Fetch};
+use crate::ingest::source::{self, DocFile, Fetch};
 use crate::ingest::{files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
@@ -77,7 +77,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     {
         warnings.push("`branch` is not applied; the default branch is indexed".to_owned());
     }
-    let mut files = doc_files(&checkout, &filter)?;
+    let mut files = doc_files(&checkout, &filter, &Ingest::for_library(library))?;
     if files.iter().all(|file| is_root_readme(&file.path)) {
         files = check_out_fallback(&mut checkout, &filter).await?;
     }
@@ -223,9 +223,9 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
 }
 
 /// The checkout's documentation files that `filter` allows, sorted by path. Skips symlinks and
-/// files over the size cap; fails when the file count or total size is over its cap.
-pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec<DocFile>> {
-    let config = Ingest::current();
+/// files over the size cap; stops at the first file past the count or total size cap of
+/// `config` (the library's, [`Ingest::for_library`]) with [`source::OverLimit`].
+pub fn doc_files(checkout: &Checkout, filter: &DocFilter, config: &Ingest) -> laravel::Result<Vec<DocFile>> {
     let mut files = Vec::new();
     let mut total = 0;
     let mut pending = vec![checkout.dir.clone()];
@@ -255,18 +255,7 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec
                     format,
                     url: None,
                 });
-                if files.len() > config.max_files {
-                    return Err(laravel::Error::msg(format!(
-                        "too many documentation files (more than {})",
-                        config.max_files
-                    )));
-                }
-                if total > config.max_total_bytes {
-                    return Err(laravel::Error::msg(format!(
-                        "documentation is larger than {} bytes",
-                        config.max_total_bytes
-                    )));
-                }
+                source::check_caps(config, files.len(), total)?;
             }
         }
     }
