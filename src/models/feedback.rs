@@ -1,12 +1,10 @@
-use std::net::{IpAddr, Ipv6Addr};
-
 use context9_core::LibraryId;
 use laravel::model::{create, model};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 
 use crate::config::feedback::Feedback as Limits;
-use crate::ondemand;
+use crate::http::middleware::client_network::client_network;
 use crate::retrieval;
 
 /// An agent's rating of the documentation a library served. Anonymous, and without the query.
@@ -105,15 +103,7 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
     Ok(Recorded::Yes)
 }
 
-/// The networks the client's ratings are limited by: its IPv4 address, or its IPv6 /64 and the /48
-/// around it, one site's, which holds 65,536 /64s. The last is the one they are counted under.
+/// The network the client's ratings are limited by: its IPv4 address or IPv6 /48.
 fn networks() -> Vec<String> {
-    let ip = laravel::context::get_hidden::<String>("client_ip").and_then(|ip| ip.parse().ok());
-    match ip {
-        Some(IpAddr::V6(ip)) => {
-            let site = Ipv6Addr::from(u128::from(ip) & !(u128::MAX >> 48));
-            vec![ondemand::client_network(), format!("{site}/48")]
-        }
-        _ => vec![ondemand::client_network()],
-    }
+    vec![client_network()]
 }

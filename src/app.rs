@@ -8,7 +8,7 @@ use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
-use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware};
+use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware, record_client_network};
 use crate::models::User;
 use crate::routes;
 
@@ -34,7 +34,7 @@ pub fn configure() -> ApplicationBuilder {
                 .web(routes::web::routes)
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
-                .routes(|route| route.group(routes::mcp::routes))
+                .routes(|route| route.middleware(record_client_network).group(routes::mcp::routes))
                 .health("/up");
         })
         .with_errors(|errors, _| {
@@ -64,10 +64,22 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .with_middleware(|middleware, _| {
+            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES") {
+                if !proxies.is_empty() {
+                    let cidrs: Vec<&str> = proxies.split(',').map(str::trim).collect();
+                    middleware.trust_proxies(cidrs);
+                }
+            }
+
             middleware.web(|web| {
-                web.append(inertia::middleware(HandleInertiaRequests))
+                web.append(record_client_network)
+                    .append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware)
                     .append(add_security_headers);
+            });
+
+            middleware.api(|api| {
+                api.append(record_client_network);
             });
         })
 }

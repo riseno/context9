@@ -10,8 +10,10 @@ use context9_core::LibraryId;
 use laravel::model::update;
 use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
-use laravel::{cache, context, db};
+use laravel::{cache, db};
 use serde::{Deserialize, Serialize};
+
+use crate::http::middleware::client_network::client_network;
 
 use crate::config::ondemand::OnDemand;
 use crate::ingest::host::{self, Host};
@@ -131,11 +133,6 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
     let lookup = add(LibraryKind::Git, &url, min_stars, FoundVia::Id, &config).await?;
     remember(&key, &lookup, false, &config).await?;
     Ok(lookup)
-}
-
-/// The caller's network, as the `client_network` middleware put it in the context.
-pub fn client_network() -> String {
-    context::get_hidden::<String>("client_net").unwrap_or_else(|| "unknown".to_owned())
 }
 
 /// The library an earlier lookup of this name registered and that is on its way: not served, and

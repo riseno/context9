@@ -1,4 +1,4 @@
-mod client_network;
+pub mod client_network;
 mod handle_inertia_requests;
 mod security_headers;
 

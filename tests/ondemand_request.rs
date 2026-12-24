@@ -1,3 +1,4 @@
+use app::http::middleware::client_network::client_network;
 use app::models::{FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState};
 use app::ondemand::status::{self, Status};
 use app::ondemand::{self, Lookup};
@@ -1065,9 +1066,9 @@ async fn an_off_switch_mid_flight(_app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn client_network_defaults_to_unknown(_app: Application) {
-    assert_eq!(ondemand::client_network(), "unknown");
+    assert_eq!(client_network(), "unknown");
     context::add_hidden("client_net", "203.0.113.7");
-    assert_eq!(ondemand::client_network(), "203.0.113.7");
+    assert_eq!(client_network(), "203.0.113.7");
 }
 
 #[laravel::test(app = enabled)]
