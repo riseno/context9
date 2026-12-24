@@ -4,7 +4,7 @@
 mod validate;
 
 use laravel::db;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::{Dates, ToSpan};
 
@@ -17,6 +17,8 @@ use crate::ondemand::status::{self, Status};
 /// Submissions waiting for an operator; past it, a submission is answered as busy.
 const MAX_PENDING_REVIEW: u64 = 200;
 const NOT_A_REPO: &str = "it is not a repository URL, such as https://github.com/owner/name";
+const TOO_YOUNG: &str = "the GitHub account is not 30 days old yet";
+const REMOVED: &str = "the library was removed";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Submitted {
@@ -40,10 +42,16 @@ pub enum Submitted {
     Busy,
 }
 
-/// Submits `repo_url` for `user`. A library already there, an open submission of the repository,
-/// or its rejection in the last 30 days answers at once and costs nothing; anything else spends
-/// one of the user's `LIMIT_SUBMISSIONS_PER_DAY`, whatever the checks then answer.
+/// Submits `repo_url` for `user`, whose GitHub account must be 30 days old, as for a key. A library
+/// already there, an open submission of the repository, or its rejection in the last 30 days
+/// answers at once and costs nothing; anything else spends one of the GitHub account's
+/// `LIMIT_SUBMISSIONS_PER_DAY` (so signing in anew lifts nothing), whatever the checks answer.
 pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
+    if !user.old_enough_for_keys() {
+        return Ok(Submitted::Rejected {
+            reason: TOO_YOUNG.to_owned(),
+        });
+    }
     let Some(repo) = clean_repo_url(repo_url.trim()).and_then(|url| register::parse_repo(&url).ok()) else {
         return Ok(Submitted::Rejected {
             reason: NOT_A_REPO.to_owned(),
@@ -60,7 +68,7 @@ pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
         return Ok(Submitted::Busy);
     }
     let per_day = Limit::per_day(Limits::current().submissions_per_day.max(1));
-    if let Err(limited) = rate_limit::attempt(&format!("submissions:{}", user.id), per_day).await? {
+    if let Err(limited) = rate_limit::attempt(&format!("submissions:github:{}", user.github_id), per_day).await? {
         return Ok(Submitted::Throttled {
             retry_after_seconds: limited.retry_after().as_secs().max(1),
         });
@@ -71,7 +79,8 @@ pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
 
 /// What a submission of the library ID is answered without a check: the library there (refused,
 /// if it was), the open submission, or a rejection of the last 30 days, counted from the
-/// operator's review when there was one.
+/// operator's review when there was one. A queued or approved submission whose library is gone is
+/// closed as failed, and the repository is checked again.
 async fn answered(slug: &str) -> laravel::Result<Option<Submitted>> {
     if let Some(status) = status::status_of(slug).await? {
         return Ok(Some(match status {
@@ -85,8 +94,18 @@ async fn answered(slug: &str) -> laravel::Result<Option<Submitted>> {
         .first()
         .await?;
     let slug = slug.to_owned();
-    Ok(latest.and_then(|latest| match latest.state {
-        SubmissionState::Queued | SubmissionState::Approved => Some(Submitted::Queued { slug }),
+    let Some(mut latest) = latest else {
+        return Ok(None);
+    };
+    Ok(match latest.state {
+        SubmissionState::Queued | SubmissionState::Approved => {
+            update!(latest {
+                state: SubmissionState::Failed,
+                reason: Some(REMOVED.to_owned()),
+            })
+            .await?;
+            None
+        }
         SubmissionState::PendingReview => Some(Submitted::PendingReview { slug }),
         SubmissionState::Rejected => {
             let rejected_at = latest.reviewed_at.unwrap_or(latest.created_at);
@@ -95,11 +114,38 @@ async fn answered(slug: &str) -> laravel::Result<Option<Submitted>> {
             })
         }
         SubmissionState::Indexed | SubmissionState::Failed => None,
-    }))
+    })
 }
 
-/// Keeps a submission that was queued, waits for review or was rejected, and answers it; another
-/// submission of the repository opened meanwhile answers as that one.
+/// The user's newest submissions, a queued or approved one in the state its library is in now:
+/// indexed once served, failed (with why) when its first run failed or it was removed, rejected
+/// when it was withdrawn. The pipeline never writes to submissions.
+pub async fn listed(user: &User, limit: u64) -> laravel::Result<Vec<Submission>> {
+    let mut submissions = Submission::query()
+        .filter(Submission::user_id.eq(user.id))
+        .order_by(Submission::id.desc())
+        .limit(limit)
+        .get()
+        .await?;
+    for submission in &mut submissions {
+        if !matches!(submission.state, SubmissionState::Queued | SubmissionState::Approved) {
+            continue;
+        }
+        (submission.state, submission.reason) = match status::status_of(&submission.slug).await? {
+            Some(Status::Pending { .. }) => continue,
+            Some(Status::Ready) => (SubmissionState::Indexed, None),
+            Some(Status::Failed { reason, .. }) => (SubmissionState::Failed, Some(reason)),
+            Some(Status::RetryDue) => (SubmissionState::Failed, None),
+            Some(Status::Rejected { reason }) => (SubmissionState::Rejected, Some(reason)),
+            None => (SubmissionState::Failed, Some(REMOVED.to_owned())),
+        };
+    }
+    Ok(submissions)
+}
+
+/// Keeps a submission that was queued, waits for review or was refused for what the repository is
+/// ([`validate::lasting`]), and answers it; another submission of the repository opened meanwhile
+/// answers as that one.
 async fn record(user: &User, repo: &Repo, submitted: Submitted) -> laravel::Result<Submitted> {
     let (state, reason, library_id) = match &submitted {
         Submitted::Queued { slug } => {
@@ -107,7 +153,9 @@ async fn record(user: &User, repo: &Repo, submitted: Submitted) -> laravel::Resu
             (SubmissionState::Queued, None, library.map(|library| library.id))
         }
         Submitted::PendingReview { .. } => (SubmissionState::PendingReview, None, None),
-        Submitted::Rejected { reason } => (SubmissionState::Rejected, Some(reason.clone()), None),
+        Submitted::Rejected { reason } if validate::lasting(reason) => {
+            (SubmissionState::Rejected, Some(reason.clone()), None)
+        }
         _ => return Ok(submitted),
     };
     let created = create!(Submission {

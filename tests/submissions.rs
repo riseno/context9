@@ -1,12 +1,16 @@
 use std::time::{Duration, Instant};
 
-use app::models::{FoundVia, Library, LibraryOrigin, Submission, SubmissionState, User, api_key};
+use app::models::{
+    FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, User, VersionState,
+    api_key,
+};
 use app::ondemand::{self, Lookup};
+use app::submissions::{self, Submitted};
 use laravel::http::client::{self, HttpFake};
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
+use laravel::time::{Dates, ToSpan};
 use laravel::{db, process};
 use serde_json::{Value, json};
 
@@ -193,6 +197,12 @@ async fn a_private_repo_is_rejected_with_the_same_text_as_on_demand(app: Applica
         rejected("the repository does not exist or is not public")
     );
     assert_eq!(libraries().await?, 0);
+    let kept: Vec<String> = Submission::all().await?.into_iter().map(|row| row.slug).collect();
+    assert_eq!(
+        kept,
+        ["/acme/widget"],
+        "a 404 may change, so it is not kept for 30 days"
+    );
     Ok(())
 }
 
@@ -229,6 +239,7 @@ async fn an_unallowed_host_is_rejected(app: Application) -> laravel::Result<()> 
     response.assert_unprocessable();
     assert_eq!(response.json(), rejected("it is not allowed on this server"));
     http.assert_nothing_sent();
+    app.assert_database_empty("submissions").await;
     Ok(())
 }
 
@@ -341,15 +352,23 @@ async fn five_a_day_per_user(app: Application) -> laravel::Result<()> {
 #[laravel::test(app = hosted)]
 async fn an_anonymous_submit_is_401(app: Application) -> laravel::Result<()> {
     let http = client::fake();
+    let key_required = json!({
+        "error": "unauthorized",
+        "message": "This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-…."
+    });
 
-    app.post("/api/v2/submissions")
-        .json(json!({ "repoUrl": "https://github.com/acme/widget" }))
-        .await
-        .assert_unauthorized();
-    submit(&app, "an-upstream-key", "https://github.com/acme/widget")
-        .await
-        .assert_unauthorized();
-    app.get("/api/v2/submissions").await.assert_unauthorized();
+    for response in [
+        app.post("/api/v2/submissions")
+            .json(json!({ "repoUrl": "https://github.com/acme/widget" }))
+            .await,
+        submit(&app, "an-upstream-key", "https://github.com/acme/widget").await,
+        app.get("/api/v2/submissions").await,
+    ] {
+        response
+            .assert_unauthorized()
+            .assert_header("www-authenticate", "Bearer");
+        assert_eq!(response.json(), key_required);
+    }
 
     http.assert_nothing_sent();
     app.assert_database_empty("submissions").await;
@@ -467,5 +486,243 @@ async fn the_list_is_the_callers_own_newest_first(app: Application) -> laravel::
         listed.iter().all(|row| row["libraryId"] != "/x/y"),
         "only the caller's own"
     );
+    Ok(())
+}
+
+fn one_global_lookup_an_hour() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_ENABLED", "true")
+        .with_env("QUEUE_CONNECTION", "database")
+        .with_env("ONDEMAND_GLOBAL_PER_HOUR", "1")
+        .create()
+}
+
+/// A named repository starts an on-demand run, so it spends what a lookup spends: no number of
+/// accounts lifts the global caps.
+#[laravel::test(app = one_global_lookup_an_hour)]
+async fn a_named_repo_spends_the_on_demand_quota(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with(
+            "registry.npmjs.org/gadget/*",
+            json!({ "repository": "github:acme/gadget" }),
+        )
+        .with("api.github.com/repos/*", github(500, "MIT"))
+        .with("*", 404);
+    let (_, first) = member().await?;
+    let (_, second) = member().await?;
+    submit(&app, &first, "https://github.com/acme/widget")
+        .await
+        .assert_status(202);
+
+    let response = submit(&app, &second, "https://github.com/acme/gadget").await;
+
+    response.assert_too_many_requests().assert_header_present("retry-after");
+    assert_eq!(libraries().await?, 1);
+    assert_eq!(queued_on().await?, ["ondemand"]);
+    app.assert_database_count("submissions", 1).await;
+    Ok(())
+}
+
+/// Approval waives the star floor, so a repository that fails only that waits for the operator.
+#[laravel::test(app = hosted)]
+async fn a_named_repo_below_the_star_floor_waits_for_the_operator(app: Application) -> laravel::Result<()> {
+    let _http = named(github(10, "MIT"));
+    let (_, key) = member().await?;
+
+    let response = submit(&app, &key, "https://github.com/acme/widget").await;
+
+    response.assert_status(202);
+    assert_eq!(
+        response.json(),
+        json!({ "state": "pending_review", "libraryId": "/acme/widget" })
+    );
+    assert_eq!(libraries().await?, 0);
+    assert!(queued_on().await?.is_empty());
+    Ok(())
+}
+
+#[laravel::test(app = hosted)]
+async fn a_queued_repo_whose_library_was_removed_is_checked_again(app: Application) -> laravel::Result<()> {
+    let _http = named(github(500, "MIT"));
+    let (_, key) = member().await?;
+    submit(&app, &key, "https://github.com/acme/widget")
+        .await
+        .assert_status(202);
+    app.command("library:remove /acme/widget").await.assert_successful();
+
+    let response = submit(&app, &key, "https://github.com/acme/widget").await;
+
+    response.assert_status(202);
+    assert_eq!(response.json()["state"], "queued");
+    let library = Library::first_where(Library::slug.eq("/acme/widget"))
+        .await?
+        .expect("registered again");
+    let rows: Vec<(SubmissionState, Option<u64>)> = Submission::query()
+        .order_by(Submission::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|row| (row.state, row.library_id))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (SubmissionState::Failed, None),
+            (SubmissionState::Queued, Some(library.id))
+        ]
+    );
+    Ok(())
+}
+
+/// The pipeline never writes to submissions: a queued one reads as its library stands.
+#[laravel::test(app = hosted)]
+async fn the_list_shows_a_queued_repo_as_its_library_stands(app: Application) -> laravel::Result<()> {
+    let (user, key) = member().await?;
+    let licence = "licence none is not an OSI-approved licence we index";
+    for (name, library_state, state, generation, error) in [
+        ("served", LibraryState::Active, VersionState::Finalized, 1, None),
+        (
+            "broken",
+            LibraryState::Queued,
+            VersionState::Error,
+            0,
+            Some("no documentation files found"),
+        ),
+        (
+            "withdrawn",
+            LibraryState::Disallowed,
+            VersionState::Error,
+            0,
+            Some(licence),
+        ),
+        ("waiting", LibraryState::Queued, VersionState::Queued, 0, None),
+    ] {
+        let slug = format!("/acme/{name}");
+        let library =
+            create!(Library::factory() { slug: &slug, origin: LibraryOrigin::OnDemand, state: library_state }).await?;
+        create!(LibraryVersion::factory() { library: &library, state, generation, error: error.map(str::to_owned) })
+            .await?;
+        create!(Submission {
+            user_id: user.id,
+            repo_url: format!("https://github.com/acme/{name}"),
+            slug,
+            state: SubmissionState::Queued,
+            library_id: library.id,
+        })
+        .await?;
+    }
+    create!(Submission {
+        user_id: user.id,
+        repo_url: "https://github.com/acme/gone",
+        slug: "/acme/gone",
+        state: SubmissionState::Queued,
+    })
+    .await?;
+
+    let response = app.get("/api/v2/submissions").token(&key).await;
+
+    response.assert_ok();
+    let listed: Vec<(Value, Value, Value)> = response.json()["submissions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| (row["libraryId"].clone(), row["state"].clone(), row["reason"].clone()))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (json!("/acme/gone"), json!("failed"), json!("the library was removed")),
+            (json!("/acme/waiting"), json!("queued"), Value::Null),
+            (json!("/acme/withdrawn"), json!("rejected"), json!(licence)),
+            (
+                json!("/acme/broken"),
+                json!("failed"),
+                json!("no documentation files found")
+            ),
+            (json!("/acme/served"), json!("indexed"), Value::Null),
+        ]
+    );
+    Ok(())
+}
+
+/// The key route already needs such an account; the browser's form will call the same `submit`.
+#[laravel::test(app = hosted)]
+async fn a_github_account_younger_than_30_days_cannot_submit(_app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let young = create!(User::factory() { github_created_at: laravel::now().minus(10.days()) }).await?;
+
+    let answer = submissions::submit(&young, "https://github.com/acme/widget").await?;
+
+    assert_eq!(
+        answer,
+        Submitted::Rejected {
+            reason: "the GitHub account is not 30 days old yet".to_owned()
+        }
+    );
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+fn one_a_day() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_ENABLED", "true")
+        .with_env("QUEUE_CONNECTION", "database")
+        .with_env("LIMIT_SUBMISSIONS_PER_DAY", "1")
+        .create()
+}
+
+#[laravel::test(app = one_a_day)]
+async fn the_daily_quota_follows_the_github_account(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with("api.github.com/repos/*", github(3, "MIT"))
+        .with("*", 404);
+    let (user, key) = member().await?;
+    submit(&app, &key, "https://github.com/acme/one")
+        .await
+        .assert_status(202);
+    db::query!("DELETE FROM users WHERE id = {user.id}").statement().await?;
+
+    let again = create!(User::factory() { github_id: user.github_id }).await?;
+    let (key, _) = api_key::issue(&again, None).await?;
+
+    submit(&app, &key, "https://github.com/acme/two")
+        .await
+        .assert_too_many_requests();
+    let row = Submission::query().first_or_fail().await?;
+    assert_eq!(row.user_id, None, "a deleted account's submissions keep no user");
+    Ok(())
+}
+
+#[laravel::test(app = one_a_day)]
+async fn the_free_answers_spend_no_quota(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with("api.github.com/repos/*", github(3, "MIT"))
+        .with("*", 404);
+    create!(Library::factory() { slug: "/acme/there", repo_url: "https://github.com/acme/there" }).await?;
+    for (name, state, reason) in [
+        ("open", SubmissionState::PendingReview, None),
+        ("refused", SubmissionState::Rejected, Some("the repository is archived")),
+    ] {
+        create!(Submission {
+            repo_url: format!("https://github.com/acme/{name}"),
+            slug: format!("/acme/{name}"),
+            state,
+            reason: reason.map(str::to_owned),
+        })
+        .await?;
+    }
+    let (_, key) = member().await?;
+
+    submit(&app, &key, "acme/there").await.assert_ok();
+    submit(&app, &key, "acme/open").await.assert_status(202);
+    submit(&app, &key, "acme/refused").await.assert_unprocessable();
+
+    submit(&app, &key, "acme/new").await.assert_status(202);
+    submit(&app, &key, "acme/newer").await.assert_too_many_requests();
     Ok(())
 }

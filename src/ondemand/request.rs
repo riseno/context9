@@ -198,7 +198,7 @@ async fn remember(key: &str, lookup: &Lookup, by_name: bool, config: &OnDemand) 
 
 /// What stops a lookup that would queue a run: the pending cap, checked first so a full queue
 /// costs no quota, then one attempt against the caller's quota and everyone's.
-async fn admit(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
+pub(crate) async fn admit(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
     if pending_cap_reached(config).await? {
         return Ok(Some(Lookup::Busy));
     }

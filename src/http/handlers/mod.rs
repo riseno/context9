@@ -22,6 +22,8 @@ use crate::config::ondemand::OnDemand;
 use crate::ondemand::status;
 
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
+pub const KEY_REQUIRED_TEXT: &str =
+    "This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-….";
 
 /// An `/api/v2` error, rendered as `{"error": code, "message": text}` (see `src/app.rs`).
 #[derive(Debug, thiserror::Error, Status)]

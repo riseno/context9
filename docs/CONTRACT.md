@@ -142,7 +142,7 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
 | 401 | `unauthorized` | a `ctx9sk-` bearer key that is unknown or revoked; `WWW-Authenticate: Bearer` is set (see [Authentication](#authentication)) | `This API key is unknown or revoked. Send no key to call anonymously.` |
-| 401 | | `GET` or `POST /v2/submissions` without a key (the framework's body, `{"message": "Unauthenticated."}`) | `Unauthenticated.` |
+| 401 | `unauthorized` | `GET` or `POST /v2/submissions` without a key; `WWW-Authenticate: Bearer` is set | `This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-….` |
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
 | 404 | `not_found` | a `GET` to a path no route serves, in or out of `/api`, `/.well-known/` included (MCP clients take this 404 as "no OAuth") | `Endpoint not found. Use /mcp for MCP protocol communication.` (upstream's catch-all) |
 | 422 | `rejected` | `POST /v2/submissions` for a repository that cannot be indexed (see [Submissions](#submissions-ours)) | the reason |
@@ -248,13 +248,13 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 | `202` | `{"state": "queued", "libraryId": "/owner/name"}` | a registry names the GitHub repository: it is queued as an on-demand lookup would be ([above](#unknown-libraries-on-demand)), or was already |
 | `202` | `{"state": "pending_review", "libraryId": "/owner/name"}` | it waits for an operator, or already did |
 | `200` | `{"state": "existing", "libraryId": "/owner/name"}` | a library has the ID |
-| `401` | `{"message": "Unauthenticated."}` | no key; a refused `ctx9sk-` key is the `401 unauthorized` of [Authentication](#authentication) |
-| `422` | `{"error": "rejected", "message": "<reason>"}` | it cannot be indexed: on-demand's reasons ([above](#unknown-libraries-on-demand)), `the repository does not exist or is not public`, `it is not a repository URL, such as https://github.com/owner/name`, or the stored reason of a rejection in the last 30 days |
+| `401` | `unauthorized`, `WWW-Authenticate: Bearer` | no key (or a bearer token that is not a `ctx9sk-` key), or a refused key ([Authentication](#authentication)) |
+| `422` | `{"error": "rejected", "message": "<reason>"}` | it cannot be indexed: on-demand's reasons ([above](#unknown-libraries-on-demand)), `the repository does not exist or is not public`, `it is not a repository URL, such as https://github.com/owner/name`, `the GitHub account is not 30 days old yet`, or the stored reason of a rejection in the last 30 days |
 | `422` | `{"message", "errors": {"repoUrl": [...]}}` | `repoUrl` is missing or over 300 characters |
-| `429` | `rate_limited`, `Retry-After` | the user's `LIMIT_SUBMISSIONS_PER_DAY`, or the key's minute |
+| `429` | `rate_limited`, `Retry-After` | the GitHub account's `LIMIT_SUBMISSIONS_PER_DAY`, the key's minute, or, for a repository a registry names, the on-demand quota |
 | `503` | `busy`, `Retry-After` | 200 submissions wait for review, `ONDEMAND_MAX_PENDING` is reached, or the GitHub API did not answer; nothing is kept |
 
-`GET /api/v2/submissions` answers the caller's own newest 50: `{"submissions": [{"repoUrl", "libraryId", "state", "reason", "createdAt"}]}`, `state` being `queued`, `pending_review`, `approved`, `rejected`, `indexed` or `failed`.
+`GET /api/v2/submissions` answers the caller's own newest 50: `{"submissions": [{"repoUrl", "libraryId", "state", "reason", "createdAt"}]}`, `state` being `queued`, `pending_review`, `approved`, `rejected`, `indexed` or `failed`. A queued or approved submission shows its library's state: `indexed` once served, `failed` (with the reason) when its first run failed or the library was removed, `rejected` when it was withdrawn.
 
 ## Refreshing a library (ours)
 

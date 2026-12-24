@@ -9,7 +9,7 @@ use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::config::production::Production;
-use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
+use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware, record_client_network};
 use crate::models::User;
 use crate::routes;
@@ -64,6 +64,19 @@ pub fn configure() -> ApplicationBuilder {
                         },
                     );
                     Some((status, page).into_response())
+                }
+            });
+            // A guest on a keyed API route gets the framework's `{"message"}`; the API answers
+            // every error as `{"error", "message"}`.
+            errors.respond(|response, error, request| {
+                match response.status() == StatusCode::UNAUTHORIZED
+                    && request.path().starts_with("/api/")
+                    && !error.is::<ApiError>()
+                {
+                    true => response
+                        .with_body(error_body("unauthorized", KEY_REQUIRED_TEXT))
+                        .with_header("WWW-Authenticate", "Bearer"),
+                    false => response,
                 }
             });
         })

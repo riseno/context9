@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use super::{busy, error_body, rate_limited};
-use crate::models::{Submission, User};
+use crate::models::User;
 use crate::submissions::{self, Submitted};
 
 /// The largest submission body: a 300-character URL fits many times over.
@@ -34,13 +34,9 @@ pub async fn store(
     })
 }
 
-/// `GET /api/v2/submissions`: the caller's own, newest first.
+/// `GET /api/v2/submissions`: the caller's own, newest first, as their libraries stand.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
-    let submissions: Vec<Value> = Submission::query()
-        .filter(Submission::user_id.eq(user.id))
-        .order_by(Submission::id.desc())
-        .limit(LISTED)
-        .get()
+    let submissions: Vec<Value> = submissions::listed(&user, LISTED)
         .await?
         .into_iter()
         .map(|submission| {
