@@ -1,0 +1,145 @@
+use std::fmt;
+use std::net::IpAddr;
+
+use laravel::config::database::Source;
+use laravel::config::{Config, Section};
+
+use super::ingest::Ingest;
+use super::ondemand::OnDemand;
+
+/// What a hosted server needs beyond a local one.
+#[derive(Clone, Section)]
+pub struct Production {
+    /// The proxies whose `X-Forwarded-For` is believed, as addresses or CIDRs; empty trusts none.
+    #[env("TRUSTED_PROXIES", separator = ",")]
+    pub trusted_proxies: Vec<String>,
+    /// The GitHub ids of the operators.
+    #[env("OPERATOR_GITHUB_IDS", separator = ",")]
+    pub operator_github_ids: Vec<String>,
+    /// The bearer token for the metrics endpoint; empty turns it off.
+    #[env("METRICS_TOKEN", default = "")]
+    pub metrics_token: String,
+    /// Where operator alerts are posted; empty turns them off.
+    #[env("ALERT_WEBHOOK_URL", default = "")]
+    pub alert_webhook_url: String,
+}
+
+/// Every field but the metrics token and the webhook URL, whose path is often its secret.
+impl fmt::Debug for Production {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Production")
+            .field("trusted_proxies", &self.trusted_proxies)
+            .field("operator_github_ids", &self.operator_github_ids)
+            .field("metrics_token", &"[redacted]")
+            .field("alert_webhook_url", &"[redacted]")
+            .finish()
+    }
+}
+
+/// What makes the environment unsafe to host, one line each naming its variable; empty when
+/// nothing does. Never includes a secret's value.
+pub fn problems(config: &Config) -> Vec<String> {
+    let app = &config.app;
+    let on_demand = config.section::<OnDemand>();
+    let proxies = &config.section::<Production>().trusted_proxies;
+    let admin_token = &config.section::<Ingest>().admin_token;
+    let mut problems = Vec::new();
+
+    if app.key.as_deref().is_none_or(str::is_empty) {
+        problems.push("`APP_KEY` is empty: generate one with `context9-server key:generate --show`.".to_owned());
+    }
+    if app.debug {
+        problems.push(
+            "`APP_DEBUG` is true: an error page would show anyone the error, the route and the request.".to_owned(),
+        );
+    }
+    if database_password(config) == Some("password") {
+        problems.push(
+            "`DATABASE_URL` has the example's password `password`: give the database a generated one.".to_owned(),
+        );
+    }
+    if on_demand.enabled && on_demand.github_token.is_empty() {
+        problems.push(
+            "`GITHUB_TOKEN` is empty while `ONDEMAND_ENABLED` is true: the GitHub API allows 5,000 requests an hour \
+             with a token, 60 without, and past them on-demand lookups answer busy; set a token with no scopes."
+                .to_owned(),
+        );
+    }
+    if !admin_token.is_empty() && admin_token.chars().count() < 32 {
+        problems.push(
+            "`INGEST_ADMIN_TOKEN` is shorter than 32 characters: set a random one of 32 or more, or leave it empty \
+             to turn the admin routes off."
+                .to_owned(),
+        );
+    }
+    if on_demand.enabled && proxies.is_empty() {
+        problems.push(
+            "`TRUSTED_PROXIES` is empty while `ONDEMAND_ENABLED` is true: every caller would arrive with Caddy's \
+             address and share one on-demand quota; set Caddy's network, such as `172.30.0.0/24`."
+                .to_owned(),
+        );
+    }
+    let malformed: Vec<String> = proxies
+        .iter()
+        .filter(|proxy| !is_address_or_network(proxy))
+        .map(|proxy| format!("`{proxy}`"))
+        .collect();
+    if !malformed.is_empty() {
+        problems.push(format!(
+            "`TRUSTED_PROXIES` holds {}, not an address or CIDR: list Caddy's network, such as `172.30.0.0/24`; \
+             `*` would let a caller that reaches the server without Caddy choose its own address.",
+            malformed.join(", ")
+        ));
+    }
+    if config.session.secure == Some(false) {
+        problems.push(
+            "`SESSION_SECURE_COOKIE` is false: browsers would send the session cookie over plain HTTP.".to_owned(),
+        );
+    }
+    if !app.url.starts_with("https://") {
+        problems.push(
+            "`APP_URL` does not start with `https://`: links would be plain HTTP and the session cookie would not \
+             be HTTPS-only."
+                .to_owned(),
+        );
+    }
+    problems
+}
+
+/// The problems that stop this process from starting: the server, the queue worker or the
+/// scheduler in production. Every other command, `config:check` and `migrate` among them, runs.
+pub fn refusal(config: &Config, arguments: &[impl AsRef<str>]) -> Vec<String> {
+    let command = arguments
+        .iter()
+        .map(AsRef::as_ref)
+        .find(|argument| !argument.starts_with('-'));
+    let keeps_running =
+        command.is_none_or(|command| matches!(command, "serve" | "queue:work" | "schedule:work" | "schedule:run"));
+    if config.app.env.is_production() && keeps_running {
+        problems(config)
+    } else {
+        Vec::new()
+    }
+}
+
+fn database_password(config: &Config) -> Option<&str> {
+    let database = &config.database;
+    let Source::Url(url) = &database.connections.get(&database.default)?.source else {
+        return None;
+    };
+    let authority = url.split_once("://")?.1.split(['/', '?', '#']).next()?;
+    let (credentials, _) = authority.rsplit_once('@')?;
+    Some(credentials.split_once(':')?.1)
+}
+
+/// What `try_trust_proxies` accepts, but `*`.
+fn is_address_or_network(proxy: &str) -> bool {
+    let Some((address, bits)) = proxy.split_once('/') else {
+        return proxy.parse::<IpAddr>().is_ok();
+    };
+    match (address.parse::<IpAddr>(), bits.parse::<u8>()) {
+        (Ok(IpAddr::V4(_)), Ok(bits)) => bits <= 32,
+        (Ok(IpAddr::V6(_)), Ok(bits)) => bits <= 128,
+        _ => false,
+    }
+}

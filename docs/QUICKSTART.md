@@ -139,7 +139,15 @@ Operator controls:
 - A found repository URL must be plain https on a host name: one with a port, an IP address or user info is refused.
 - `library:remove` takes out anything already added.
 
-Set `GITHUB_TOKEN` (a token without scopes is enough) to raise the GitHub API from 60 requests an hour per server to 5000. Without it, once the hour's budget is spent, a lookup that needs the API to weigh, search or check a repository is to be tried again (`503 busy`) until the budget is back. The token is sent only to `api.github.com`.
+### GitHub token
+
+On-demand lookups ask the GitHub API to weigh, search and check repositories. Without `GITHUB_TOKEN` the API allows 60 requests an hour per server address; with a token, 5,000 an hour per token (each answer's `x-ratelimit-remaining` header says what is left). A name several registries know costs about 3 calls, one per repository they name. A lookup the API could not answer (out of requests, a 5xx, a timeout) is `Busy`: the caller is told to try again (`503 busy`) and nothing is remembered, so a name is never stored as unknown because GitHub was out of requests (`88e1599`). The token is sent only to `api.github.com`.
+
+Give it **no scopes** (public repositories only): a scoped token would let `precheck` see private repositories its owner can read. In production (`APP_ENV=production`) with `ONDEMAND_ENABLED=true`, an empty `GITHUB_TOKEN` stops the server, the worker and the scheduler from starting.
+
+### Production checks
+
+`context9-server config:check` (`laravel config:check` while developing) lists what makes the environment unsafe to host, one line per problem naming its variable, and exits 1 while it lists anything: an empty `APP_KEY`; `APP_DEBUG=true`; the example's `password` in `DATABASE_URL`; an empty `GITHUB_TOKEN` or `TRUSTED_PROXIES` while `ONDEMAND_ENABLED=true` (without a trusted proxy every caller arrives with Caddy's address and shares one quota); a `TRUSTED_PROXIES` entry that is not an address or CIDR, `*` among them (a caller that reaches the server without Caddy would choose its own address); an `INGEST_ADMIN_TOKEN` shorter than 32 characters; `SESSION_SECURE_COOKIE=false`; an `APP_URL` that is not `https://`. With `APP_ENV=production`, the server, `queue:work`, `schedule:work` and `schedule:run` print the problems and refuse to start while there is any; other commands, `migrate` and `config:check` among them, run. A `local` or `testing` environment is never refused.
 
 ### Feedback
 

@@ -22,9 +22,7 @@ fn app_with_test_route() -> Application {
 
 fn trusted() -> Application {
     app::testing::configure()
-        .with_middleware(|middleware, _| {
-            middleware.trust_proxies(["172.18.0.0/16"]);
-        })
+        .with_env("TRUSTED_PROXIES", "172.18.0.0/16")
         .with_routing(|routing, _| {
             routing.routes(|route| {
                 route.middleware(record_client_network).group(|route| {

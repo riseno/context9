@@ -2,6 +2,7 @@ mod eval;
 mod feedback;
 mod inspire;
 mod library;
+mod ops;
 
 use laravel::schedule::{self, Schedule};
 use laravel::time::ToSpan;

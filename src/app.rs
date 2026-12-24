@@ -7,6 +7,7 @@ use laravel::rate_limit::TooManyAttempts;
 use laravel::{Application, inertia, model};
 use serde_json::json;
 
+use crate::config::production::Production;
 use crate::http::handlers::{ApiError, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware, record_client_network};
 use crate::models::User;
@@ -63,12 +64,12 @@ pub fn configure() -> ApplicationBuilder {
                 }
             });
         })
-        .with_middleware(|middleware, _| {
-            if let Ok(proxies) = std::env::var("TRUSTED_PROXIES")
-                && !proxies.is_empty()
-            {
-                let cidrs: Vec<&str> = proxies.split(',').map(str::trim).collect();
-                middleware.trust_proxies(cidrs);
+        .with_middleware(|middleware, config| {
+            let proxies = &config.section::<Production>().trusted_proxies;
+            if !proxies.is_empty() {
+                // A malformed list trusts no proxy instead of panicking, so `config:check` can
+                // name it and a production start refuses it.
+                let _ = middleware.try_trust_proxies(proxies);
             }
 
             middleware.web(|web| {
