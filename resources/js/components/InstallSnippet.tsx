@@ -8,13 +8,22 @@ interface Props {
 }
 
 export default function InstallSnippet({ name, hint, config }: Props) {
-    const [copied, setCopied] = useState(false);
+    const [label, setLabel] = useState('Copy');
 
     function copy() {
-        void navigator.clipboard.writeText(config).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        });
+        const show = (text: string) => {
+            setLabel(text);
+            setTimeout(() => setLabel('Copy'), 2000);
+        };
+        // Browsers offer the clipboard only to secure pages (HTTPS or localhost).
+        if (!('clipboard' in navigator)) {
+            show('Copy failed');
+            return;
+        }
+        navigator.clipboard.writeText(config).then(
+            () => show('Copied'),
+            () => show('Copy failed'),
+        );
     }
 
     return (
@@ -22,7 +31,7 @@ export default function InstallSnippet({ name, hint, config }: Props) {
             <div className="flex items-baseline justify-between gap-4">
                 <h3 className="font-medium">{name}</h3>
                 <button type="button" onClick={copy} className="text-sm text-muted hover:text-ink">
-                    <span aria-live="polite">{copied ? 'Copied' : 'Copy'}</span>
+                    <span aria-live="polite">{label}</span>
                     <span className="sr-only"> the {name} configuration</span>
                 </button>
             </div>

@@ -71,6 +71,14 @@ async fn home_has_stats_and_client_snippets(app: Application) -> laravel::Result
 async fn takedown_page_shows_the_policy_text(app: Application) {
     let policy = include_str!("../docs/TAKEDOWN.md");
     assert!(policy.starts_with("# Takedown policy\n"), "the policy's first heading");
+    // `Takedown.tsx` renders `#`/`##`, paragraphs, `-` lists and `code`; anything else would show raw.
+    for markdown in ["](", "**", "###"] {
+        assert!(!policy.contains(markdown), "Takedown.tsx does not render `{markdown}`");
+    }
+    assert!(
+        !policy.lines().any(|line| line.trim_start().starts_with("1.")),
+        "Takedown.tsx does not render numbered lists"
+    );
 
     app.get("/takedown")
         .await
@@ -110,15 +118,15 @@ async fn shared_props_hide_everything_but_the_login(app: Application) -> laravel
     Ok(())
 }
 
-/// Every web response sets the session and XSRF cookies, so no shared cache may keep one: a guest's
-/// browser keeps the home page a minute, and a signed-in user's page is not kept.
+/// Every web response sets the session and XSRF cookies, so no shared cache may keep one, and a
+/// guest's browser asks again before each reuse, so a notice or a login shows at once.
 #[laravel::test]
-async fn home_is_cacheable(app: Application) -> laravel::Result<()> {
+async fn a_guests_home_is_private_and_revalidated(app: Application) -> laravel::Result<()> {
     app.get("/")
         .await
         .assert_ok()
         .assert_header_present("set-cookie")
-        .assert_header("cache-control", "private, max-age=60");
+        .assert_header("cache-control", "private, no-cache");
 
     let user = User::factory().create().await?;
     app.get("/")

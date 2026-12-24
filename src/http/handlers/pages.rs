@@ -39,13 +39,14 @@ struct Client {
 }
 
 /// `GET /`: what is served, a search, and how to connect each client. Every web response sets the
-/// session and XSRF cookies, so only a guest's own browser may keep it, for a minute.
+/// session and XSRF cookies, so only a guest's own browser may keep it, and only to revalidate: a
+/// kept copy would hide a notice flashed for this page and the login a guest has since made.
 pub async fn home(user: Option<Authenticated<User>>) -> laravel::Result<Page> {
     let stats = cache::remember("pages:stats", 5.minutes(), served).await?;
     let page = inertia::render("Home", props! { stats, clients => clients() });
 
     Ok(match user {
-        None => page.with_header("cache-control", "private, max-age=60"),
+        None => page.with_header("cache-control", "private, no-cache"),
         Some(_) => page,
     })
 }
