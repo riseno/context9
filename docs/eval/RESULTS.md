@@ -72,6 +72,7 @@ B0 is the unmodified retrieval on the first corpus, B1 the same retrieval once d
 | 2026-12-24 | M4 review H2 | B1 | holdout | hit@5 / MRR / code@10 | 0.857 / 0.715 / 0.385 | 0.857 / 0.706 / 0.769 | same |
 | 2026-12-24 | M4 review M1 | B1, no embeddings server (`EMBEDDINGS_URL=http://127.0.0.1:9/v1`) | all | answered / hit@5 / MRR / code@10 | 22 of 127 (105 end in the embedding's error, now scored as misses) / 0.094 / 0.085 / 0.037 (full text needs every word) | 127 of 127 / 0.622 / 0.447 / 0.550 (any word, best match first); tune 0.623 / 0.432, holdout 0.619 / 0.520 | `eval:run --out eval/runs/fix-m1-fallback-or.json`, and `fix-m1-fallback-and.json` with the fallback's query as before |
 | 2026-12-24 | M4 review M1 | B1 | all | returned lists equal to the run before | — | 127 / 127: with a query embedding, full text still needs every word (ORing it there lowers MRR to 0.664, the review measured) | `eval:run --out eval/runs/fix-m1-normal.json`, compared per question |
+| 2026-12-24 | M4 review M2 | resolve fixtures of 2026-12-24 | ranking, operator-vs-ondemand | resolve_top1 | 12/12 | 12/12; an operator library titled after another library is now listed after the one whose ID is the name, and no longer stops its lookup (`tests/retrieval.rs`, `tests/ondemand_resolve.rs`) | `cargo test --test eval_resolve_rank -- --nocapture` |
 
 ## Runs
 

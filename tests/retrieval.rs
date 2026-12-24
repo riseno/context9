@@ -123,6 +123,20 @@ async fn resolve_ranks_by_trust_before_an_owner_title(_app: Application) -> lara
     Ok(())
 }
 
+/// The review's M2: an operator library's title is its owner's text, so one titled "React" is
+/// listed after the library whose ID is react, whatever their stars and origins.
+#[laravel::test]
+async fn an_owner_title_never_outranks_the_library_its_id_names(_app: Application) -> laravel::Result<()> {
+    listed("/acme/widget", "React", 3, 50, LibraryOrigin::Operator).await?;
+    listed("/facebook/react", "react", 240_000, 1200, LibraryOrigin::OnDemand).await?;
+
+    let results = retrieval::resolve_libraries("react", "hooks", 10).await?;
+
+    let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+    assert_eq!(ids, ["/facebook/react", "/acme/widget"]);
+    Ok(())
+}
+
 /// An active library serving `snippets`, with its trust score computed.
 async fn listed(slug: &str, title: &str, stars: i64, snippets: i64, origin: LibraryOrigin) -> laravel::Result<()> {
     let library = create!(Library::factory() { slug, title, stars, origin, state: LibraryState::Active }).await?;

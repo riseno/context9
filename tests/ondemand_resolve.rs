@@ -129,6 +129,24 @@ async fn a_fuzzy_neighbour_does_not_suppress_the_lookup(app: Application) -> lar
     Ok(())
 }
 
+/// The review's M2: an operator library only titled like the name does not stop its lookup.
+#[laravel::test(app = enabled)]
+async fn an_owner_title_does_not_stop_the_lookup(app: Application) -> laravel::Result<()> {
+    served("/acme/gadget", "widget").await?;
+    let _http = registries();
+    let _workflows = workflow::fake();
+
+    let text = resolve_text(&app, "widget", HOME).await["content"][0]["text"].clone();
+
+    let text = text.as_str().unwrap();
+    assert!(text.contains("/acme/widget is being indexed"), "{text}");
+    assert!(
+        text.find("/acme/widget") < text.find("/acme/gadget"),
+        "the library the name is first: {text}"
+    );
+    Ok(())
+}
+
 #[laravel::test(app = enabled)]
 async fn ranking_is_not_polluted(app: Application) -> laravel::Result<()> {
     served("/acme/widget-extra", "widget-extra").await?;

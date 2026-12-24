@@ -10,9 +10,10 @@ pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
 const RANKED: i64 = 50;
 
 /// Active libraries with a served default version whose title or slug resembles `library_name`:
-/// first the ones the name matches (`name::is_match`), within that operator libraries before
-/// on-demand ones, then by trust score, then by how much the title or slug resembles the name.
-/// Stars count only through the trust score.
+/// first the ones whose ID the name is (`name::names_id`), then the ones whose title it is, as a
+/// title is its owner's text and must not outrank the library of that name; within each, operator
+/// libraries before on-demand ones, then by trust score, then by how much the title or slug
+/// resembles the name. Stars count only through the trust score.
 // ponytail: ignores `query`; rank by snippet relevance once names often tie.
 pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> laravel::Result<Vec<SearchResult>> {
     let name = library_name.trim().to_lowercase();
@@ -41,12 +42,16 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
         .iter()
         .map(|row| {
             let result = search_result(row)?;
-            let unmatched = !name::is_match(library_name, &result.title, &result.id);
+            let tier = match () {
+                _ if name::names_id(library_name, &result.id) => 0,
+                _ if name::is_match(library_name, &result.title, &result.id) => 1,
+                _ => 2,
+            };
             let on_demand = row.try_get::<LibraryOrigin>("origin")? == LibraryOrigin::OnDemand;
             let similarity: f32 = row.try_get("score")?;
             let id: u64 = row.try_get("id")?;
             Ok((
-                (unmatched, on_demand),
+                (tier, on_demand),
                 result.trust_score.unwrap_or(-1.0),
                 similarity,
                 id,
@@ -64,8 +69,8 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     Ok(ranked.into_iter().map(|(.., result)| result).collect())
 }
 
-/// [`resolve_libraries`], and unless an operator's library is exactly the name (`name::is_match`),
-/// an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the
+/// [`resolve_libraries`], and unless an operator's library has the name as its ID (`name::names_id`;
+/// a title is the owner's), an on-demand lookup: a library on its way is listed first as `initial` (or `error`), with the
 /// wait in its description and `totalSnippets` -1; a served library the name resolves to is listed
 /// first. Any other lookup (nothing found, refused, over quota, the pending cap reached) lists only
 /// the libraries the name is: a near name such as `laravel-aws` for `laravel-gcp` would read as the
@@ -110,13 +115,13 @@ pub async fn resolve_with_on_demand(
     Ok((results, lookup))
 }
 
-/// Whether one of `results` is an operator's library that is exactly `library_name`. An on-demand
-/// one is no such answer: its name is looked up again, which costs nothing while an earlier lookup
-/// is remembered.
+/// Whether one of `results` is an operator's library whose ID is `library_name`. An on-demand one
+/// is no such answer: its name is looked up again, which costs nothing while an earlier lookup is
+/// remembered.
 async fn operator_named(library_name: &str, results: &[SearchResult]) -> laravel::Result<bool> {
     let named: Vec<&str> = results
         .iter()
-        .filter(|result| name::is_match(library_name, &result.title, &result.id))
+        .filter(|result| name::names_id(library_name, &result.id))
         .map(|result| result.id.as_str())
         .collect();
     if named.is_empty() {
