@@ -158,7 +158,7 @@ pub async fn query_context_tuned(
     let (version_id, candidates) = (served.id, tuning.candidates);
     // Reads the served generation in the snippets' snapshot: `served.generation`, read before the
     // embedding call, may have been replaced and deleted by a re-index since.
-    // ponytail: exact vector scan of the version (no ANN index), ~250 ms at 100k snippets (docs/spikes/retrieval-latency.md); add HNSW past ~50k.
+    // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval on the real corpus (docs/spikes/retrieval-latency.md), so measure it again past 100k snippets of real text.
     let rows = db::query!(
         "WITH vec AS (
              SELECT id, rank() OVER (ORDER BY distance) AS r FROM (

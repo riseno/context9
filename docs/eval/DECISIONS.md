@@ -49,3 +49,15 @@ The gate wanted +0.03 hit@5 or MRR at no more than 1,000 ms on p95. With time to
 
 Measure again with a GPU or a much smaller cross-encoder (the latency is the blocker on this hardware), or when a version reaches 104,530 snippets (ten times django's) or any library's version passes 50,000, as the fused ranking's misses then grow with the corpus.
 
+## HNSW: not added (Task 16)
+
+The numbers are in `docs/spikes/retrieval-latency.md`. Against Decision 11's gate:
+
+| Condition | Bench (random vectors, one version) | Real corpus (B1, django's 10,453 snippets the largest version) |
+| --- | --- | --- |
+| p95 at least halved | yes: 246 → 14 ms at 100k, 1,565 → 20 ms at 300k (`psql`) | no: eval p95 783 → 464 ms (1.7 times), as the query embedding takes most of a call |
+| top-50 recall at least 0.95 | no: 0.000 to 0.040, an artefact of uniform random vectors | yes: 0.997 over 50 django queries |
+| the eval not lower | — | no: hit@5 0.874 → 0.866, MRR 0.737 → 0.729, all of it django (0.667 / 0.552 → 0.600 / 0.487) |
+
+Not met, so nothing in `src/` changed but the `ponytail:` comment in `search.rs`, which now names the measured ceiling. The index would also cost a build per re-index (22 s for the eval's 12,698 rows; 42 minutes for 300,000 with 256 MB of build memory, more than the Docker VM can spare) and, as one index over every version, a filtered scan that `hnsw.max_scan_tuples` (20,000) can cut short for a small version in a large table. Measure again, with the eval, once a version passes 100,000 snippets of real text (ten times django's).
+

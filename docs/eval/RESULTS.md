@@ -31,6 +31,8 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-24 | 14 (P9) | B1 | all 12 libraries | re-index time | 57 s (without) | 4,376 s (with): removed, `DECISIONS.md` | `library:reindex <slug> --sync` per library |
 | 2026-12-24 | 15 (P8) | B1 | all / tune / holdout | MRR | 0.737 / 0.741 / 0.715 (without) | 0.668 / 0.640 / 0.807 (bge-reranker-base, 60 s timeout); p95 1,054 → 21,766 ms: dropped, `DECISIONS.md` | `RERANK_ENABLED=true RERANK_TIMEOUT_MS=60000 eval:run --out eval/runs/t15-with.json` |
 | 2026-12-24 | 15 (P8) | B1 | all | hit@5 / MRR, p95 | 0.874 / 0.737, 1,054 ms | 0.874 / 0.737, 2,686 ms (default 1.5 s timeout: every call times out, the order is kept) | `RERANK_ENABLED=true eval:run --out eval/runs/t15-with-1500ms.json` |
+| 2026-12-24 | 16 (P10) | bench, one version | 100k / 300k snippets | exact vs HNSW p95 (`psql`) | 246 / 1,565 ms | 14 / 20 ms; top-50 recall 0.016 / 0.000 on random vectors: not added, `DECISIONS.md` | `docs/spikes/retrieval-latency.md` |
+| 2026-12-24 | 16 (P10) | B1 | all | hit@5 / MRR, p95 | 0.874 / 0.737, 783 ms (exact) | 0.866 / 0.729, 464 ms (HNSW; django's recall 0.997) | `eval:run --out eval/runs/t16-hnsw.json` with the index, `t16-exact.json` without |
 
 ## Runs
 
