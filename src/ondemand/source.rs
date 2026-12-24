@@ -28,8 +28,19 @@ pub enum Source {
     },
 }
 
+/// What [`resolve_among`] found for a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Resolved {
+    Found(Source),
+    /// Everyone asked answered, and nothing they named is the library.
+    Unknown,
+    /// Nothing found, but a registry or the GitHub API did not answer (a rate limit, a 5xx, a
+    /// timeout, DNS), so the library may well be there.
+    Unanswered,
+}
+
 /// Where the library `name` is: [`resolve_among`] every registry.
-pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
+pub async fn resolve(name: &str) -> laravel::Result<Resolved> {
     resolve_among(name, &Registry::ALL).await
 }
 
@@ -38,9 +49,10 @@ pub async fn resolve(name: &str) -> laravel::Result<Option<Source>> {
 /// name on an allowed host, the one [`pick`] picks. With none, the llms.txt of the
 /// homepage when one registry alone knows the name; and only for a name no registry knows, a
 /// GitHub search hit. A registry that fails or is still asking at half the time counts as one
-/// that does not know the name, so the stars of what the others named are read in the rest.
-/// Reads only: nothing is stored here.
-pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Option<Source>> {
+/// that does not know the name, so the stars of what the others named are read in the rest; but
+/// when nothing is found, any registry or GitHub API call that did not answer makes the answer
+/// [`Resolved::Unanswered`]. Reads only: nothing is stored here.
+pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Result<Resolved> {
     let config = OnDemand::current();
     let bound = Duration::from_secs(config.resolve_seconds);
     let started = Instant::now();
@@ -49,32 +61,44 @@ pub async fn resolve_among(name: &str, registries: &[Registry]) -> laravel::Resu
     let answers = task::map(registries.iter().copied(), registries.len().max(1), async |registry| {
         let half_left = (started + bound / 2).saturating_duration_since(Instant::now());
         let lookup = task::timeout(half_left, registry::lookup(registry, name)).await;
-        Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok).flatten())
+        Ok::<_, laravel::Error>(lookup.ok().and_then(Result::ok))
     })
     .await?;
-    let found: Vec<Found> = answers.into_iter().flatten().collect();
+    let registries_answered = answers.iter().all(Option::is_some);
+    let miss = |answered: bool| match answered {
+        true => Resolved::Unknown,
+        false => Resolved::Unanswered,
+    };
+    let found: Vec<Found> = answers.into_iter().flatten().flatten().collect();
     let candidates = candidates(name, &found, &config);
     if !candidates.is_empty() {
-        let candidates = with_stars(candidates, left).await?;
-        return Ok(pick(candidates, config.min_stars_search).map(|clone_url| Source::Git {
-            clone_url,
-            found_via: FoundVia::Registry,
-        }));
+        let (candidates, stars_read) = with_stars(candidates, left).await?;
+        return Ok(match pick(candidates, config.min_stars_search) {
+            Some(clone_url) => Resolved::Found(Source::Git {
+                clone_url,
+                found_via: FoundVia::Registry,
+            }),
+            None => miss(registries_answered && stars_read),
+        });
     }
     if let [only] = found.as_slice() {
         let homepage = only.homepage.as_deref().unwrap_or_default();
         if let Ok(Some(url)) = task::timeout(left(), llms_txt(homepage)).await {
-            return Ok(Some(Source::Llmstxt { url }));
+            return Ok(Resolved::Found(Source::Llmstxt { url }));
         }
     }
     if !found.is_empty() {
-        return Ok(None);
+        return Ok(miss(registries_answered));
     }
     let search = task::timeout(left(), github_search(name, config.min_stars_search)).await;
-    Ok(search.ok().and_then(Result::ok).flatten().map(|clone_url| Source::Git {
-        clone_url,
-        found_via: FoundVia::Search,
-    }))
+    Ok(match search {
+        Ok(Ok(Some(clone_url))) => Resolved::Found(Source::Git {
+            clone_url,
+            found_via: FoundVia::Search,
+        }),
+        Ok(Ok(None)) => miss(registries_answered),
+        _ => Resolved::Unanswered,
+    })
 }
 
 /// A repository a registry names, as [`pick`] weighs it.
@@ -111,14 +135,19 @@ fn candidates(name: &str, found: &[Found], config: &OnDemand) -> Vec<Candidate> 
     candidates
 }
 
-/// Each candidate's stars from its host; a repository the host does not have is left out.
-async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> laravel::Result<Vec<Candidate>> {
+/// Each candidate's stars from its host, and whether every host answered; a repository the host
+/// does not have is left out.
+async fn with_stars(
+    candidates: Vec<Candidate>,
+    left: impl Fn() -> Duration,
+) -> laravel::Result<(Vec<Candidate>, bool)> {
     let records = task::map(candidates.iter(), candidates.len(), async |candidate| {
         let found = task::timeout(left(), host::find(&candidate.url)).await;
         Ok::<_, laravel::Error>(found.ok().and_then(Result::ok))
     })
     .await?;
-    Ok(candidates
+    let answered = records.iter().all(Option::is_some);
+    let candidates = candidates
         .into_iter()
         .zip(records)
         .filter_map(|(candidate, record)| match record {
@@ -129,7 +158,8 @@ async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> 
             }),
             None => Some(candidate),
         })
-        .collect())
+        .collect();
+    Ok((candidates, answered))
 }
 
 /// A repository named like the package is weighed before others with more stars, but never

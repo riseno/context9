@@ -1,7 +1,7 @@
 mod support;
 
 use app::ingest::register;
-use app::ondemand::source::{self, Source};
+use app::ondemand::source::{self, Resolved, Source};
 use laravel::testing::prelude::*;
 use support::resolve::{self, fake_registries};
 
@@ -19,9 +19,9 @@ async fn source_cases_report_correct_wrong_none(_app: Application) -> laravel::R
     for case in resolve::cases(&["source"]) {
         let http = fake_registries(&case.name);
         let picked = match source::resolve(&case.name).await? {
-            Some(Source::Git { clone_url, .. }) => Some(register::parse_repo(&clone_url)?.slug),
-            Some(Source::Llmstxt { url }) => Some(url),
-            None => None,
+            Resolved::Found(Source::Git { clone_url, .. }) => Some(register::parse_repo(&clone_url)?.slug),
+            Resolved::Found(Source::Llmstxt { url }) => Some(url),
+            Resolved::Unknown | Resolved::Unanswered => None,
         };
         let calls = http
             .sent()

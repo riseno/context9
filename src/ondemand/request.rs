@@ -18,7 +18,7 @@ use crate::ingest::host::{self, Host};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
 use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
-use crate::ondemand::source::{self, Source};
+use crate::ondemand::source::{self, Resolved, Source};
 use crate::ondemand::status::{self, Status};
 use crate::ondemand::{name, policy};
 use crate::workflows::IndexLibraryVersion;
@@ -47,7 +47,8 @@ pub enum Lookup {
     Throttled {
         retry_after_seconds: u64,
     },
-    /// `ONDEMAND_MAX_PENDING` runs are already queued or indexing.
+    /// Not now, and nothing remembered: `ONDEMAND_MAX_PENDING` runs are already queued or indexing,
+    /// or a registry or the GitHub API did not answer.
     Busy,
 }
 
@@ -88,9 +89,14 @@ pub async fn request_by_name(name: &str) -> laravel::Result<Lookup> {
         return Ok(stopped);
     }
     let lookup = match source::resolve(name).await? {
-        Some(Source::Git { clone_url, found_via }) => add(LibraryKind::Git, &clone_url, 0, found_via, &config).await?,
-        Some(Source::Llmstxt { url }) => add(LibraryKind::Llmstxt, &url, 0, FoundVia::Registry, &config).await?,
-        None => Lookup::Unknown,
+        Resolved::Found(Source::Git { clone_url, found_via }) => {
+            add(LibraryKind::Git, &clone_url, 0, found_via, &config).await?
+        }
+        Resolved::Found(Source::Llmstxt { url }) => {
+            add(LibraryKind::Llmstxt, &url, 0, FoundVia::Registry, &config).await?
+        }
+        Resolved::Unknown => Lookup::Unknown,
+        Resolved::Unanswered => Lookup::Busy,
     };
     remember(&key, &lookup, true, &config).await?;
     Ok(lookup)
@@ -348,7 +354,7 @@ async fn add(
 /// pipeline would refuse. No licence (or GitHub's `NOASSERTION`) leaves the licence to the cloned
 /// file, and the size to the clone's own cap, as GitHub's `size` is the whole history. A failed
 /// API call (60 an hour without `GITHUB_TOKEN`) proves nothing: the pipeline still checks the
-/// cloned licence file, but a star floor it cannot check adds nothing.
+/// cloned licence file, but a star floor it cannot check is tried again later.
 async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
         return None;
@@ -356,7 +362,7 @@ async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup>
     let meta = match host::find(clone_url).await {
         Ok(Some(meta)) => meta,
         Ok(None) => return Some(Lookup::Unknown),
-        Err(_) if min_stars > 0 => return Some(Lookup::Unknown),
+        Err(_) if min_stars > 0 => return Some(Lookup::Busy),
         Err(_) => return None,
     };
     let reason = match meta.license.as_deref() {

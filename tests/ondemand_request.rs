@@ -309,6 +309,37 @@ async fn unknown_is_remembered(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// The re-review's R1: a GitHub API out of requests, or a registry that did not answer, says
+/// nothing about the name. The lookup is to be tried again soon and nothing is remembered, so the
+/// first one after the outage finds the library.
+#[laravel::test(app = enabled)]
+async fn an_upstream_failure_is_no_miss(_app: Application) -> laravel::Result<()> {
+    let _workflows = workflow::fake();
+    let npm = || {
+        client::fake().with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+    };
+    let outages = [
+        npm().with("api.github.com/repos/*", 403),
+        npm().with("api.github.com/*", client::failed_connection()),
+        client::fake()
+            .with("registry.npmjs.org/*", 503)
+            .with("api.github.com/search/*", json!({ "items": [] })),
+        client::fake().with("api.github.com/search/*", 403),
+    ];
+    for outage in outages {
+        let _http = outage.with("*", 404);
+        assert_eq!(ondemand::request_by_name("widget").await?, Lookup::Busy);
+    }
+    assert_eq!(on_demand_count().await?, 0);
+
+    let _http = registries(mit());
+    assert_eq!(ondemand::request_by_name("widget").await?, pending("/acme/widget"));
+    Ok(())
+}
+
 fn two_per_ip() -> Application {
     on(&[("ONDEMAND_PER_IP_PER_HOUR", "2")])
 }
@@ -849,7 +880,7 @@ async fn request_by_id_maps_to_github(_app: Application) -> laravel::Result<()> 
 }
 
 /// The reviewer's H4 probe, first half: anyone could add any GitHub repository by its ID. An ID
-/// needs the stars a search hit needs, and a GitHub API that does not answer adds nothing.
+/// needs the stars a search hit needs, and a GitHub API that does not answer adds nothing yet.
 #[laravel::test(app = enabled)]
 async fn an_id_needs_as_many_stars_as_a_search_hit(_app: Application) -> laravel::Result<()> {
     let _http = client::fake()
@@ -871,15 +902,22 @@ async fn an_id_needs_as_many_stars_as_a_search_hit(_app: Application) -> laravel
             reason: "the repository has fewer than 100 stars".to_owned()
         }
     );
-    assert_eq!(
-        ondemand::request_by_id(&"/acme/limited".parse()?).await?,
-        Lookup::Unknown
-    );
+    assert_eq!(ondemand::request_by_id(&"/acme/limited".parse()?).await?, Lookup::Busy);
     assert_eq!(on_demand_count().await?, 0);
     workflows.assert_nothing_started();
     assert_eq!(
         ondemand::request_by_id(&"/acme/enough".parse()?).await?,
         pending("/acme/enough")
+    );
+
+    let _http = client::fake().with(
+        "api.github.com/repos/acme/limited",
+        json!({ "stargazers_count": 100, "license": { "spdx_id": "MIT" } }),
+    );
+    assert_eq!(
+        ondemand::request_by_id(&"/acme/limited".parse()?).await?,
+        pending("/acme/limited"),
+        "the failure was not remembered"
     );
     Ok(())
 }

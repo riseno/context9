@@ -255,7 +255,7 @@ pub fn clean_repo_url(raw: &str) -> Option<String> {
 }
 
 /// The registry's answer for `name`: `Ok(None)` when it has no such package, an error when it
-/// did not answer with its JSON (callers count that as "this registry did not answer").
+/// did not answer, in time or with its JSON (callers count that as "this registry did not answer").
 pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Found>> {
     if registry == Registry::Go
         && let Some(repo_url) = github_module(name).as_deref().and_then(clean_repo_url)
@@ -266,11 +266,9 @@ pub async fn lookup(registry: Registry, name: &str) -> laravel::Result<Option<Fo
         }));
     }
     if registry == Registry::Maven {
-        return Ok(task::timeout(Duration::from_secs(MAVEN_SECONDS), maven(name))
+        return task::timeout(Duration::from_secs(MAVEN_SECONDS), maven(name))
             .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten());
+            .map_err(|_| laravel::Error::msg("Maven Central did not answer in time"))?;
     }
     let Some(url) = url(registry, name) else {
         return Ok(None);

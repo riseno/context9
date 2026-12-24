@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use app::models::FoundVia;
 use app::ondemand::registry::{self, Registry};
-use app::ondemand::source::{self, Candidate, Source};
+use app::ondemand::source::{self, Candidate, Resolved, Source};
 use laravel::http::client::{self, HttpFake};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -198,7 +198,7 @@ async fn maven_reads_scm_from_a_pom_and_gives_none_without_one(_app: Application
 }
 
 #[laravel::test]
-async fn maven_bare_name_uses_search_and_survives_a_timeout(_app: Application) -> laravel::Result<()> {
+async fn maven_bare_name_uses_search_and_reports_a_failure(_app: Application) -> laravel::Result<()> {
     let _http = client::fake()
         .with("search.maven.org/solrsearch/*", json_fixture("maven_search.json"))
         .with(
@@ -213,7 +213,10 @@ async fn maven_bare_name_uses_search_and_survives_a_timeout(_app: Application) -
     );
 
     let _http = client::fake().with("search.maven.org/*", client::failed_connection());
-    assert!(registry::lookup(Registry::Maven, "junit").await?.is_none());
+    assert!(
+        registry::lookup(Registry::Maven, "junit").await.is_err(),
+        "no answer, not \"no such package\""
+    );
     Ok(())
 }
 
@@ -279,8 +282,8 @@ fn crate_body(repo: &str) -> Value {
 }
 
 /// A repository a registry names.
-fn git(clone_url: &str) -> Option<Source> {
-    Some(Source::Git {
+fn git(clone_url: &str) -> Resolved {
+    Resolved::Found(Source::Git {
         clone_url: clone_url.to_owned(),
         found_via: FoundVia::Registry,
     })
@@ -328,13 +331,13 @@ async fn registries_that_agree_still_need_the_floor(_app: Application) -> larave
         )
     };
     let _http = agreeing().with("api.github.com/repos/*", starred(5));
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
 
     let _http = agreeing().with("api.github.com/repos/*", 500);
     assert_eq!(
         source::resolve("widget").await?,
-        None,
-        "stars the host did not give are 0"
+        Resolved::Unanswered,
+        "stars the host did not give are 0, and say nothing about the name"
     );
 
     let _http = agreeing().with("api.github.com/repos/*", starred(500));
@@ -368,13 +371,16 @@ async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> larav
         Some(stars) => client::response().json(starred(stars)),
         None => client::response().status(500),
     };
-    for (acme, evil) in [(Some(50), Some(50)), (None, Some(3))] {
+    for (acme, evil, want) in [
+        (Some(50), Some(50), Resolved::Unknown),
+        (None, Some(3), Resolved::Unanswered),
+    ] {
         let _http = squatted()
             .with("api.github.com/repos/acme/widget", record(acme))
             .with("api.github.com/repos/evil/widget", record(evil));
         assert_eq!(
             source::resolve("widget").await?,
-            None,
+            want,
             "a tie, or a lead under the floor over unknown stars: {acme:?} against {evil:?}"
         );
     }
@@ -505,7 +511,7 @@ async fn resolve_stays_within_its_bound_when_nothing_answers(_app: Application) 
     .allow_stray_requests(["http://127.0.0.1:*"]);
 
     let started = Instant::now();
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unanswered);
     let elapsed = started.elapsed();
     assert!(
         elapsed >= Duration::from_millis(900),
@@ -523,14 +529,14 @@ async fn a_disallowed_host_is_dropped(_app: Application) -> laravel::Result<()> 
             .with("pypi.org/*", pypi("https://evil.test/a/b"))
             .with("crates.io/*", crate_body("https://evil.test/a/b")),
     );
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
     Ok(())
 }
 
 #[laravel::test(app = github_only)]
 async fn a_host_left_out_of_the_setting_is_dropped(_app: Application) -> laravel::Result<()> {
     let _http = registries(client::fake().with("registry.npmjs.org/*", npm("https://gitlab.com/a/b")));
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
     Ok(())
 }
 
@@ -549,7 +555,7 @@ async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()>
     );
     assert_eq!(
         source::resolve("widget").await?,
-        Some(Source::Llmstxt {
+        Resolved::Found(Source::Llmstxt {
             url: "https://docs.test/llms.txt".to_owned()
         })
     );
@@ -563,7 +569,7 @@ async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()>
                 json!({ "items": [{ "name": "widget", "html_url": "https://github.com/acme/widget", "stargazers_count": 3 }] }),
             ),
     );
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
     http.assert_not_sent(|request| request.url().starts_with("https://api.github.com/search/"));
     Ok(())
 }
@@ -583,7 +589,7 @@ async fn no_search_for_a_name_a_registry_knows(_app: Application) -> laravel::Re
                 json!({ "items": [{ "name": "widget", "html_url": "https://github.com/impostor/widget", "stargazers_count": 500 }] }),
             ),
     );
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
     http.assert_not_sent(|request| request.url().starts_with("https://api.github.com/search/"));
     Ok(())
 }
@@ -596,7 +602,7 @@ async fn github_search_answers_when_no_registry_does(_app: Application) -> larav
     ));
     assert_eq!(
         source::resolve("widget").await?,
-        Some(Source::Git {
+        Resolved::Found(Source::Git {
             clone_url: "https://github.com/acme/widget".to_owned(),
             found_via: FoundVia::Search,
         })
@@ -607,7 +613,7 @@ async fn github_search_answers_when_no_registry_does(_app: Application) -> larav
 #[laravel::test]
 async fn nothing_found_is_none_not_error(_app: Application) -> laravel::Result<()> {
     let _http = registries(client::fake());
-    assert_eq!(source::resolve("widget").await?, None);
+    assert_eq!(source::resolve("widget").await?, Resolved::Unknown);
     Ok(())
 }
 
@@ -650,7 +656,7 @@ async fn a_trusted_owner_skips_only_the_star_floor(_app: Application) -> laravel
         "https://gitlab.com/riseno/laravel-rota",
     ] {
         let _http = named(other);
-        assert_eq!(source::resolve("laravel-rota").await?, None, "{other}");
+        assert_eq!(source::resolve("laravel-rota").await?, Resolved::Unknown, "{other}");
     }
 
     let _http = registries(

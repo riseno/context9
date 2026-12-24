@@ -160,7 +160,7 @@ With `ONDEMAND_ENABLED=true`, a lookup of a library context9 has never seen queu
 | its first run failed | listed first, `state: "error"`, the failed text as `description` | `isError: false`, the failed text | `202`, `Retry-After` the time to the retry, the failed text; JSON `state: "error"` |
 | refused | not listed | `isError: true`, the rejected text | `404 library_not_found`, the rejected text as `message` |
 | over quota | only a library the name is, `429 rate_limited` with `Retry-After` when there is none; the tool, when none is listed: `isError: false`, the limited text | `isError: false`, the limited text | `429 rate_limited` with `Retry-After` |
-| `ONDEMAND_MAX_PENDING` reached | only a library the name is, `503 busy` when there is none, `Retry-After` `ONDEMAND_ETA_SECONDS`, the limited text; the tool, when none is listed: the limited text | `isError: false`, the limited text | `503 busy`, `Retry-After` `ONDEMAND_ETA_SECONDS`, the limited text |
+| `ONDEMAND_MAX_PENDING` reached, or nothing found while a registry or the GitHub API did not answer (nothing remembered) | only a library the name is, `503 busy` when there is none, `Retry-After` `ONDEMAND_ETA_SECONDS`, the limited text; the tool, when none is listed: the limited text | `isError: false`, the limited text | `503 busy`, `Retry-After` `ONDEMAND_ETA_SECONDS`, the limited text |
 | not found anywhere | only a library the name is | not found | not found |
 
 The texts:
