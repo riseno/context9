@@ -26,8 +26,12 @@ impl User {
     /// Whether the GitHub account is 30 days old, the age a key needs, so freshly made accounts
     /// farm none. An account whose age GitHub did not send never is old enough.
     pub fn old_enough_for_keys(&self) -> bool {
-        self.github_created_at
-            .is_some_and(|created| created.plus(30.days()).is_past())
+        self.may_make_keys_at().is_some_and(|at| at.is_past())
+    }
+
+    /// When the GitHub account is 30 days old.
+    pub fn may_make_keys_at(&self) -> Option<Timestamp> {
+        self.github_created_at.map(|created| created.plus(30.days()))
     }
 }
 

@@ -1,6 +1,8 @@
+pub mod account;
 pub mod auth;
 pub mod context;
 pub mod feedback;
+pub mod keys;
 pub mod libs;
 pub mod mcp;
 pub mod refresh;
@@ -50,6 +52,9 @@ pub enum ApiError {
     #[error("A valid signature is required.")]
     #[status(401)]
     BadSignature,
+    #[error("This API key is unknown or revoked. Send no key to call anonymously.")]
+    #[status(401)]
+    UnknownKey,
     /// An unknown library that cannot be indexed on demand, and why.
     #[error("{0}")]
     #[status(404)]
@@ -67,7 +72,7 @@ impl ApiError {
             Self::InvalidRequest(_) => "invalid_request",
             Self::Conflict(_) => "conflict",
             Self::VersionNotFound => "version_not_found",
-            Self::BadSignature => "unauthorized",
+            Self::BadSignature | Self::UnknownKey => "unauthorized",
         }
     }
 }

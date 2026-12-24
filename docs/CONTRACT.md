@@ -139,12 +139,23 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | --- | --- | --- | --- |
 | 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
+| 401 | `unauthorized` | a `ctx9sk-` bearer key that is unknown or revoked; `WWW-Authenticate: Bearer` is set (see [Authentication](#authentication)) | `This API key is unknown or revoked. Send no key to call anonymously.` |
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
 | 404 | `not_found` | a `GET` to a path no route serves, in or out of `/api`, `/.well-known/` included (MCP clients take this 404 as "no OAuth") | `Endpoint not found. Use /mcp for MCP protocol communication.` (upstream's catch-all) |
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
 | 503 | `busy` | `GET /v2/context` for an unknown library while `ONDEMAND_MAX_PENDING` runs are pending; `Retry-After` is set | the limited text (see [Unknown libraries](#unknown-libraries-on-demand)) |
 
 Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a tool error (`isError: true`) for an unknown library.
+
+## Authentication
+
+Reads need no key: every route above answers an anonymous caller. A free API key raises the caller's limits and attributes its submissions; it unlocks nothing else. Send it as `Authorization: Bearer ctx9sk-…` to `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` or `POST /mcp`. The upstream MCP server sends `CONTEXT7_API_KEY` (or `--api-key`) that way, so setting it to a context9 key is all a client needs.
+
+- A key is made on the account page (`/account`) after signing in with GitHub, once the GitHub account is 30 days old; an account has at most 3 active keys. It is `ctx9sk-` and 43 letters and digits, shown once, when it is made. context9 keeps only its SHA-256 and the 8 characters after `ctx9sk-`, which the account page shows to tell keys apart.
+- A bearer token that does not start with `ctx9sk-` is not a context9 key and is ignored: the call is anonymous, so a client still holding an upstream key keeps working.
+- A `ctx9sk-` token that is unknown or revoked is refused, never read as anonymous, so a revoked key is noticed: `401` `{"error": "unauthorized", "message": "This API key is unknown or revoked. Send no key to call anonymously."}` with `WWW-Authenticate: Bearer`. The refused call still counts toward the caller's per-minute limit. A revoked key is refused from the next request on.
+- A key's last use is recorded at most once an hour.
+- `POST /v2/add/repo/{provider}` and `POST /v2/refresh` take only `INGEST_ADMIN_TOKEN`; a key does not open them.
 
 ## Unknown libraries (on-demand)
 

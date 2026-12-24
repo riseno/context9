@@ -1,3 +1,4 @@
+pub mod api_key;
 mod document;
 pub mod feedback;
 mod index_run;
@@ -6,6 +7,7 @@ mod library_version;
 mod snippet;
 mod user;
 
+pub use api_key::{ApiKey, KeyError};
 pub use document::{Document, DocumentFactory};
 pub use feedback::Feedback;
 pub use index_run::IndexRun;

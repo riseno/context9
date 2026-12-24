@@ -2,6 +2,7 @@ use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
 use laravel::http::middleware::Throttle;
 use laravel::http::{Next, middleware};
+use laravel::inertia;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -20,6 +21,8 @@ pub async fn throttle_logins(request: Request, next: Next) -> laravel::Result<Re
         .await
 }
 
+/// Also the login page `Authenticate` sends guests to, until the site has its own.
+#[laravel::auth::page(login)]
 pub async fn redirect() -> laravel::Result<Redirect> {
     social::redirect(Provider::GITHUB)
 }
@@ -55,8 +58,11 @@ pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     Ok(Redirect::to("/account"))
 }
 
+/// Also clears the browser's history, so the back button cannot bring back the account page and a
+/// key it showed.
 pub async fn logout(auth: Auth<User>) -> laravel::Result<Redirect> {
     auth.logout().await?;
+    inertia::clear_history()?;
 
     Ok(Redirect::to("/"))
 }
