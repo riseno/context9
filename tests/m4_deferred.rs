@@ -1,8 +1,11 @@
 //! The M4 review's deferred findings: m4 L3, L8, L9 and L10.
 
+use app::config::retrieval::Retrieval;
 use app::models::{Library, LibraryOrigin, LibraryVersion, VersionState};
+use app::retrieval::rank::{self, Ranked};
 use app::retrieval::trust;
 use app::workflows::{self, IndexLibraryVersion};
+use context9_core::ContextSnippet;
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -32,6 +35,54 @@ async fn recompute_all_continues_past_a_failing_library(_app: Application) -> la
         let library = Library::first_where(Library::slug.eq(slug)).await?.expect(slug);
         assert!(library.trust_score.is_some(), "{slug} is scored");
     }
+    Ok(())
+}
+
+fn ranked(title: &str, language: Option<&str>, score: f64) -> Ranked {
+    Ranked {
+        snippet: ContextSnippet {
+            kind: "code".to_owned(),
+            title: title.to_owned(),
+            description: String::new(),
+            language: language.map(str::to_owned),
+            code: Some(String::new()),
+            content: String::new(),
+            source_url: String::new(),
+            token_count: 10,
+            page_title: None,
+            source_file: "docs/guide.md".to_owned(),
+        },
+        document_id: 1,
+        score,
+    }
+}
+
+/// m4 L9: an additive 0.02 put a requested-language snippet ranked 100th above a first place.
+#[laravel::test]
+async fn a_rank_one_snippet_beats_a_rank_hundred_snippet_in_the_asked_language(
+    _app: Application,
+) -> laravel::Result<()> {
+    let first = |rows| -> String {
+        rank::order(rows, "routes", Some("Python"), &Retrieval::current())
+            .remove(0)
+            .snippet
+            .title
+    };
+
+    assert_eq!(
+        first(vec![
+            ranked("rank 1", Some("rust"), 1.0 / 61.0),
+            ranked("rank 100", Some("python"), 1.0 / 160.0),
+        ]),
+        "rank 1"
+    );
+    assert_eq!(
+        first(vec![
+            ranked("rank 1", Some("rust"), 1.0 / 61.0),
+            ranked("close behind", Some("python"), 0.91 / 61.0),
+        ]),
+        "close behind"
+    );
     Ok(())
 }
 

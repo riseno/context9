@@ -14,8 +14,8 @@ pub struct Retrieval {
     /// The snippets each ranking, vector and full-text, contributes.
     #[env("RETRIEVAL_CANDIDATES", default = 100)]
     pub candidates: i64,
-    /// Added to the score of a snippet in the requested language.
-    #[env("RETRIEVAL_LANGUAGE_BOOST", default = 0.02)]
+    /// Multiplies the score of a snippet in the requested language; 1: off.
+    #[env("RETRIEVAL_LANGUAGE_BOOST", default = 1.15)]
     pub language_boost: f64,
     /// Added, times the share of a snippet's title words the query holds, to its score.
     #[env("RETRIEVAL_TITLE_BOOST", default = 0.0)]

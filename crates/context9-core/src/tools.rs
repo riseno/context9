@@ -68,7 +68,7 @@ When the requested version is not indexed, the answer starts with a note naming 
                 },
                 "language": {
                     "type": "string",
-                    "description": "The programming language of the user's code, such as 'TypeScript' or 'Rust'. Code examples in it rank first.",
+                    "description": "The programming language of the user's code, such as 'TypeScript' or 'Rust'. Code examples in it rank higher.",
                 },
                 "version": {
                     "type": "string",

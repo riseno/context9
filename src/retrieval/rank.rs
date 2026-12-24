@@ -101,6 +101,13 @@ pub fn fuse(vector_rank: Option<i64>, fts_rank: Option<i64>, tuning: &Retrieval)
     part(tuning.vector_weight, vector_rank) + part(tuning.fts_weight, fts_rank)
 }
 
+/// What a fused score is multiplied by: `boost` for a snippet in the requested language, else 1.
+/// A factor, not an addend, so the language reorders near scores without lifting a 100th place
+/// over a first.
+pub fn language_weight(language_matches: bool, boost: f64) -> f64 {
+    if language_matches { boost } else { 1.0 }
+}
+
 /// `rows` best first by score, ties in their order. Release history is weighed down unless
 /// `query` asks about versions; a title sharing the query's words, and a snippet in the requested
 /// `language`, are boosted.
@@ -110,19 +117,11 @@ pub fn order(mut rows: Vec<Ranked>, query: &str, language: Option<&str>, tuning:
         if !asks_version && is_history(&row.snippet.source_file) {
             row.score *= tuning.history_weight;
         }
+        let in_language = language
+            .zip(row.snippet.language.as_deref())
+            .is_some_and(|(asked, own)| asked.eq_ignore_ascii_case(own));
+        row.score *= language_weight(in_language, tuning.language_boost);
         row.score += tuning.title_boost * title_overlap(query, &row.snippet.title);
-    }
-    if let Some(language) = language.map(str::to_lowercase) {
-        for row in &mut rows {
-            if row
-                .snippet
-                .language
-                .as_deref()
-                .is_some_and(|own| own.to_lowercase() == language)
-            {
-                row.score += tuning.language_boost;
-            }
-        }
     }
     rows.sort_by(|a, b| b.score.total_cmp(&a.score));
     rows

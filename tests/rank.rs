@@ -139,7 +139,7 @@ async fn language_boost_applies_to_the_requested_language(_app: Application) -> 
         ["python", "rust"]
     );
     assert_eq!(
-        tuned(&request("routes", Some("Python")), &with(&[("language_boost", "0")])).await?,
+        tuned(&request("routes", Some("Python")), &with(&[("language_boost", "1")])).await?,
         ["rust", "python"]
     );
     Ok(())
