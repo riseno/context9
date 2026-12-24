@@ -185,9 +185,14 @@ impl Report {
 const SCORED_QUESTIONS: usize = 8;
 
 /// Where hit@5, MRR or code@10 fell by more than `max_drop` against `baseline`: overall, and for
-/// every library with at least 8 questions in both.
+/// every library with at least 8 questions in both; and fewer questions scored than in it, as an
+/// index that lost sections leaves its questions unscored rather than missed.
 pub fn regressions(report: &Report, baseline: &Report, max_drop: f64) -> Vec<String> {
     let mut found = Vec::new();
+    let (now, then) = (report.summary.questions, baseline.summary.questions);
+    if now < then {
+        found.push(format!("all: {now} questions scored, {then} before"));
+    }
     let mut compare = |name: &str, now: &Summary, then: &Summary| {
         for (metric, now, then) in [
             ("hit@5", now.hit_at_5, then.hit_at_5),
@@ -211,8 +216,8 @@ pub fn regressions(report: &Report, baseline: &Report, max_drop: f64) -> Vec<Str
     found
 }
 
-/// Stores the MRR, to two places, of every library with at least 8 questions as its benchmark
-/// score. Returns how many.
+/// Stores the MRR out of 100, to one place, of every library with at least 8 questions as its
+/// benchmark score, the scale upstream's client reads. Returns how many.
 pub async fn record_benchmark(report: &Report) -> laravel::Result<usize> {
     let mut recorded = 0;
     for (slug, summary) in &report.by_library {
@@ -221,7 +226,7 @@ pub async fn record_benchmark(report: &Report) -> laravel::Result<usize> {
         }
         let library = Library::query().filter(Library::slug.eq(slug));
         update!(library {
-            benchmark_score: (summary.mrr * 100.0).round() / 100.0
+            benchmark_score: (summary.mrr * 1000.0).round() / 10.0
         })
         .await?;
         recorded += 1;

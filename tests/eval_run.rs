@@ -101,6 +101,13 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
         ["all: code@10 fell from 0.100 to 0.000"]
     );
     assert!(report.markdown().contains("| MRR | code@10 |"), "{}", report.markdown());
+    let mut fewer = report.clone();
+    fewer.summary.questions = 0;
+    assert_eq!(
+        run::regressions(&fewer, &report, 0.02),
+        ["all: 0 questions scored, 1 before"],
+        "a parser regression that drops sections shrinks the scored set"
+    );
 
     // A baseline read back from JSON compares equal to the report it was written from.
     let mut elevenths = report.clone();
@@ -135,6 +142,27 @@ async fn a_failed_query_is_scored_as_a_miss(_app: Application) -> laravel::Resul
     assert!(report.failed[0].starts_with("demo-zebra-1: "), "{:?}", report.failed);
     assert!(report.markdown().contains("Failed, scored as misses: demo-zebra-1: "));
     std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+/// Upstream's client reads a Benchmark Score out of 100.
+#[laravel::test]
+async fn the_benchmark_score_is_mrr_out_of_100(_app: Application) -> laravel::Result<()> {
+    seed().await?;
+    let mut report = Report::default();
+    report.by_library.insert(
+        "/acme/demo".to_owned(),
+        app::eval::metrics::Summary {
+            questions: 8,
+            mrr: 0.7374,
+            ..Default::default()
+        },
+    );
+
+    assert_eq!(run::record_benchmark(&report).await?, 1);
+
+    let library = Library::first_where(Library::slug.eq("/acme/demo")).await?.unwrap();
+    assert_eq!(library.benchmark_score, Some(73.7));
     Ok(())
 }
 

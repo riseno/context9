@@ -16,7 +16,8 @@ pub async fn eval_run(
     /// Write the report as JSON here.
     #[arg(long)]
     out: Option<PathBuf>,
-    /// An earlier report; exit 1 when hit@5 or MRR fell by more than --max-drop.
+    /// An earlier report; exit 1 when hit@5, MRR or code@10 fell by more than --max-drop, or fewer
+    /// questions were scored.
     #[arg(long)]
     baseline: Option<PathBuf>,
     #[arg(long, default_value_t = 0.02)] max_drop: f64,
@@ -32,11 +33,17 @@ pub async fn eval_run(
     /// A retrieval setting for this run, as `rrf_k=30`; repeatable.
     #[arg(long)]
     set: Vec<String>,
-    /// Store each library's MRR (with 8 questions or more) as its Benchmark Score.
+    /// Store each library's MRR (with 8 questions or more) out of 100 as its Benchmark Score; only
+    /// for a run of every question at the server's settings.
     #[arg(long)]
     record_benchmark: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
+    if record_benchmark && (library.is_some() || split != "all" || !set.is_empty()) {
+        return Err(laravel::Error::msg(
+            "--record-benchmark records a run of every question at the server's settings: drop --library, --split and --set",
+        ));
+    }
     let mut tuning = Retrieval::current();
     for setting in &set {
         let (key, value) = setting
