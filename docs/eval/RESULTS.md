@@ -4,31 +4,47 @@ Every ranking change appends its rows here, in the commit that makes the change.
 
 ## M4 in one table
 
-B0 is the unmodified retrieval on the first corpus, B1 the same retrieval once django's `.txt` docs are indexed (12 more questions), and the final row M4's ranking on B1 (`eval/runs/m4-final.json`, now `eval/baseline.json`; `eval:run --baseline` with `--max-drop 0.0` against B1 passes for every library). What moved it: one snippet per section (Task 8), release history at 0.3 (Task 9) and 100 candidates (Task 13); the reranker, HNSW and LLM enrichment were measured and dropped (`DECISIONS.md`). Token waste rose, as a section's repeats, which counted as relevant, gave their place to other sections. Latency differs between runs mostly with what else ran on the machine: B0 and B1 ran beside the demo stack's indexing, the final run on a quieter machine. The final run is on the merge of `on-demand-ingestion` at 9435e59, whose full-text fallback for a failed query embedding changed nothing here: every query embedding succeeded, and all 127 answers equal those of the run before the merge.
+B0 is the unmodified retrieval on the first corpus, B1 the same retrieval once django's `.txt` docs are indexed (12 more questions), M4 final M4's ranking on B1 (`eval/runs/m4-final.json`), and the last rows the ranking after the M4 review's fixes (`eval/runs/fix-final.json`, now `eval/baseline.json`). What moved M4: one snippet per section (Task 8), release history at 0.3 (Task 9) and 100 candidates (Task 13); the reranker, HNSW and LLM enrichment were measured and dropped (`DECISIONS.md`). What the review changed in the ranking: a section gives its best code snippet and its best prose snippet, not one of them (H2), and the full-text fallback matches any word of the question (M1, which changes nothing while query embeddings succeed). code@10 is the review's metric: of the 80 `api` and `howto` questions, the share whose answer has a code snippet of an expected section among its first ten. B1 and M4 final were run again on the same index for it (`fix-b1.json`, `fix-m4-final.json`; every other number equals their committed reports); B0's corpus is gone, so it has none. Latency differs between runs mostly with what else ran on the machine: B0 and B1 ran beside the demo stack's indexing, M4 final on a quieter machine, the review's runs on a quieter one still.
 
-| run | split | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | waste | dup | hist | p50 ms | p95 ms |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B0 (Task 3) | all | 115 | 0.617 | 0.791 | 0.878 | 0.948 | 0.857 | 0.731 | 0.892 | 0.268 | 0.175 | 416 | 1185 |
-| B0 (Task 3) | tune | 95 | 0.611 | 0.800 | 0.884 | 0.958 | 0.863 | 0.731 | 0.892 | 0.259 | 0.171 | 414 | 1185 |
-| B0 (Task 3) | holdout | 20 | 0.650 | 0.750 | 0.850 | 0.900 | 0.825 | 0.729 | 0.892 | 0.307 | 0.195 | 446 | 1010 |
-| B1 (Task 6) | all | 127 | 0.598 | 0.764 | 0.850 | 0.913 | 0.831 | 0.708 | 0.899 | 0.247 | 0.164 | 466 | 1334 |
-| B1 (Task 6) | tune | 106 | 0.594 | 0.774 | 0.849 | 0.915 | 0.830 | 0.709 | 0.900 | 0.239 | 0.160 | 505 | 1334 |
-| B1 (Task 6) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.905 | 0.833 | 0.703 | 0.893 | 0.289 | 0.184 | 367 | 1042 |
-| M4 final | all | 127 | 0.622 | 0.787 | 0.874 | 0.945 | 0.850 | 0.737 | 0.937 | 0.000 | 0.066 | 116 | 521 |
-| M4 final | tune | 106 | 0.623 | 0.802 | 0.877 | 0.943 | 0.854 | 0.741 | 0.934 | 0.000 | 0.062 | 118 | 521 |
-| M4 final | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.715 | 0.951 | 0.000 | 0.086 | 112 | 407 |
+| run | split | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| B0 (Task 3) | all | 115 | 0.617 | 0.791 | 0.878 | 0.948 | 0.857 | 0.731 | — | 0.892 | 0.268 | 0.175 | 416 | 1185 |
+| B0 (Task 3) | tune | 95 | 0.611 | 0.800 | 0.884 | 0.958 | 0.863 | 0.731 | — | 0.892 | 0.259 | 0.171 | 414 | 1185 |
+| B0 (Task 3) | holdout | 20 | 0.650 | 0.750 | 0.850 | 0.900 | 0.825 | 0.729 | — | 0.892 | 0.307 | 0.195 | 446 | 1010 |
+| B1 (Task 6) | all | 127 | 0.598 | 0.764 | 0.850 | 0.913 | 0.831 | 0.708 | 0.775 | 0.899 | 0.247 | 0.164 | 466 | 1334 |
+| B1 (Task 6) | tune | 106 | 0.594 | 0.774 | 0.849 | 0.915 | 0.830 | 0.709 | 0.791 | 0.900 | 0.239 | 0.160 | 505 | 1334 |
+| B1 (Task 6) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.905 | 0.833 | 0.703 | 0.692 | 0.893 | 0.289 | 0.184 | 367 | 1042 |
+| M4 final | all | 127 | 0.622 | 0.787 | 0.874 | 0.945 | 0.850 | 0.737 | 0.500 | 0.937 | 0.000 | 0.066 | 116 | 521 |
+| M4 final | tune | 106 | 0.623 | 0.802 | 0.877 | 0.943 | 0.854 | 0.741 | 0.522 | 0.934 | 0.000 | 0.062 | 118 | 521 |
+| M4 final | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.715 | 0.385 | 0.951 | 0.000 | 0.086 | 112 | 407 |
+| **after the review** | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.916 | 0.192 | 0.042 | 34 | 50 |
+| **after the review** | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.914 | 0.194 | 0.039 | 33 | 50 |
+| **after the review** | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.928 | 0.185 | 0.055 | 34 | 40 |
+| after the review, no embeddings server | all | 127 | 0.307 | 0.520 | 0.622 | 0.764 | 0.579 | 0.447 | 0.550 | 0.930 | 0.084 | 0.049 | 4 | 19 |
 
-| Problem (M4 plan) | Number | Before → after |
+Against B1, question by question, 15 first hits are better and none worse, and `eval:run --baseline eval/runs/fix-b1.json --max-drop 0.0` passes for every library, code@10 included. Against M4 final, hit@5 falls 0.874 → 0.850 (three tune questions, markupsafe-escape-1, requests-stream-1 and ripgrep-types-1, each two places down behind an earlier section's code) and MRR 0.737 → 0.730, for code@10 0.500 → 0.800; holdout hit@5 holds at 0.857, holdout MRR is 0.706 against 0.715. The duplicate share counts a section's code after its prose, which the collapse now keeps on purpose; no answer repeats a section's snippet of one kind.
+
+| Problem (M4 plan, then the review) | Number | Before → after |
 | --- | --- | --- |
-| P1 a section repeated | duplicate share | 0.247 → 0.000 (Task 8) |
-| P2 release history at the end of answers | history share, non-version questions | 0.164 (B1; 0.214 once Task 8 freed room in answers) → 0.066 (Tasks 9, 13); the target, under 0.05, is not met: history is weighed down, never filtered, and fills answers of small libraries (markupsafe) and of questions taken for version questions (`UTF-16`, `403`) |
-| P3, P4 library order | `resolve_top1` | 8/12 → 12/12 (Task 11) |
-| P5 Source Reputation | classed other than Unknown | 0/12 → 12/12 (Task 10) |
-| P6 on-demand picks | wrong / alias list | 3 → 0, the list deleted (Task 12) |
+| P1 a section repeated | duplicate share | 0.247 → 0.000 (Task 8) → 0.192 after the review, all of it a section's code beside its prose, which H2 keeps |
+| P2 release history at the end of answers | history share, non-version questions | 0.164 (B1; 0.214 once Task 8 freed room in answers) → 0.066 (Tasks 9, 13) → 0.042 after the review. Under the target of 0.05 pooled, but not for small libraries: picocolors 0.363, markupsafe 0.466, tomli 0.116, whose answers run out of documentation and fill with history; and real traffic keeps more history at full weight than the eval's questions (see the version rule below) |
+| P3, P4 library order | `resolve_top1` | 8/12 → 12/12 (Task 11), 12/12 after the review; these cases are written by hand with the rule, so they test it rather than measure it |
+| P5 Source Reputation | classed other than Unknown | 0/12 → 12/12 (Task 10), 12/12 after the review: 9 High, 3 Medium until each library's next index reads its repository's age |
+| P6 on-demand picks | wrong of the recorded names | 3 → 0, the alias list deleted (Task 12); on the review's 10 live names 7 wrong → 0, 49 of 49 as expected (H1) |
 | P7 django's `.txt` docs | snippets; django hit@5 | 21 → 10,453; 0.200 → 0.667 (Task 6) |
 | P8 third-party licence files | `eval:check` licence column | 11/11 as `libraries.json` expects, ripgrep's `null` unchecked (Task 5) |
 | P9 LLM enrichment | hit@5 / MRR, cost | removed: 0.885 / 0.762 → 0.688 / 0.548, 77 times the re-index time (Task 14) |
 | P10 reranker, HNSW | hit@5 / MRR / p95 | reranker dropped: MRR 0.737 → 0.668, p95 +20.7 s; HNSW not added (Task 16, `docs/spikes/retrieval-latency.md`) |
+| H2 the answering code | code@10 | 0.775 (B1) → 0.500 (M4 final) → 0.800 |
+| M1 the full-text fallback | answered / hit@5, no embeddings server | 22 of 127 / 0.094 → 127 of 127 / 0.622 |
+
+What these numbers do not show (the M4 review, M5):
+
+- **The holdout is small.** 21 questions: one question moves its hit@5 by 0.048, so "holdout within 0.01" means "no holdout question changed". The split is a hash of the id, not stratified: ky has no holdout question, and the holdout has one version question.
+- **The version rule's widening was fitted to tune.** Task 9 added the words of the four tune version questions Decision 5 missed (`releas`, `version`, `removed`, any number). The holdout cannot test it: both rules catch its one version question, and its hit@5 and MRR are equal under both (0.857 / 0.706), with the history share 0.043 under Decision 5's rule and 0.055 under the wider one. On the review's 15 ordinary agent phrasings 12 read as version questions (`OAuth 2.0`, `port 8080`, `run a database migration`), which keeps their history at full weight: the history share is optimistic for real traffic.
+- **M4's token-waste rise was not benign.** 0.899 → 0.937 was mostly the answering sections' code blocks giving their place to other sections (H2), not repeats; with the code back it is 0.916.
+- **The enrichment arm (Task 14) was judged by heading match**, so a rewritten title is a miss by construction (31 questions unscored, part of its 0.885 → 0.688). Its removal rests on its cost, 77 times the re-index time, which fails the gate on its own.
+- **One expectation was edited after B0:** django-release-1 expects "Background Tasks", words of its own query, instead of "What's new", which no snippet carries. It is first in B1 and in every run since, so no delta depends on it.
 
 ## Changes
 
@@ -242,3 +258,30 @@ Corpus B1, M4's defaults, on the merge of `on-demand-ingestion` at 9435e59: `eva
 | /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 0.876 | 0.000 | 0.000 | 145 | 530 |
 | /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.807 | 0.926 | 0.000 | 0.000 | 130 | 765 |
 | /tj/commander.js | 11 | 0.909 | 0.909 | 0.909 | 1.000 | 0.864 | 0.922 | 0.932 | 0.000 | 0.030 | 85 | 123 |
+
+### After the M4 review (2026-12-24)
+
+Corpus B1, the defaults after the review's fixes: `eval:run --out eval/runs/fix-final.json`, now `eval/baseline.json`. `--baseline eval/runs/fix-b1.json --max-drop 0.0` passes; against M4 final it reports the falls the Changes rows explain (hit@5 overall and of ripgrep, markupsafe and requests, and the MRR of nine libraries by 0.001 to 0.029).
+
+| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.916 | 0.192 | 0.042 | 34 | 50 |
+| split holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.928 | 0.185 | 0.055 | 34 | 40 |
+| split tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.914 | 0.194 | 0.039 | 33 | 50 |
+| kind api | 32 | 0.656 | 0.844 | 0.875 | 0.938 | 0.859 | 0.762 | 0.844 | 0.931 | 0.231 | 0.039 | 32 | 50 |
+| kind concept | 19 | 0.684 | 0.789 | 0.947 | 1.000 | 0.921 | 0.780 | 0.000 | 0.912 | 0.131 | 0.063 | 29 | 45 |
+| kind howto | 48 | 0.625 | 0.729 | 0.812 | 0.917 | 0.781 | 0.706 | 0.771 | 0.902 | 0.220 | 0.039 | 34 | 50 |
+| kind troubleshoot | 16 | 0.438 | 0.750 | 0.750 | 1.000 | 0.750 | 0.626 | 0.000 | 0.920 | 0.188 | 0.038 | 37 | 58 |
+| kind version | 12 | 0.667 | 0.917 | 0.917 | 0.917 | 0.917 | 0.797 | 0.000 | 0.940 | 0.038 | 0.000 | 31 | 47 |
+| /alexeyraspopov/picocolors | 9 | 0.667 | 0.778 | 0.889 | 1.000 | 0.889 | 0.740 | 1.000 | 0.865 | 0.271 | 0.363 | 29 | 38 |
+| /burntsushi/ripgrep | 11 | 0.455 | 0.636 | 0.727 | 1.000 | 0.727 | 0.596 | 0.857 | 0.895 | 0.278 | 0.017 | 35 | 41 |
+| /chalk/chalk | 10 | 0.700 | 0.800 | 0.900 | 1.000 | 0.900 | 0.792 | 0.667 | 0.941 | 0.051 | 0.000 | 32 | 37 |
+| /django/django | 15 | 0.467 | 0.600 | 0.667 | 0.667 | 0.667 | 0.551 | 0.250 | 0.936 | 0.107 | 0.019 | 49 | 58 |
+| /hukkin/tomli | 9 | 0.556 | 1.000 | 1.000 | 1.000 | 1.000 | 0.778 | 1.000 | 0.954 | 0.109 | 0.116 | 34 | 39 |
+| /pallets/click | 12 | 0.500 | 0.583 | 0.750 | 0.833 | 0.750 | 0.598 | 0.600 | 0.937 | 0.196 | 0.000 | 34 | 40 |
+| /pallets/itsdangerous | 10 | 0.400 | 0.900 | 0.900 | 1.000 | 0.900 | 0.662 | 1.000 | 0.930 | 0.251 | 0.048 | 32 | 40 |
+| /pallets/markupsafe | 9 | 0.556 | 0.778 | 0.889 | 1.000 | 0.833 | 0.707 | 1.000 | 0.900 | 0.120 | 0.466 | 31 | 37 |
+| /psf/requests | 11 | 0.727 | 0.909 | 0.909 | 1.000 | 0.864 | 0.818 | 1.000 | 0.896 | 0.325 | 0.001 | 34 | 38 |
+| /serde-rs/serde | 9 | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 1.000 | 0.875 | 0.016 | 0.000 | 32 | 36 |
+| /sindresorhus/ky | 11 | 0.727 | 0.818 | 0.909 | 1.000 | 0.909 | 0.806 | 1.000 | 0.899 | 0.271 | 0.000 | 33 | 36 |
+| /tj/commander.js | 11 | 0.909 | 0.909 | 0.909 | 1.000 | 0.864 | 0.919 | 0.667 | 0.910 | 0.152 | 0.030 | 34 | 40 |
