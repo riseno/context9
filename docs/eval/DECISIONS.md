@@ -32,3 +32,20 @@ The gate wanted +0.02 hit@5 or MRR, nothing dropping, and at most three times th
 
 Removed: `src/ingest/enrich.rs`, `src/config/enrich.rs`, the `enrichment` AI provider, the workflow's enrich step, `tests/enrich.rs`, the `ENRICH_*` settings, and `snippets.enriched` (`2026_12_28_200000_drop_snippet_enriched`).
 
+## Cross-encoder rerank: dropped (Task 15)
+
+`BAAI/bge-reranker-base` (MIT, revision `2cfc18c`) in Text Embeddings Inference `cpu-arm64-1.10.1`, as the container `context9-eval-rerank` (4 CPUs, 2.5 GB: at 1.5 GB it was killed for memory while loading the model), reordering the first `RERANK_TOP_N=30` snippets of each answer. Corpus B1 with the Task 13 settings; the largest version is django's, 10,453 snippets.
+
+| | without | with, 60 s timeout | with, the default 1.5 s timeout |
+| --- | --- | --- | --- |
+| all: hit@5 / MRR | 0.874 / 0.737 | 0.858 / 0.668 | 0.874 / 0.737 |
+| tune: hit@5 / MRR | 0.877 / 0.741 | 0.830 / 0.640 | 0.877 / 0.741 |
+| holdout: hit@5 / MRR | 0.857 / 0.715 | 1.000 / 0.807 | 0.857 / 0.715 |
+| token waste | 0.937 | 0.939 | 0.937 |
+| p50 / p95 ms | 285 / 1054 | 13,722 / 21,766 | 1,889 / 2,686 |
+| the rerank call, p50 / p95 | — | 13.5 s / 21.5 s (with minus without, per question) | every call timed out |
+
+The gate wanted +0.03 hit@5 or MRR at no more than 1,000 ms on p95. With time to answer, the cross-encoder ranks 19 questions better and 37 worse: MRR falls 0.069 overall and 0.101 on tune, while the 21 holdout questions gain 0.092, a split too small to outweigh tune. A call takes 13.5 s for 30 snippets of up to 2,000 characters on four CPU cores, twenty times the latency budget; at its default timeout every call gives up, and the answer is the one without it plus 1.5 s. Both conditions fail, so the implementation is reverted (`git revert` of `feat(retrieval): optional cross-encoder rerank`); its degrade-path tests went with it.
+
+Measure again with a GPU or a much smaller cross-encoder (the latency is the blocker on this hardware), or when a version reaches 104,530 snippets (ten times django's) or any library's version passes 50,000, as the fused ranking's misses then grow with the corpus.
+

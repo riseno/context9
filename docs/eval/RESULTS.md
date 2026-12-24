@@ -29,6 +29,8 @@ Every ranking change appends its rows here, in the commit that makes the change.
 | 2026-12-23 | 13 | B1 | non-version questions | history share / token waste | 0.134 / 0.936 | 0.066 / 0.937; p50 285 ms, p95 1054 ms | same |
 | 2026-12-24 | 14 (P9) | B1, enriched copy | the 96 questions both arms score | hit@5 / MRR / waste | 0.885 / 0.762 / 0.934 (without) | 0.688 / 0.548 / 0.950 (with llama3.2; 31 more questions lose their expected section to a rewritten title) | `eval:run --out eval/runs/t14-with.json` on `context9_eval_enrich` |
 | 2026-12-24 | 14 (P9) | B1 | all 12 libraries | re-index time | 57 s (without) | 4,376 s (with): removed, `DECISIONS.md` | `library:reindex <slug> --sync` per library |
+| 2026-12-24 | 15 (P8) | B1 | all / tune / holdout | MRR | 0.737 / 0.741 / 0.715 (without) | 0.668 / 0.640 / 0.807 (bge-reranker-base, 60 s timeout); p95 1,054 → 21,766 ms: dropped, `DECISIONS.md` | `RERANK_ENABLED=true RERANK_TIMEOUT_MS=60000 eval:run --out eval/runs/t15-with.json` |
+| 2026-12-24 | 15 (P8) | B1 | all | hit@5 / MRR, p95 | 0.874 / 0.737, 1,054 ms | 0.874 / 0.737, 2,686 ms (default 1.5 s timeout: every call times out, the order is kept) | `RERANK_ENABLED=true eval:run --out eval/runs/t15-with-1500ms.json` |
 
 ## Runs
 

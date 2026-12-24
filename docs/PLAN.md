@@ -81,10 +81,9 @@ Unique jobs (`#[job(unique)]`) stop duplicate indexing of one version. Failures 
 Retrieval (`query-docs`):
 1. Resolve `libraryId` + `version` (exact, then closest: same major for ranges like `^15.4.3`, else default). The response says which version it served.
 2. Embed the query (LRU cache).
-3. Two candidate lists, each filtered by `library_version_id`: vector (cosine, top 50) and full-text (`websearch_to_tsquery`, top 50).
-4. Fuse with reciprocal rank fusion (k=60), then boost by `language` and title match.
-5. Optional cross-encoder rerank of the top 30 (M4; skipped under load).
-6. Pack to a token budget (default ~5k, the size agents get from Context7), dedupe near-duplicates, append library `rules`, format as Context7 text.
+3. Two candidate lists, each filtered by `library_version_id`: vector (cosine, top 100) and full-text (`websearch_to_tsquery`, top 100).
+4. Fuse with reciprocal rank fusion (k=60); release history weighs 0.3 unless the question is about versions; boost by `language`; keep one snippet per section (M4, `docs/eval/RESULTS.md`).
+5. Pack to a token budget (default ~5k, the size agents get from Context7), dedupe near-duplicates, append library `rules`, format as Context7 text.
 Small per-version filtered scans use an exact scan (btree on `library_version_id`, then sort by distance), which is fast to tens of thousands of snippets per version. HNSW with iterative scan arrives in M4 when the corpus needs it.
 
 `resolve-library-id` ranks libraries by `pg_trgm` + FTS over title, slug and aliases, then a library-level description embedding for the `query`, then a trust score (stars, freshness, snippet count, owner-claimed, feedback).
@@ -97,7 +96,7 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 | DB | PostgreSQL 17 + `pgvector` + built-in FTS + `pg_trgm` | One store for data, jobs, vectors and text; all supported by the framework's builder; self-host is `docker compose up` |
 | Queue | `database` driver (Postgres) | No Redis to run. Move to Redis only if job throughput needs it |
 | Embeddings | Any OpenAI-compatible `/v1/embeddings` server. Default: open-weights model on CPU through Ollama or llama.cpp. Candidate: `nomic-embed-text` v1.5 (768-d, Apache-2.0), or a 384-d `bge-small` if storage matters (decided: 768-d, see §7) | Zero per-token cost; hosted APIs stay swappable by URL |
-| Reranker (M4) | Cross-encoder (`bge-reranker` family) behind an HTTP `/rerank` (TEI-style) | Optional, off by default, degrades gracefully |
+| Reranker | Dropped in M4: `bge-reranker-base` on CPU took 13.5 s a query and lost MRR (`docs/eval/DECISIONS.md`) | — |
 | LLM enrichment | Removed in M4: on the eval it lost hit@5 and MRR and cost up to 100 times a re-index (`docs/eval/DECISIONS.md`) | — |
 | Git | `git` CLI through `laravel::process` | Simplest, battle-tested; no libgit2/gix build weight |
 | MCP | `laravel-mcp`: own dispatch (extracted from `origin/src/mcp`, handles protocol versions) or `rmcp` underneath. Decide in T11 | rmcp is the official SDK and already used by `k8s-mcp`; Origin's code already implements the newest protocol revision |
@@ -153,7 +152,7 @@ Levers: response cache keyed on (library, version, query hash) behind a free CDN
 - Anonymous reads: generous burst, steady rate low enough to stop scrapers (start 60/min/IP, tune in T34).
 - Free API key (GitHub login, self-served): higher rate. It raises limits and attributes submissions; it never unlocks features.
 - Writes (submit, refresh): 5/day/IP anonymous, more with a key.
-- Under load, shed quality before access: skip rerank, then serve only cached or lexical results, and only then 429 with `Retry-After`.
+- Under load, shed quality before access: serve only cached or lexical results, and only then 429 with `Retry-After`.
 - Abuse: temporary bans, not payment walls. Self-hosting is the pressure valve: one binary plus `docker compose`.
 
 **Community-submitted libraries.** Submission without an operator is on-demand ingestion (T42): an agent asking for a library nobody added queues it, through the same checks (public repo on an allowed host, OSI licence, has docs, size caps), per-network and global hourly limits and a cap on pending runs. `POST /v2/add/repo/*` stays operator-only until a web form (T32, T33) feeds the same validation step, then the queue. Owners steer parsing with `context9.json`/`context7.json`. Moderation queue plus report/takedown (`disallow`). Seed corpus from package-registry top lists (T39). Funding for infra via GitHub Sponsors/OpenCollective; nothing is gated on it.
