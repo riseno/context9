@@ -4,6 +4,7 @@ use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use laravel::http::client::reqwest::Url;
 
 use crate::config::ondemand::OnDemand;
+use crate::ingest::host::Host;
 
 /// Whether the clone URL's host is one of `ONDEMAND_HOSTS`, exactly, one `www.` aside, on the
 /// default port.
@@ -17,6 +18,22 @@ pub fn host_allowed(clone_url: &str, config: &OnDemand) -> bool {
         return false;
     };
     config.hosts.iter().any(|allowed| bare(allowed) == host)
+}
+
+/// Whether the repository is on GitHub under one of `ONDEMAND_TRUSTED_OWNERS`, case aside.
+pub fn owner_trusted(clone_url: &str, config: &OnDemand) -> bool {
+    let url = Url::parse(clone_url)
+        .ok()
+        .filter(|_| Host::from_url(clone_url) == Host::GitHub);
+    let owner = url
+        .as_ref()
+        .and_then(|url| url.path_segments()?.next())
+        .unwrap_or_default();
+    !owner.is_empty()
+        && config
+            .trusted_owners
+            .iter()
+            .any(|trusted| trusted.trim().eq_ignore_ascii_case(owner))
 }
 
 /// Whether the library ID passes `ONDEMAND_DENY`, then `ONDEMAND_ALLOW` when that is set. A glob

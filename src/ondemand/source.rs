@@ -85,6 +85,8 @@ pub struct Candidate {
     pub name_matches: bool,
     /// On its host; `None` when the host did not say in time.
     pub stars: Option<i64>,
+    /// Under an owner in `ONDEMAND_TRUSTED_OWNERS`, so it needs no `min_stars`.
+    pub trusted: bool,
 }
 
 /// The repositories the registries name on an allowed host, one per library ID (so case and
@@ -101,6 +103,7 @@ fn candidates(name: &str, found: &[Found], config: &OnDemand) -> Vec<Candidate> 
                 url: url.to_owned(),
                 name_matches: name::names_id(name, &repo.slug),
                 stars: None,
+                trusted: policy::owner_trusted(url, config),
             });
             slugs.push(repo.slug);
         }
@@ -134,14 +137,15 @@ async fn with_stars(candidates: Vec<Candidate>, left: impl Fn() -> Duration) -> 
 const NAME_MATCH_RATIO: i64 = 10;
 
 /// Of the candidates with at least `min_stars` (unknown stars count as 0, so a host that gives
-/// none, as Bitbucket, never clears it), the one with at least twice the runner-up's stars.
+/// none, as Bitbucket, never clears it) or a trusted owner, the one with at least twice the
+/// runner-up's stars.
 /// Those named like the package are weighed alone, unless another has ten times the stars of
 /// the best of them: `regex` is rust-lang/regex, not GraalVM's regex artifact with five times its
 /// stars, while `openai` is not a 128-star crate. `None` otherwise: no answer is better than a
 /// name given to the wrong library.
 pub fn pick(mut candidates: Vec<Candidate>, min_stars: i64) -> Option<String> {
     let stars = |candidate: &Candidate| candidate.stars.unwrap_or(0);
-    candidates.retain(|candidate| stars(candidate) >= min_stars);
+    candidates.retain(|candidate| candidate.trusted || stars(candidate) >= min_stars);
     candidates.sort_by_key(|candidate| std::cmp::Reverse(stars(candidate)));
     let top = candidates.first().map(stars)?;
     if candidates

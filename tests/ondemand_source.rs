@@ -624,11 +624,55 @@ async fn a_registry_error_is_not_fatal(_app: Application) -> laravel::Result<()>
     Ok(())
 }
 
+fn trusting_riseno() -> Application {
+    app::testing::configure()
+        .with_env("ONDEMAND_TRUSTED_OWNERS", "riseno")
+        .create()
+}
+
+/// A package released today has no stars: an owner the operator trusts skips the star floor and
+/// nothing else, so another owner's repository, or one off GitHub, is still out, and a trusted
+/// repository still needs a clear lead over a starred one another registry names.
+#[laravel::test(app = trusting_riseno)]
+async fn a_trusted_owner_skips_only_the_star_floor(_app: Application) -> laravel::Result<()> {
+    let named = |repo: &str| {
+        registries(client::fake().with("crates.io/*", crate_body(repo)))
+            .with("api.github.com/repos/*", starred(0))
+            .with("gitlab.com/api/*", json!({ "star_count": 0 }))
+    };
+    let _http = named("https://github.com/Riseno/laravel-rota");
+    assert_eq!(
+        source::resolve("laravel-rota").await?,
+        git("https://github.com/Riseno/laravel-rota")
+    );
+    for other in [
+        "https://github.com/acme/laravel-rota",
+        "https://gitlab.com/riseno/laravel-rota",
+    ] {
+        let _http = named(other);
+        assert_eq!(source::resolve("laravel-rota").await?, None, "{other}");
+    }
+
+    let _http = registries(
+        client::fake()
+            .with("crates.io/*", crate_body("https://github.com/riseno/laravel-rota"))
+            .with("registry.npmjs.org/*", npm("https://github.com/acme/rota"))
+            .with("api.github.com/repos/riseno/*", starred(0))
+            .with("api.github.com/repos/acme/*", starred(500)),
+    );
+    assert_eq!(
+        source::resolve("laravel-rota").await?,
+        git("https://github.com/acme/rota")
+    );
+    Ok(())
+}
+
 fn candidate(url: &str, name_matches: bool, stars: Option<i64>) -> Candidate {
     Candidate {
         url: url.to_owned(),
         name_matches,
         stars,
+        trusted: false,
     }
 }
 

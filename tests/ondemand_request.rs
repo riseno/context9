@@ -884,6 +884,58 @@ async fn an_id_needs_as_many_stars_as_a_search_hit(_app: Application) -> laravel
     Ok(())
 }
 
+fn trusting_riseno() -> Application {
+    on(&[("ONDEMAND_TRUSTED_OWNERS", "riseno")])
+}
+
+/// An owner the operator trusts skips the star floor of a name and an ID, and nothing else: an
+/// archived repository is still refused, another owner's still needs the stars, and the library
+/// is no operator's, so its trust score stays its own.
+#[laravel::test(app = trusting_riseno)]
+async fn a_trusted_owner_skips_only_the_star_floor(_app: Application) -> laravel::Result<()> {
+    let unstarred = json!({ "stargazers_count": 0, "license": { "spdx_id": "MIT" } });
+    let _http = client::fake()
+        .with(
+            "crates.io/api/v1/crates/laravel-rota",
+            json!({ "crate": { "repository": "https://github.com/riseno/laravel-rota" } }),
+        )
+        .with("api.github.com/repos/riseno/laravel-rota", unstarred.clone())
+        .with("api.github.com/repos/riseno/laravel-shifts", unstarred.clone())
+        .with(
+            "api.github.com/repos/riseno/old",
+            json!({ "stargazers_count": 0, "archived": true, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("api.github.com/repos/acme/small", unstarred)
+        .with("api.github.com/search/*", json!({ "items": [] }))
+        .with("*", 404);
+    let _workflows = workflow::fake();
+
+    assert_eq!(
+        ondemand::request_by_name("laravel-rota").await?,
+        pending("/riseno/laravel-rota")
+    );
+    assert_eq!(
+        ondemand::request_by_id(&"/riseno/laravel-shifts".parse()?).await?,
+        pending("/riseno/laravel-shifts")
+    );
+    let Lookup::Rejected { reason, .. } = ondemand::request_by_id(&"/riseno/old".parse()?).await? else {
+        panic!("an archived repository is refused");
+    };
+    assert!(reason.contains("archived"), "{reason}");
+    assert!(matches!(
+        ondemand::request_by_id(&"/acme/small".parse()?).await?,
+        Lookup::Rejected { reason, .. } if reason.contains("100 stars")
+    ));
+    for (slug, found_via) in [
+        ("/riseno/laravel-rota", FoundVia::Registry),
+        ("/riseno/laravel-shifts", FoundVia::Id),
+    ] {
+        let library = Library::first_where(Library::slug.eq(slug)).await?.unwrap();
+        assert_eq!(library.found_via, found_via, "{slug}");
+    }
+    Ok(())
+}
+
 #[laravel::test(app = enabled)]
 async fn an_id_github_does_not_have_is_unknown(_app: Application) -> laravel::Result<()> {
     let http = client::fake().with("api.github.com/repos/acme/ghost", 404);

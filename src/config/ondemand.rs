@@ -50,6 +50,11 @@ pub struct OnDemand {
     /// and an `/owner/name` ID's. The name stays from when only a search hit needed them.
     #[env("ONDEMAND_MIN_STARS_SEARCH", default = 100)]
     pub min_stars_search: i64,
+    /// GitHub owners whose repositories need no stars: a registry still has to name the
+    /// repository (or the caller its ID), and every other check applies. Their trust score is
+    /// what their stars make it.
+    #[env("ONDEMAND_TRUSTED_OWNERS", separator = ",")]
+    pub trusted_owners: Vec<String>,
     /// Sent to api.github.com only; without it the API allows 60 requests an hour.
     #[env("GITHUB_TOKEN", default = "")]
     pub github_token: String,
@@ -80,6 +85,7 @@ impl fmt::Debug for OnDemand {
             .field("retry_minutes", &self.retry_minutes)
             .field("stale_minutes", &self.stale_minutes)
             .field("min_stars_search", &self.min_stars_search)
+            .field("trusted_owners", &self.trusted_owners)
             .field("github_token", &"[redacted]")
             .finish()
     }

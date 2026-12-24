@@ -118,7 +118,11 @@ pub async fn request_by_id(id: &LibraryId) -> laravel::Result<Lookup> {
         return Ok(stopped);
     }
     let url = format!("https://github.com/{owner}/{name}");
-    let lookup = add(LibraryKind::Git, &url, config.min_stars_search, FoundVia::Id, &config).await?;
+    let min_stars = match policy::owner_trusted(&url, &config) {
+        true => 0,
+        false => config.min_stars_search,
+    };
+    let lookup = add(LibraryKind::Git, &url, min_stars, FoundVia::Id, &config).await?;
     remember(&key, &lookup, false, &config).await?;
     Ok(lookup)
 }
