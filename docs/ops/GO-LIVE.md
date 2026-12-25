@@ -58,7 +58,7 @@ Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB
 
 Do these in this order after the first successful deploy. Anything that fails: [RUNBOOK.md](RUNBOOK.md), "Operating on Laravel Cloud".
 
-- **The build and the deploy step.** The deployment's build time against 15 minutes (BUILD.md measured 2.2 minutes cold at 4 CPUs; Cloud's builder is unverified), and that the deploy command printed "<n> migrations ran." (28 on an empty database) or "No pending migrations found.".
+- **The build and the deploy step.** The deployment's build time against 15 minutes (BUILD.md measured 2.2 minutes cold at 4 CPUs; Cloud's builder is unverified), and that the deploy command printed "<n> migrations ran." (29 on an empty database) or "No pending migrations found.".
 - **Health.** `curl https://<domain>/up`, then `curl https://<domain>/ready`: expect `ready: true`. A degraded embedder means the OpenRouter key or its limit is wrong.
 - **The tools.** In the Commands tab: `context9-server config:check` (nothing listed now), `git --version` (2.37 or newer), `pg_dump --version` (18), `gpg --version`.
 - **Client IP (C1).** From two different networks (home Wi-Fi and a phone hotspot) call `https://<domain>/api/v2/libs/search?libraryName=react` and compare `X-RateLimit-Remaining`: the two counters must be independent, and a forged `X-Forwarded-For: 9.9.9.9` must change nothing. If they are shared, set the fallback `TRUSTED_PROXIES` from [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#client-ip-c1) and redeploy. Run the check again after setting it.
