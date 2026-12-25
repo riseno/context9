@@ -118,7 +118,7 @@ async fn repointed(library: &Library, files: &[(&str, &str)]) -> laravel::Result
 
 async fn approve(app: &Application, operator: &User, slug: &str) -> laravel::Result<TestResponse> {
     let id = pending(slug).await?.id;
-    let path = format!("/admin/submissions/{id}/approve");
+    let path = format!("/admin/submissions/{id}/approval");
     Ok(act(app, operator, &path, json!({ "reason": "real docs" })).await)
 }
 
@@ -329,7 +329,7 @@ async fn reject_records_a_reason_and_blocks_the_slug_for_30_days(app: Applicatio
     let response = act(
         &app,
         &operator,
-        &format!("/admin/submissions/{id}/reject"),
+        &format!("/admin/submissions/{id}/rejection"),
         json!({ "reason": reason }),
     )
     .await;
@@ -347,7 +347,7 @@ async fn reject_records_a_reason_and_blocks_the_slug_for_30_days(app: Applicatio
     act(
         &app,
         &operator,
-        &format!("/admin/submissions/{id}/approve"),
+        &format!("/admin/submissions/{id}/approval"),
         json!({ "reason": "changed my mind" }),
     )
     .await
@@ -383,7 +383,7 @@ async fn disallow_ends_serving_at_once(app: Application) -> laravel::Result<()> 
     let operator = operator().await?;
     let reason = "it tells agents to run a script";
 
-    app.post("/admin/libraries/acme/demo/disallow")
+    app.post("/admin/libraries/acme/demo/disallowance")
         .acting_as(&operator)
         .header("referer", "/admin/queue")
         .form([("reason", reason)])
@@ -537,8 +537,8 @@ async fn takedown_survives_a_reindex_request(app: Application) -> laravel::Resul
     let response = act(
         &app,
         &operator,
-        "/admin/libraries/acme/widget/takedown",
-        json!({ "reason": "the owner asked", "requestedBy": "https://github.com/acme/widget/issues/1" }),
+        "/admin/takedowns",
+        json!({ "libraryId": "/acme/widget", "reason": "the owner asked", "requestedBy": "https://github.com/acme/widget/issues/1" }),
     )
     .await;
 
@@ -597,7 +597,7 @@ async fn takedown_survives_a_reindex_request(app: Application) -> laravel::Resul
     let (_, key) = member().await?;
     let rejected = json!({ "error": "rejected", "message": takedown::REASON });
     assert_eq!(submit(&app, &key, "acme/widget").await.json(), rejected);
-    let path = format!("/admin/submissions/{}/approve", waiting.id);
+    let path = format!("/admin/submissions/{}/approval", waiting.id);
     act(&app, &operator, &path, json!({ "reason": "ok" }))
         .await
         .assert_unprocessable();
@@ -788,15 +788,15 @@ async fn a_non_operator_gets_403_on_every_action(app: Application) -> laravel::R
     let (member, _) = member().await?;
     let id = submission.id;
     let actions = [
-        (format!("/admin/submissions/{id}/approve"), json!({ "reason": "ok" })),
-        (format!("/admin/submissions/{id}/reject"), json!({ "reason": "no" })),
+        (format!("/admin/submissions/{id}/approval"), json!({ "reason": "ok" })),
+        (format!("/admin/submissions/{id}/rejection"), json!({ "reason": "no" })),
         (
-            "/admin/libraries/acme/demo/disallow".to_owned(),
+            "/admin/libraries/acme/demo/disallowance".to_owned(),
             json!({ "reason": "no" }),
         ),
         (
-            "/admin/libraries/acme/demo/takedown".to_owned(),
-            json!({ "reason": "no", "requestedBy": "me" }),
+            "/admin/takedowns".to_owned(),
+            json!({ "libraryId": "/acme/demo", "reason": "no", "requestedBy": "me" }),
         ),
     ];
 
@@ -804,7 +804,7 @@ async fn a_non_operator_gets_403_on_every_action(app: Application) -> laravel::R
         act(&app, &member, path, body.clone()).await.assert_forbidden();
         app.post(path)
             .acting_as(&member)
-            .form([("reason", "no"), ("requestedBy", "me")])
+            .form([("libraryId", "/acme/demo"), ("reason", "no"), ("requestedBy", "me")])
             .await
             .assert_forbidden();
         app.post(path).json(body.clone()).await.assert_unauthorized();
@@ -821,6 +821,53 @@ async fn a_non_operator_gets_403_on_every_action(app: Application) -> laravel::R
         Some(LibraryState::Active)
     );
     app.assert_database_empty("takedowns").await;
+    Ok(())
+}
+
+#[laravel::test(app = moderated)]
+async fn admin_routes_are_resources(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(500, Some("MIT")))]);
+    seed_demo().await?;
+    for repo in ["widget", "tool"] {
+        create!(Submission {
+            repo_url: format!("https://github.com/acme/{repo}"),
+            slug: format!("/acme/{repo}"),
+            state: SubmissionState::PendingReview,
+        })
+        .await?;
+    }
+    let (widget, tool) = (pending("/acme/widget").await?.id, pending("/acme/tool").await?.id);
+    let (member, _) = member().await?;
+    let operator = operator().await?;
+    let body = json!({ "reason": "why", "requestedBy": "me", "libraryId": "/Acme/Demo" });
+
+    for old in [
+        format!("/admin/submissions/{widget}/approve"),
+        format!("/admin/submissions/{tool}/reject"),
+        "/admin/libraries/acme/demo/disallow".to_owned(),
+        "/admin/libraries/acme/demo/takedown".to_owned(),
+    ] {
+        act(&app, &operator, &old, body.clone()).await.assert_not_found();
+    }
+
+    for (path, state) in [
+        (format!("/admin/submissions/{widget}/approval"), "approved"),
+        (format!("/admin/submissions/{tool}/rejection"), "rejected"),
+        ("/admin/libraries/acme/demo/disallowance".to_owned(), "disallowed"),
+        ("/admin/takedowns".to_owned(), "taken_down"),
+    ] {
+        act(&app, &member, &path, body.clone()).await.assert_forbidden();
+        app.post(&path)
+            .acting_as(&operator)
+            .header("sec-fetch-site", "cross-site")
+            .form([("reason", "why"), ("requestedBy", "me"), ("libraryId", "/acme/demo")])
+            .await
+            .assert_forbidden()
+            .assert_header("x-csrf-error", "token-mismatch");
+        let done = act(&app, &operator, &path, body.clone()).await;
+        done.assert_ok();
+        assert_eq!(done.json()["state"], state, "{path}");
+    }
     Ok(())
 }
 
@@ -1081,23 +1128,27 @@ async fn approve_reject_disallow_takedown_work_through_the_forms(app: Applicatio
 
     for (path, fields, done) in [
         (
-            format!("/admin/submissions/{widget}/approve"),
+            format!("/admin/submissions/{widget}/approval"),
             vec![("reason", "real docs")],
             "/acme/widget is approved and queued.",
         ),
         (
-            format!("/admin/submissions/{tool}/reject"),
+            format!("/admin/submissions/{tool}/rejection"),
             vec![("reason", longest.as_str())],
             "/acme/tool is rejected.",
         ),
         (
-            "/admin/libraries/acme/demo/disallow".to_owned(),
+            "/admin/libraries/acme/demo/disallowance".to_owned(),
             vec![("reason", script)],
             "/acme/demo is disallowed.",
         ),
         (
-            "/admin/libraries/acme/gadget/takedown".to_owned(),
-            vec![("reason", "the owner asked"), ("requestedBy", issue)],
+            "/admin/takedowns".to_owned(),
+            vec![
+                ("libraryId", "/acme/gadget"),
+                ("reason", "the owner asked"),
+                ("requestedBy", issue),
+            ],
             "/acme/gadget is taken down.",
         ),
     ] {
@@ -1155,7 +1206,7 @@ async fn approve_reject_disallow_takedown_work_through_the_forms(app: Applicatio
     decide(
         &app,
         &operator,
-        &format!("/admin/submissions/{tool}/approve"),
+        &format!("/admin/submissions/{tool}/approval"),
         &[("reason", "changed my mind")],
     )
     .await
@@ -1183,15 +1234,15 @@ async fn an_action_without_a_reason_is_422(app: Application) -> laravel::Result<
     let too_long = "r".repeat(501);
 
     for path in [
-        format!("/admin/submissions/{id}/approve"),
-        format!("/admin/submissions/{id}/reject"),
-        "/admin/libraries/acme/demo/disallow".to_owned(),
-        "/admin/libraries/acme/demo/takedown".to_owned(),
+        format!("/admin/submissions/{id}/approval"),
+        format!("/admin/submissions/{id}/rejection"),
+        "/admin/libraries/acme/demo/disallowance".to_owned(),
+        "/admin/takedowns".to_owned(),
     ] {
         for body in [
-            json!({ "requestedBy": "the owner" }),
-            json!({ "reason": "  ", "requestedBy": "the owner" }),
-            json!({ "reason": too_long, "requestedBy": "the owner" }),
+            json!({ "libraryId": "/acme/demo", "requestedBy": "the owner" }),
+            json!({ "libraryId": "/acme/demo", "reason": "  ", "requestedBy": "the owner" }),
+            json!({ "libraryId": "/acme/demo", "reason": too_long, "requestedBy": "the owner" }),
         ] {
             let response = act(&app, &operator, &path, body).await;
             response.assert_unprocessable();
@@ -1201,7 +1252,12 @@ async fn an_action_without_a_reason_is_422(app: Application) -> laravel::Result<
                 response.text()
             );
         }
-        let refused = decide(&app, &operator, &path, &[("reason", ""), ("requestedBy", "the owner")]).await;
+        let fields = [
+            ("libraryId", "/acme/demo"),
+            ("reason", ""),
+            ("requestedBy", "the owner"),
+        ];
+        let refused = decide(&app, &operator, &path, &fields).await;
         refused.assert_redirect_back_with_errors(&["reason"]);
         app.get("/admin/queue")
             .acting_as(&operator)
@@ -1329,7 +1385,7 @@ async fn submission_to_served_library(app: Application) -> laravel::Result<()> {
     decide(
         &app,
         &operator,
-        &format!("/admin/submissions/{}/approve", waiting.id),
+        &format!("/admin/submissions/{}/approval", waiting.id),
         &[("reason", "real docs")],
     )
     .await

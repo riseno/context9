@@ -81,12 +81,13 @@ function Action({
     action,
     label,
     hint,
-    requester = false,
+    takedown,
 }: {
     action: string;
     label: string;
     hint?: string;
-    requester?: boolean;
+    /** The library ID a takedown names, which also asks who requested it. */
+    takedown?: string;
 }) {
     return (
         <details className="text-sm">
@@ -100,8 +101,9 @@ function Action({
                         </label>
                         {hint && <p className="text-muted">{hint}</p>}
                         {errors.reason && <p role="alert">{errors.reason}</p>}
-                        {requester && (
+                        {takedown && (
                             <>
+                                <input type="hidden" name="libraryId" value={takedown} />
                                 <label className="flex flex-col gap-1">
                                     Requested by: an issue&apos;s URL, a report
                                     <input name="requestedBy" required maxLength={500} className={field} />
@@ -127,11 +129,11 @@ function LibraryActions({ libraryId }: { libraryId: string }) {
     return (
         <div className="flex flex-wrap gap-x-6 gap-y-2">
             <Action
-                action={`/admin/libraries${libraryId}/disallow`}
+                action={`/admin/libraries${libraryId}/disallowance`}
                 label="Disallow"
                 hint="Agents and the library's page show this reason, with anything that looks like a path shortened to …"
             />
-            <Action action={`/admin/libraries${libraryId}/takedown`} label="Take down" requester />
+            <Action action="/admin/takedowns" label="Take down" takedown={libraryId} />
         </div>
     );
 }
@@ -181,8 +183,8 @@ export default function Queue({ pending, reports, recent }: Props) {
                                     {submission.submitter ? `by ${submission.submitter}` : 'by a deleted account'}
                                 </p>
                                 <div className="flex flex-wrap gap-x-6 gap-y-2">
-                                    <Action action={`/admin/submissions/${submission.id}/approve`} label="Approve" />
-                                    <Action action={`/admin/submissions/${submission.id}/reject`} label="Reject" />
+                                    <Action action={`/admin/submissions/${submission.id}/approval`} label="Approve" />
+                                    <Action action={`/admin/submissions/${submission.id}/rejection`} label="Reject" />
                                 </div>
                             </li>
                         ))}

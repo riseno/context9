@@ -64,9 +64,9 @@ async fn a_takedown_is_not_cut_short(app: Application) -> laravel::Result<()> {
     .await?;
     let operator = create!(User::factory() { github_id: 4242 }).await?;
 
-    app.post("/admin/libraries/acme/demo/takedown")
+    app.post("/admin/takedowns")
         .acting_as(&operator)
-        .json(json!({ "reason": "asked", "requestedBy": "owner" }))
+        .json(json!({ "libraryId": "/acme/demo", "reason": "asked", "requestedBy": "owner" }))
         .await
         .assert_successful();
     assert!(Takedown::covers("/acme/demo", "").await?);

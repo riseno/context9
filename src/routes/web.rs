@@ -80,10 +80,10 @@ pub fn routes(route: &mut Router) {
                 .get("/status", admin::status)
                 .with_head(Head::new().title("Status"));
             route.get("/reports", admin::reports);
-            route.post("/submissions/{id}/approve", admin::approve);
-            route.post("/submissions/{id}/reject", admin::reject);
-            route.post("/libraries/{org}/{project}/disallow", admin::disallow);
-            route.post("/libraries/{org}/{project}/takedown", admin::takedown);
+            route.post("/submissions/{id}/approval", admin::approvals::store);
+            route.post("/submissions/{id}/rejection", admin::rejections::store);
+            route.post("/libraries/{org}/{project}/disallowance", admin::disallowances::store);
+            route.post("/takedowns", admin::takedowns::store);
         });
 
     route.fallback(web_not_found);

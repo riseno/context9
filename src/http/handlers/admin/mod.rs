@@ -1,83 +1,32 @@
+pub mod approvals;
+pub mod disallowances;
+pub mod rejections;
+pub mod takedowns;
+
 use std::collections::HashMap;
 
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
 use super::notice;
 use crate::models::{Library, Report, Submission, SubmissionState, User, report};
 use crate::observability::ops;
 use crate::submissions::MAX_PENDING_REVIEW;
-use crate::submissions::review::{self, Refused};
+use crate::submissions::review::Refused;
 
 const REPORTS_LISTED: u64 = 100;
 /// The libraries added last, so the operator sees what lookups, registries' picks and approvals
 /// brought in.
 const RECENT_LISTED: u64 = 50;
 
+/// What every moderation action but a takedown is sent.
 #[laravel::input]
 #[validate(authenticated)]
 pub struct Decision {
     #[validate(required, max_length(500))]
     reason: String,
-}
-
-#[laravel::input]
-#[validate(authenticated)]
-#[serde(rename_all = "camelCase")]
-pub struct TakedownRequest {
-    #[validate(required, max_length(500))]
-    reason: String,
-    /// Who asked, and where: an issue's URL, a report.
-    #[validate(required, max_length(500))]
-    requested_by: String,
-}
-
-/// `POST /admin/submissions/{id}/approve`
-pub async fn approve(
-    Authenticated(operator): Authenticated<User>,
-    Params(id): Params<u64>,
-    input: ValidRequest<Decision>,
-) -> laravel::Result<Response> {
-    let (form, request) = input.into_parts();
-    let done = review::approve(&operator, id, &form.reason).await;
-    answer(&request, done, "approved", "is approved and queued")
-}
-
-/// `POST /admin/submissions/{id}/reject`
-pub async fn reject(
-    Authenticated(operator): Authenticated<User>,
-    Params(id): Params<u64>,
-    input: ValidRequest<Decision>,
-) -> laravel::Result<Response> {
-    let (form, request) = input.into_parts();
-    let done = review::reject(&operator, id, &form.reason).await;
-    answer(&request, done, "rejected", "is rejected")
-}
-
-/// `POST /admin/libraries/{org}/{project}/disallow`: every library ID is two segments, so its `/`
-/// needs no escaping.
-pub async fn disallow(
-    Authenticated(operator): Authenticated<User>,
-    Params(id): Params<(String, String)>,
-    input: ValidRequest<Decision>,
-) -> laravel::Result<Response> {
-    let (form, request) = input.into_parts();
-    let done = review::disallow(&operator, &slug(id), &form.reason).await;
-    answer(&request, done, "disallowed", "is disallowed")
-}
-
-/// `POST /admin/libraries/{org}/{project}/takedown`
-pub async fn takedown(
-    Authenticated(operator): Authenticated<User>,
-    Params(id): Params<(String, String)>,
-    input: ValidRequest<TakedownRequest>,
-) -> laravel::Result<Response> {
-    let (form, request) = input.into_parts();
-    let done = review::takedown(&operator, &slug(id), &form.reason, &form.requested_by).await;
-    answer(&request, done, "taken_down", "is taken down")
 }
 
 /// `GET /admin/queue`: the submissions waiting for review, oldest first, with what GitHub said of
@@ -185,10 +134,6 @@ async fn flag_counts() -> laravel::Result<impl Fn(&str) -> i64> {
         .map(|row| Ok((row.try_get::<String>("slug")?, row.try_get::<i64>("flags")?)))
         .collect::<laravel::Result<HashMap<_, _>>>()?;
     Ok(move |slug: &str| counts.get(slug).copied().unwrap_or(0))
-}
-
-fn slug((org, project): (String, String)) -> String {
-    format!("/{org}/{project}").to_lowercase()
 }
 
 /// `{state, libraryId}` to a client that wants JSON, else a redirect back with what was done as
