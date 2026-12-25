@@ -1,3 +1,5 @@
+import { Link } from '@inertiajs/react';
+
 import StatusPill, { type Status } from '../../components/StatusPill';
 import TrustBadge, { type Reputation } from '../../components/TrustBadge';
 
@@ -40,6 +42,7 @@ interface Props {
     versions: Version[];
     /** The default version's latest run. */
     run: Run | null;
+    /** Where the context9 source documents an owner's `context9.json`. */
     help: { contextJson: string };
 }
 
@@ -165,7 +168,22 @@ export default function Show({ library, versions, run, help }: Props) {
                     <code className="break-all">
                         GET /api/v2/context?libraryId={library.id}&amp;query=…&amp;type=json
                     </code>{' '}
-                    answers in JSON, as <code>{help.contextJson}</code> in the context9 source describes.
+                    answers in JSON.
+                </p>
+            </section>
+
+            <section aria-labelledby="wrong" className="flex max-w-[68ch] flex-col gap-3">
+                <h2 id="wrong" className="font-serif text-3xl">
+                    Something wrong?
+                </h2>
+                <p>
+                    If you own the project, a <code>context9.json</code> at its root sets what is indexed and how, as{' '}
+                    <code>{help.contextJson}</code> in the context9 source describes. To have it removed, see the{' '}
+                    <Link href="/takedown">takedown policy</Link>.
+                </p>
+                <p>
+                    Anything else, such as text that tells agents what to do:{' '}
+                    <Link href={`/report?library=${encodeURIComponent(library.id)}`}>report this library</Link>.
                 </p>
             </section>
         </article>

@@ -1,10 +1,10 @@
 use laravel::auth::Authenticate;
 use laravel::head::Head;
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{LimitBody, Throttle};
 use laravel::prelude::*;
 
 use crate::http::guards;
-use crate::http::handlers::{account, admin, auth, keys, libraries, pages, web_not_found};
+use crate::http::handlers::{account, admin, auth, keys, libraries, pages, reports, submissions, web_not_found};
 
 pub fn routes(route: &mut Router) {
     route.middleware(pages::throttle_pages).group(|route| {
@@ -54,12 +54,31 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_hour(20).bucket("keys"));
             route.delete("/account/keys/{id}", keys::destroy);
             route.post("/account/delete", account::destroy);
+            // Each POST spends the GitHub account's daily quota, as through the API.
+            route
+                .get("/submit", submissions::create)
+                .with_head(Head::new().title("Submit a library"));
+            route
+                .post("/submit", submissions::store)
+                .middleware(LimitBody::bytes(submissions::MAX_BODY_BYTES));
+            route
+                .get("/report", reports::create)
+                .with_head(Head::new().title("Report a library"));
+            route
+                .post("/report", reports::store)
+                .middleware(LimitBody::bytes(reports::MAX_BODY_BYTES));
         });
 
     route
         .prefix("/admin")
         .middleware((Authenticate, guards::operator, Throttle::per_minute(60).bucket("admin")))
         .group(|route| {
+            route
+                .get("/queue", admin::queue)
+                .with_head(Head::new().title("Moderation queue"));
+            route
+                .get("/status", admin::status)
+                .with_head(Head::new().title("Status"));
             route.get("/reports", admin::reports);
             route.post("/submissions/{id}/approve", admin::approve);
             route.post("/submissions/{id}/reject", admin::reject);

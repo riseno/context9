@@ -2,9 +2,10 @@ mod support;
 
 use app::ingest::{pipeline, refresh};
 use app::models::{
-    Document, FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, Takedown,
-    User, VersionState, api_key, takedown,
+    Document, FoundVia, Library, LibraryOrigin, LibraryState, LibraryVersion, ReportReason, Submission,
+    SubmissionState, Takedown, User, VersionState, api_key, report, takedown,
 };
+use app::observability::ops;
 use app::ondemand::status::{self, Status};
 use app::ondemand::{self, Lookup};
 use app::submissions::review;
@@ -875,5 +876,373 @@ async fn report_text_is_capped_and_controls_are_stripped(app: Application) -> la
         .select_as::<String>()
         .await?;
     assert_eq!(texts, ["é".repeat(1000), "lookhere\nnext line".to_owned()]);
+    Ok(())
+}
+
+/// An action as the queue page's form sends it.
+async fn decide(app: &Application, operator: &User, path: &str, fields: &[(&str, &str)]) -> TestResponse {
+    app.post(path)
+        .acting_as(operator)
+        .from("/admin/queue")
+        .header("x-inertia", "true")
+        .form(fields)
+        .await
+}
+
+#[laravel::test(app = moderated)]
+async fn queue_page_is_operator_only(app: Application) -> laravel::Result<()> {
+    let (member, _) = member().await?;
+
+    app.get("/admin/queue").await.assert_redirect_to("/login");
+    app.get("/admin/queue").acting_as(&member).await.assert_forbidden();
+    let page = app.get("/admin/queue").acting_as(&operator().await?).await;
+    page.assert_ok()
+        .assert_header("x-ratelimit-limit", "60")
+        .assert_head()
+        .title("Moderation queue · context9");
+    page.assert_inertia()
+        .component("Admin/Queue")
+        .equals("pending", json!([]))
+        .equals("reports", json!([]))
+        .equals("recent", json!([]));
+    Ok(())
+}
+
+#[laravel::test(app = moderated)]
+async fn the_status_page_is_operator_only(app: Application) -> laravel::Result<()> {
+    let (member, _) = member().await?;
+
+    app.get("/admin/status").await.assert_redirect_to("/login");
+    app.get("/admin/status").acting_as(&member).await.assert_forbidden();
+    let page = app.get("/admin/status").acting_as(&operator().await?).await;
+    page.assert_ok().assert_head().title("Status · context9");
+    page.assert_inertia()
+        .component("Admin/Status")
+        .equals("snapshot", serde_json::to_value(ops::snapshot().await?)?)
+        .has("snapshot.queueDepth.ondemand")
+        .has("snapshot.runs.error")
+        .has("snapshot.oldestQueuedSeconds")
+        .has("snapshot.failedLast24h")
+        .has("snapshot.githubRemaining")
+        .has("snapshot.shed");
+    Ok(())
+}
+
+/// Each form leaves what its JSON action leaves, and goes back to the queue with what it did.
+#[laravel::test(app = moderated)]
+async fn approve_reject_disallow_takedown_work_through_the_forms(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(5, Some("MIT"))), ("tool", github(5, Some("MIT")))]);
+    let (_, key) = member().await?;
+    for name in ["widget", "tool"] {
+        submit(&app, &key, &format!("https://github.com/acme/{name}"))
+            .await
+            .assert_status(202);
+    }
+    seed_demo().await?;
+    let gadget = create!(Library {
+        slug: "/acme/gadget",
+        title: "gadget",
+        description: "",
+        repo_url: "https://github.com/acme/gadget",
+    })
+    .await?;
+    create!(LibraryVersion {
+        library: &gadget,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+    let operator = operator().await?;
+    let (widget, tool) = (pending("/acme/widget").await?.id, pending("/acme/tool").await?.id);
+    let longest = "r".repeat(500);
+    let script = "it tells agents to run a script";
+    let issue = "https://github.com/acme/gadget/issues/1";
+
+    for (path, fields, done) in [
+        (
+            format!("/admin/submissions/{widget}/approve"),
+            vec![("reason", "real docs")],
+            "/acme/widget is approved and queued.",
+        ),
+        (
+            format!("/admin/submissions/{tool}/reject"),
+            vec![("reason", longest.as_str())],
+            "/acme/tool is rejected.",
+        ),
+        (
+            "/admin/libraries/acme/demo/disallow".to_owned(),
+            vec![("reason", script)],
+            "/acme/demo is disallowed.",
+        ),
+        (
+            "/admin/libraries/acme/gadget/takedown".to_owned(),
+            vec![("reason", "the owner asked"), ("requestedBy", issue)],
+            "/acme/gadget is taken down.",
+        ),
+    ] {
+        decide(&app, &operator, &path, &fields)
+            .await
+            .assert_redirect_to("/admin/queue")
+            .assert_session_has("inertia.flash_data", json!({ "status": done }));
+    }
+
+    let approved = pending("/acme/widget").await?;
+    let registered = library("/acme/widget").await?.expect("registered");
+    assert_eq!(
+        (
+            approved.state,
+            approved.reason.as_deref(),
+            approved.library_id,
+            approved.reviewed_by
+        ),
+        (
+            SubmissionState::Approved,
+            Some("real docs"),
+            Some(registered.id),
+            Some(operator.id)
+        )
+    );
+    assert_eq!(queued_on().await?, ["ondemand"]);
+    let rejected = pending("/acme/tool").await?;
+    assert_eq!(
+        (rejected.state, rejected.reason.as_deref(), rejected.reviewed_by),
+        (SubmissionState::Rejected, Some(longest.as_str()), Some(operator.id))
+    );
+    assert_eq!(
+        status::status_of("/acme/demo").await?,
+        Some(Status::Rejected {
+            reason: script.to_owned()
+        })
+    );
+    app.assert_database_has(
+        "takedowns",
+        json!({
+            "slug": "/acme/gadget",
+            "reason": "the owner asked",
+            "requested_by": issue,
+            "operator_id": operator.id,
+        }),
+    )
+    .await;
+    assert_eq!(
+        status::status_of("/acme/gadget").await?,
+        Some(Status::Rejected {
+            reason: takedown::REASON.to_owned()
+        })
+    );
+
+    decide(
+        &app,
+        &operator,
+        &format!("/admin/submissions/{tool}/approve"),
+        &[("reason", "changed my mind")],
+    )
+    .await
+    .assert_redirect_to("/admin/queue")
+    .assert_session_has(
+        "inertia.flash_data",
+        json!({ "status": "The submission is not waiting for review." }),
+    );
+    Ok(())
+}
+
+/// A JSON client gets a `422`; the form goes back to the queue, whose page shows the error by its
+/// field, as `validation.md` has it for an Inertia form.
+#[laravel::test(app = moderated)]
+async fn an_action_without_a_reason_is_422(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let submission = create!(Submission {
+        repo_url: "https://github.com/acme/widget",
+        slug: "/acme/widget",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+    let operator = operator().await?;
+    let id = submission.id;
+    let too_long = "r".repeat(501);
+
+    for path in [
+        format!("/admin/submissions/{id}/approve"),
+        format!("/admin/submissions/{id}/reject"),
+        "/admin/libraries/acme/demo/disallow".to_owned(),
+        "/admin/libraries/acme/demo/takedown".to_owned(),
+    ] {
+        for body in [
+            json!({ "requestedBy": "the owner" }),
+            json!({ "reason": "  ", "requestedBy": "the owner" }),
+            json!({ "reason": too_long, "requestedBy": "the owner" }),
+        ] {
+            let response = act(&app, &operator, &path, body).await;
+            response.assert_unprocessable();
+            assert!(
+                response.json()["errors"]["reason"].is_array(),
+                "{path}: {}",
+                response.text()
+            );
+        }
+        let refused = decide(&app, &operator, &path, &[("reason", ""), ("requestedBy", "the owner")]).await;
+        refused.assert_redirect_back_with_errors(&["reason"]);
+        app.get("/admin/queue")
+            .acting_as(&operator)
+            .with_cookies_from(&refused)
+            .await
+            .assert_inertia()
+            .component("Admin/Queue")
+            .has("errors.reason");
+    }
+
+    assert_eq!(pending("/acme/widget").await?.state, SubmissionState::PendingReview);
+    assert_eq!(
+        library("/acme/demo").await?.map(|demo| demo.state),
+        Some(LibraryState::Active)
+    );
+    app.assert_database_empty("takedowns").await;
+    Ok(())
+}
+
+/// What the screen found in a library's served documentation is counted beside each entry about
+/// it: a report, a submission of its ID, the libraries added last.
+#[laravel::test(app = moderated)]
+async fn a_flagged_library_shows_its_flag_count(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let demo = library("/acme/demo").await?.expect("seeded");
+    db::query!(
+        "INSERT INTO library_flags (library_id, kind, count)
+         VALUES ({demo.id}, 'pipe_to_shell', 3), ({demo.id}, 'system_prompt', 1)"
+    )
+    .statement()
+    .await?;
+    create!(Library::factory() { slug: "/acme/quiet" }).await?;
+    let (reporter, _) = member().await?;
+    report::file(
+        &reporter,
+        "/acme/demo",
+        ReportReason::Injection,
+        Some("It pipes curl to sh."),
+    )
+    .await?;
+    create!(Submission {
+        repo_url: "https://github.com/acme/demo",
+        slug: "/acme/demo",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+
+    let operator = operator().await?;
+
+    let page = app.get("/admin/queue").acting_as(&operator).await.assert_inertia();
+
+    page.equals("reports.0.libraryId", "/acme/demo")
+        .equals("reports.0.flags", 4)
+        .equals("pending.0.flags", 4)
+        .equals("recent.0.libraryId", "/acme/quiet")
+        .equals("recent.0.flags", 0)
+        .equals("recent.1.libraryId", "/acme/demo")
+        .equals("recent.1.flags", 4);
+    let listed = app.get("/admin/reports").acting_as(&operator).await;
+    assert_eq!(listed.json()["reports"][0]["flags"], 4);
+    Ok(())
+}
+
+/// What submitters, reporters and repositories wrote reaches the operator as text, never markup.
+#[laravel::test(app = moderated)]
+async fn the_queue_shows_their_text_as_data(app: Application) -> laravel::Result<()> {
+    let title = r#"<img src=x onerror="alert(1)">"#;
+    let text = "<script>alert(2)</script>";
+    create!(Library::factory() { slug: "/acme/hostile", title }).await?;
+    let (reporter, _) = member().await?;
+    report::file(&reporter, "/acme/hostile", ReportReason::Abuse, Some(text)).await?;
+
+    let response = app.get("/admin/queue").acting_as(&operator().await?).await;
+
+    response
+        .assert_ok()
+        .assert_dont_see_html("<img")
+        .assert_dont_see_html("<script>alert");
+    response
+        .assert_inertia()
+        .equals("recent.0.title", title)
+        .equals("reports.0.text", text);
+    Ok(())
+}
+
+/// From the submit form to a library agents read: a repository no registry names waits in the
+/// queue with what GitHub said of it, the operator approves it, its first run indexes it, and its
+/// page, its documentation and the submitter's account say so.
+#[laravel::test(app = moderated)]
+async fn submission_to_served_library(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(5, Some("MIT")))]);
+    let (submitter, _) = member().await?;
+    let operator = operator().await?;
+
+    app.post("/submit")
+        .acting_as(&submitter)
+        .from("/submit")
+        .header("x-inertia", "true")
+        .form([("repoUrl", "https://github.com/acme/widget")])
+        .await
+        .assert_redirect_to("/submit")
+        .assert_session_has(
+            "inertia.flash_data",
+            json!({ "status": "/acme/widget is waiting for an operator's review." }),
+        );
+    let waiting = pending("/acme/widget").await?;
+    app.get("/admin/queue")
+        .acting_as(&operator)
+        .await
+        .assert_inertia()
+        .equals(
+            "pending",
+            json!([{
+                "id": waiting.id,
+                "repoUrl": "https://github.com/acme/widget",
+                "libraryId": "/acme/widget",
+                "submitter": submitter.login,
+                "stars": 5,
+                "license": "MIT",
+                "flags": 0,
+                "createdAt": waiting.created_at,
+            }]),
+        );
+
+    decide(
+        &app,
+        &operator,
+        &format!("/admin/submissions/{}/approve", waiting.id),
+        &[("reason", "real docs")],
+    )
+    .await
+    .assert_redirect_to("/admin/queue")
+    .assert_session_has(
+        "inertia.flash_data",
+        json!({ "status": "/acme/widget is approved and queued." }),
+    );
+    assert_eq!(queued_on().await?, ["ondemand"]);
+    app.get("/admin/queue")
+        .acting_as(&operator)
+        .await
+        .assert_inertia()
+        .equals("pending", json!([]))
+        .equals("recent.0.libraryId", "/acme/widget");
+
+    let widget = library("/acme/widget").await?.expect("registered");
+    let (_repo, run) = repointed(&widget, &[DOCS, ("LICENSE", MIT)]).await?;
+    app.workflow(run).await.assert_completed();
+
+    app.get("/libraries/acme/widget")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("library.state", "ready");
+    let context = app
+        .get("/api/v2/context?libraryId=/acme/widget&query=render%20forms")
+        .await;
+    context.assert_ok();
+    assert!(context.text().contains("Widgets render forms"), "{}", context.text());
+    app.get("/account")
+        .acting_as(&submitter)
+        .await
+        .assert_inertia()
+        .equals("submissions.0.state", "indexed");
     Ok(())
 }

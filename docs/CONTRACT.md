@@ -259,7 +259,7 @@ The upstream client prints no `Code Snippets` line for `totalSnippets: -1` and i
 
 ## Reports (ours)
 
-`POST /api/v2/reports` is context9's own route: a signed-in user's API key reports a library to the operator (a browser's form comes later, on a web route with a session). The body is JSON `{"slug": "/owner/name", "reason": "abuse" | "licence" | "private" | "injection" | "other", "text": "…"}`, `text` optional and at most 1,000 characters, the body at most 8 KB. The text is kept without control characters (but newlines and tabs), zero-width characters and bidirectional overrides; the reporter is kept as their user id only. [SECURITY-MODEL](SECURITY-MODEL.md#moderation) has what the operator does with it.
+`POST /api/v2/reports` is context9's own route: a signed-in user's API key reports a library to the operator (a browser reports from the library's page through the form at `/report?library=<id>`, which posts to `POST /report` with its session, under the same rules and limits). The body is JSON `{"slug": "/owner/name", "reason": "abuse" | "licence" | "private" | "injection" | "other", "text": "…"}`, `text` optional and at most 1,000 characters, the body at most 8 KB. The text is kept without control characters (but newlines and tabs), zero-width characters and bidirectional overrides; the reporter is kept as their user id only. [SECURITY-MODEL](SECURITY-MODEL.md#moderation) has what the operator does with it.
 
 | Status | Body | When |
 | --- | --- | --- |

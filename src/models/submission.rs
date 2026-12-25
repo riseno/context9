@@ -31,6 +31,9 @@ pub struct Submission {
     pub state: SubmissionState,
     /// Why it was rejected.
     pub reason: Option<String>,
+    /// GitHub's stars and SPDX licence when the repository was checked; `None` off GitHub.
+    pub stars: Option<i64>,
+    pub license: Option<String>,
     pub library_id: Option<u64>,
     pub reviewed_by: Option<u64>,
     pub reviewed_at: Option<Timestamp>,

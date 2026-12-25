@@ -158,7 +158,7 @@ pub fn limited_text(retry_after_seconds: u64) -> String {
 }
 
 /// `1 minute`, or `{n} minutes`, rounded up.
-fn minutes(seconds: u64) -> String {
+pub fn minutes(seconds: u64) -> String {
     match seconds.div_ceil(60).max(1) {
         1 => "1 minute".to_owned(),
         minutes => format!("{minutes} minutes"),

@@ -10,13 +10,14 @@ use laravel::rate_limit::{self, Limit};
 use laravel::time::{Dates, ToSpan};
 
 use crate::config::limits::Limits;
+use crate::ingest::host::RepoMeta;
 use crate::ingest::register::{self, Repo};
 use crate::models::{Library, Submission, SubmissionState, Takedown, User, takedown};
 use crate::ondemand::registry::clean_repo_url;
 use crate::ondemand::status::{self, Status};
 
 /// Submissions waiting for an operator; past it, a submission is answered as busy.
-const MAX_PENDING_REVIEW: u64 = 200;
+pub const MAX_PENDING_REVIEW: u64 = 200;
 const NOT_A_REPO: &str = "it is not a repository URL, such as https://github.com/owner/name";
 pub(crate) const TOO_YOUNG: &str = "the GitHub account is not 30 days old yet";
 const REMOVED: &str = "the library was removed";
@@ -75,14 +76,29 @@ pub async fn submit(user: &User, repo_url: &str) -> laravel::Result<Submitted> {
     if pending >= MAX_PENDING_REVIEW {
         return Ok(Submitted::Busy);
     }
-    let per_day = Limit::per_day(Limits::current().submissions_per_day.max(1));
-    if let Err(limited) = rate_limit::attempt(&format!("submissions:github:{}", user.github_id), per_day).await? {
+    let (key, per_day) = daily_quota(user);
+    if let Err(limited) = rate_limit::attempt(&key, per_day).await? {
         return Ok(Submitted::Throttled {
             retry_after_seconds: limited.retry_after().as_secs().max(1),
         });
     }
-    let submitted = validate::validate(&repo).await?;
-    record(user, &repo, submitted).await
+    let (submitted, github) = validate::validate(&repo).await?;
+    record(user, &repo, submitted, github).await
+}
+
+/// How many of the day's submissions the user's GitHub account has left.
+pub async fn remaining_today(user: &User) -> laravel::Result<u32> {
+    let (key, per_day) = daily_quota(user);
+    Ok(rate_limit::check(&key, per_day)
+        .await?
+        .map_or(0, |quota| quota.remaining()))
+}
+
+fn daily_quota(user: &User) -> (String, Limit) {
+    (
+        format!("submissions:github:{}", user.github_id),
+        Limit::per_day(Limits::current().submissions_per_day.max(1)),
+    )
 }
 
 /// What a submission of the library ID is answered without a check: the library there (refused,
@@ -151,10 +167,15 @@ pub async fn listed(user: &User, limit: u64) -> laravel::Result<Vec<Submission>>
     Ok(submissions)
 }
 
-/// Keeps a submission that was queued, waits for review or was refused for what the repository is
-/// ([`validate::lasting`]), and answers it; another submission of the repository opened meanwhile
-/// answers as that one.
-async fn record(user: &User, repo: &Repo, submitted: Submitted) -> laravel::Result<Submitted> {
+/// Keeps a submission that was queued, waits for review (with what GitHub said of it) or was
+/// refused for what the repository is ([`validate::lasting`]), and answers it; another submission
+/// of the repository opened meanwhile answers as that one.
+async fn record(
+    user: &User,
+    repo: &Repo,
+    submitted: Submitted,
+    github: Option<RepoMeta>,
+) -> laravel::Result<Submitted> {
     let (state, reason, library_id) = match &submitted {
         Submitted::Queued { slug } => {
             let library = Library::first_where(Library::slug.eq(slug)).await?;
@@ -166,12 +187,15 @@ async fn record(user: &User, repo: &Repo, submitted: Submitted) -> laravel::Resu
         }
         _ => return Ok(submitted),
     };
+    let github = github.unwrap_or_default();
     let created = create!(Submission {
         user_id: user.id,
         repo_url: &repo.url,
         slug: &repo.slug,
         state,
         reason,
+        stars: github.stars,
+        license: github.license,
         library_id,
     })
     .await;

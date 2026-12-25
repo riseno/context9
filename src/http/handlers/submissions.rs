@@ -1,8 +1,12 @@
+use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use serde_json::{Value, json};
 
-use super::{busy, error_body, rate_limited};
+use super::{busy, error_body, notice, rate_limited};
+use crate::config::ondemand::OnDemand;
 use crate::models::User;
+use crate::ondemand::status;
 use crate::submissions::{self, Submitted};
 
 /// The largest submission body: a 300-character URL fits many times over.
@@ -17,14 +21,28 @@ pub struct NewSubmission {
     repo_url: String,
 }
 
-/// `POST /api/v2/submissions`: a repository to index. The checks run in the request, the clone
-/// never does.
+/// `GET /submit`: the form, and how many of the day's submissions the user has left.
+pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "Submit",
+        props! { remainingToday => submissions::remaining_today(&user).await? },
+    ))
+}
+
+/// `POST /api/v2/submissions`, and the form's `POST /submit`: a repository to index. The checks
+/// run in the request, the clone never does. The API answers in JSON; the form goes back with the
+/// answer as its notice.
 pub async fn store(
     Authenticated(user): Authenticated<User>,
-    Valid(form): Valid<NewSubmission>,
+    input: ValidRequest<NewSubmission>,
 ) -> laravel::Result<Response> {
+    let (form, request) = input.into_parts();
+    let submitted = submissions::submit(&user, &form.repo_url).await?;
+    if !request.expects_json() {
+        return notice(said(&submitted));
+    }
     let answer = |state: &str, slug: String| Json(json!({ "state": state, "libraryId": slug }));
-    Ok(match submissions::submit(&user, &form.repo_url).await? {
+    Ok(match submitted {
         Submitted::Queued { slug } => answer("queued", slug).with_status(202),
         Submitted::PendingReview { slug } => answer("pending_review", slug).with_status(202),
         Submitted::Existing { slug } => answer("existing", slug).into_response(),
@@ -32,6 +50,24 @@ pub async fn store(
         Submitted::Throttled { retry_after_seconds } => rate_limited(retry_after_seconds),
         Submitted::Busy => busy(),
     })
+}
+
+/// The form's notice of what became of a submission.
+fn said(submitted: &Submitted) -> String {
+    match submitted {
+        Submitted::Queued { slug } => format!("{slug} is queued for indexing."),
+        Submitted::PendingReview { slug } => format!("{slug} is waiting for an operator's review."),
+        Submitted::Existing { slug } => format!("{slug} is already listed."),
+        Submitted::Rejected { reason } => format!("The repository cannot be indexed: {reason}."),
+        Submitted::Throttled { retry_after_seconds } => format!(
+            "You have used today's submissions. Try again in about {}.",
+            status::minutes(*retry_after_seconds)
+        ),
+        Submitted::Busy => format!(
+            "context9 cannot check submissions just now. Try again in about {}.",
+            status::minutes(OnDemand::current().eta_seconds)
+        ),
+    }
 }
 
 /// `GET /api/v2/submissions`: the caller's own, newest first, as their libraries stand.

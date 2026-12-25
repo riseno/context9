@@ -16,6 +16,7 @@ pub mod webhooks;
 
 use context9_core::{LibraryIdError, NOT_FOUND_TEXT};
 use laravel::errors::Status;
+use laravel::inertia;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -27,6 +28,10 @@ use crate::ondemand::status;
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
 pub const KEY_REQUIRED_TEXT: &str =
     "This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-….";
+/// No shared cache keeps the page and the browser asks again before each reuse: every web
+/// response sets the session and XSRF cookies, so a kept copy would hide a notice or a login, and a
+/// library page must not outlive a takedown or a re-index.
+pub const PRIVATE_NO_CACHE: &str = "private, no-cache";
 
 /// An `/api/v2` error, rendered as `{"error": code, "message": text}` (see `src/app.rs`).
 #[derive(Debug, thiserror::Error, Status)]
@@ -104,6 +109,12 @@ pub async fn web_not_found(request: Request) -> laravel::Result<Response> {
         return Ok(not_found().await);
     }
     Err(laravel::abort(404))
+}
+
+/// Back to the page the form was on, with `text` as its notice.
+fn notice(text: impl Into<String>) -> laravel::Result<Response> {
+    inertia::flash("status", text.into())?;
+    Ok(Redirect::back().into_response())
 }
 
 /// The 429 the API's throttle answers, for the on-demand quota.

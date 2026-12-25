@@ -17,7 +17,7 @@ use crate::config::limits::Limits;
 use crate::config::ondemand::OnDemand;
 use crate::http::guards::{KeyId, current_key};
 use crate::http::middleware::client_network::client_network;
-use crate::ingest::host::{self, Host};
+use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
 use crate::models::{FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, Takedown, VersionState, takedown};
@@ -388,13 +388,18 @@ const MAX_REPO_KB: i64 = 5 * 1024 * 1024;
 /// without `GITHUB_TOKEN`) checks none of it, so the lookup is tried again later, a trusted
 /// owner's too.
 pub(crate) async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Option<Lookup> {
+    checked(clone_url, slug, min_stars).await.err()
+}
+
+/// [`precheck`], with what GitHub said of a repository it lets through; `None` off GitHub.
+pub(crate) async fn checked(clone_url: &str, slug: &str, min_stars: i64) -> Result<Option<RepoMeta>, Lookup> {
     if Host::from_url(clone_url) != Host::GitHub {
-        return None;
+        return Ok(None);
     }
     let meta = match host::find(clone_url).await {
         Ok(Some(meta)) => meta,
-        Ok(None) => return Some(Lookup::Unknown),
-        Err(_) => return Some(Lookup::Busy),
+        Ok(None) => return Err(Lookup::Unknown),
+        Err(_) => return Err(Lookup::Busy),
     };
     let reason = match meta.license.as_deref() {
         _ if meta.private => "the repository is not public".to_owned(),
@@ -402,9 +407,9 @@ pub(crate) async fn precheck(clone_url: &str, slug: &str, min_stars: i64) -> Opt
         _ if meta.size_kb.is_some_and(|size| size >= MAX_REPO_KB) => "the repository is 5 GB or more".to_owned(),
         _ if meta.stars.unwrap_or(0) < min_stars => format!("the repository has fewer than {min_stars} stars"),
         Some(id) if license::known(id).is_none() => license::not_indexed(Some(id)),
-        _ => return None,
+        _ => return Ok(Some(meta)),
     };
-    Some(rejected(slug, &reason))
+    Err(rejected(slug, &reason))
 }
 
 fn rejected(slug: &str, reason: &str) -> Lookup {

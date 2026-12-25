@@ -7,6 +7,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::PRIVATE_NO_CACHE;
 use crate::config::limits::Limits;
 use crate::http::middleware::client_network::client_network;
 use crate::models::{User, api_key};
@@ -46,7 +47,7 @@ pub async fn home(user: Option<Authenticated<User>>) -> laravel::Result<Page> {
     let page = inertia::render("Home", props! { stats, clients => clients() });
 
     Ok(match user {
-        None => page.with_header("cache-control", "private, no-cache"),
+        None => page.with_header("cache-control", PRIVATE_NO_CACHE),
         Some(_) => page,
     })
 }

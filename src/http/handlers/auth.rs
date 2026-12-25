@@ -7,6 +7,7 @@ use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 
+use super::account;
 use crate::http::middleware::client_network::client_network;
 use crate::models::User;
 
@@ -32,7 +33,8 @@ pub async fn redirect() -> laravel::Result<Redirect> {
 }
 
 /// Signs the GitHub user in, making their account on the first login and refreshing the login
-/// (GitHub lets it change) on each. The token and the rest of the profile end here.
+/// (GitHub lets it change) on each, and returns them to the page that sent them to log in, if one
+/// did. The token and the rest of the profile end here.
 pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     let profile = match social::user(Provider::GITHUB).await {
         Ok(profile) => profile,
@@ -60,7 +62,7 @@ pub async fn callback(auth: Auth<User>) -> laravel::Result<Redirect> {
     .await?;
     auth.login(&user).remember(false).await?;
 
-    Ok(Redirect::to("/account"))
+    Ok(Redirect::intended(account::show, ()))
 }
 
 /// Also clears the browser's history, so the back button cannot bring back the account page and a

@@ -27,6 +27,14 @@ export default function Site({ children }: { children: ReactNode }) {
                     </Link>
                     {auth ? (
                         <>
+                            <Link href="/submit" className={navLink}>
+                                Submit
+                            </Link>
+                            {auth.operator && (
+                                <Link href="/admin/queue" className={navLink}>
+                                    Queue
+                                </Link>
+                            )}
                             <Link href="/account" className={navLink}>
                                 {auth.login}
                             </Link>

@@ -5,6 +5,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use super::PRIVATE_NO_CACHE;
+use crate::models::LibraryState;
 use crate::ondemand::status::{self, Status};
 use crate::retrieval::{self, LibraryPage, Listing};
 
@@ -12,9 +14,6 @@ use crate::retrieval::{self, LibraryPage, Listing};
 const MAX_QUERY_CHARS: usize = 200;
 /// One page of results, and no further pages.
 const MAX_RESULTS: i64 = 50;
-/// No shared cache keeps a library page, so none outlives a takedown or a re-index. The session
-/// cookie also keeps one out, but a path ending in `.js` is a static asset to the hosting edge.
-const CACHE_CONTROL: &str = "private, no-cache";
 
 #[laravel::query]
 pub struct SearchParams {
@@ -51,14 +50,19 @@ pub async fn index(Query(params): Query<SearchParams>) -> laravel::Result<Page> 
             })
         })
         .collect();
-    Ok(inertia::render("Libraries/Index", props! { q, results }).with_header("cache-control", CACHE_CONTROL))
+    Ok(inertia::render("Libraries/Index", props! { q, results }).with_header("cache-control", PRIVATE_NO_CACHE))
 }
 
 /// `GET /libraries/{*slug}`: what the library is, its versions and its default version's last run.
-/// A disallowed one, a takedown among them, is a 404 that says why and shows nothing of it.
-pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
+/// A disallowed one, a takedown among them, is a 404 that says why and shows nothing of it; one
+/// its owner moved answers where it went. No shared cache keeps any of these, though the session
+/// cookie also keeps one out: a path ending in `.js` is a static asset to the hosting edge.
+pub async fn show(Params(slug): Params<String>) -> laravel::Result<Response> {
     let slug = format!("/{}", slug.to_lowercase());
-    let page = match retrieval::library_page(&slug).await?.or_abort(404)? {
+    let page = retrieval::library_page(&slug)
+        .await?
+        .ok_or_else(|| laravel::abort(404).with_header("cache-control", PRIVATE_NO_CACHE))?;
+    let page = match page {
         LibraryPage::Withdrawn { reason } => {
             head::merge(Head::new().title("Not Found"));
             let error = json!({ "status": 404, "message": "Not Found" });
@@ -71,6 +75,12 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
                 versions,
                 run,
             } = *listing;
+            if let (LibraryState::Redirect, Some(target)) = (library.state, &library.redirect_to) {
+                return Ok(Redirect::to(format!("/libraries{target}"))
+                    .permanent()
+                    .into_response()
+                    .with_header("cache-control", PRIVATE_NO_CACHE));
+            }
             let mut head = Head::new().title(&library.title);
             if !library.description.is_empty() {
                 head = head.description(&library.description);
@@ -107,11 +117,11 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Page> {
                 "reputation": reputation(library.trust_score),
                 "state": state(&status),
             });
-            let help = json!({ "contextJson": "docs/CONTRACT.md#context-json" });
+            let help = json!({ "contextJson": "docs/QUICKSTART.md#context9json" });
             inertia::render("Libraries/Show", props! { library, versions, run, help })
         }
     };
-    Ok(page.with_header("cache-control", CACHE_CONTROL))
+    Ok(page.with_header("cache-control", PRIVATE_NO_CACHE).into_response())
 }
 
 /// The status as the page's pill names it; a retry that is due has still failed.

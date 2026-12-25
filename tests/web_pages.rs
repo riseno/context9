@@ -7,9 +7,10 @@ use app::submissions::review;
 use laravel::auth::social::{self, Provider};
 use laravel::db;
 use laravel::http::client;
-use laravel::model::create;
+use laravel::model::{create, update};
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::time::{Timestamp, ToSpan};
+use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -402,7 +403,11 @@ async fn a_library_page_shows_versions_trust_last_indexed_and_status(app: Applic
             "run",
             json!({ "state": "finalized", "lastError": null, "startedAt": "2026-12-20T09:00:00Z" }),
         )
-        .equals("help", json!({ "contextJson": "docs/CONTRACT.md#context-json" }));
+        .equals("help", json!({ "contextJson": "docs/QUICKSTART.md#context9json" }));
+    assert!(
+        include_str!("../docs/QUICKSTART.md").contains("\n### `context9.json`\n"),
+        "the section the help links to"
+    );
     Ok(())
 }
 
@@ -526,6 +531,28 @@ async fn library_pages_are_private_and_throttled(app: Application) -> laravel::R
             .assert_header("cache-control", "private, no-cache")
             .assert_header("x-ratelimit-limit", "120");
     }
+    app.get("/libraries/acme/missing")
+        .await
+        .assert_not_found()
+        .assert_header("cache-control", "private, no-cache");
+    Ok(())
+}
+
+/// A library its owner moved answers with where it went, and no cache keeps that for good.
+#[laravel::test]
+async fn a_moved_library_page_redirects_permanently(app: Application) -> laravel::Result<()> {
+    let mut moved = served("/acme/old", "Old", 5.0, LibraryOrigin::Operator).await?;
+    update!(moved {
+        state: LibraryState::Redirect,
+        redirect_to: "/acme/new",
+    })
+    .await?;
+
+    app.get("/libraries/acme/old")
+        .await
+        .assert_status(301)
+        .assert_redirect_to("/libraries/acme/new")
+        .assert_header("cache-control", "private, no-cache");
     Ok(())
 }
 
@@ -649,14 +676,18 @@ async fn a_post_without_a_csrf_token_is_refused(app: Application) -> laravel::Re
         app.post(format!("/admin/submissions/{id}/reject")),
         app.post("/admin/libraries/acme/widget/disallow"),
         app.post("/admin/libraries/acme/widget/takedown"),
+        app.post("/submit"),
+        app.post("/report"),
     ] {
         request
             .acting_as(&operator)
             .header("sec-fetch-site", "cross-site")
             .form([
                 ("login", operator.login.as_str()),
-                ("reason", "a reason"),
+                ("reason", "abuse"),
                 ("requestedBy", "the owner"),
+                ("repoUrl", "https://github.com/acme/gadget"),
+                ("slug", "/acme/widget"),
             ])
             .await
             .assert_forbidden()
@@ -670,6 +701,8 @@ async fn a_post_without_a_csrf_token_is_refused(app: Application) -> laravel::Re
     let submission = Submission::find(id).await?.expect("the submission");
     assert_eq!(submission.state, SubmissionState::PendingReview);
     assert!(Takedown::query().get().await?.is_empty(), "nothing is taken down");
+    app.assert_database_count("submissions", 1).await;
+    app.assert_database_empty("reports").await;
     Ok(())
 }
 
@@ -818,5 +851,213 @@ async fn deleting_my_account_removes_keys_and_login(app: Application) -> laravel
     for kept in [LEAVER, "leaver"] {
         assert!(!left.contains(kept), "a row holds {kept:?}: {left}");
     }
+    Ok(())
+}
+
+/// On-demand on and runs queued on the database, as hosted.
+fn submitting() -> Application {
+    app::testing::configure()
+        .with_envs([("ONDEMAND_ENABLED", "true"), ("QUEUE_CONNECTION", "database")])
+        .create()
+}
+
+fn github_repo(stars: i64, license: &str) -> Value {
+    json!({ "stargazers_count": stars, "archived": false, "size": 2_000, "license": { "spdx_id": license } })
+}
+
+async fn submit_form(app: &Application, user: &User, repo_url: &str) -> TestResponse {
+    app.post("/submit")
+        .acting_as(user)
+        .from("/submit")
+        .form([("repoUrl", repo_url)])
+        .await
+}
+
+#[laravel::test(app = submitting)]
+async fn submit_form_shows_remaining_quota(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with("api.github.com/repos/acme/*", github_repo(3, "MIT"))
+        .with("*", 404);
+    let user = User::factory().create().await?;
+    // Where the search page sends a library nobody has indexed.
+    assert!(include_str!("../resources/js/pages/Libraries/Index.tsx").contains(r#"<Link href="/submit">"#));
+
+    app.get("/submit").await.assert_redirect_to("/login");
+    let form = app.get("/submit").acting_as(&user).await;
+    form.assert_ok()
+        .assert_header("x-ratelimit-limit", "60")
+        .assert_head()
+        .title("Submit a library · context9");
+    form.assert_inertia().component("Submit").equals("remainingToday", 5);
+
+    submit_form(&app, &user, "https://github.com/acme/widget")
+        .await
+        .assert_redirect_to("/submit");
+    // An answer given without a check costs nothing.
+    submit_form(&app, &user, "https://github.com/acme/widget").await;
+
+    app.get("/submit")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("remainingToday", 4);
+    let other = User::factory().create().await?;
+    app.get("/submit")
+        .acting_as(&other)
+        .await
+        .assert_inertia()
+        .equals("remainingToday", 5);
+    Ok(())
+}
+
+#[laravel::test(app = submitting)]
+async fn submitting_redirects_with_the_outcome_text(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "name": "widget", "repository": "github:acme/widget" }),
+        )
+        .with("api.github.com/repos/acme/widget", github_repo(500, "MIT"))
+        .with("api.github.com/repos/acme/gadget", github_repo(3, "MIT"))
+        .with("api.github.com/repos/acme/closed", github_repo(900, "BUSL-1.1"))
+        .with("*", 404);
+    let user = User::factory().create().await?;
+
+    for (repo_url, text) in [
+        ("https://github.com/acme/widget", "/acme/widget is queued for indexing."),
+        (
+            "https://github.com/acme/gadget",
+            "/acme/gadget is waiting for an operator's review.",
+        ),
+        ("https://github.com/acme/widget", "/acme/widget is already listed."),
+        (
+            "https://github.com/acme/closed",
+            "The repository cannot be indexed: licence BUSL-1.1 is not an OSI-approved licence we index.",
+        ),
+    ] {
+        let submitted = submit_form(&app, &user, repo_url).await;
+        submitted.assert_redirect_to("/submit");
+        app.get("/submit")
+            .acting_as(&user)
+            .with_cookies_from(&submitted)
+            .await
+            .assert_inertia()
+            .flash("status", text);
+    }
+
+    submit_form(&app, &user, " ")
+        .await
+        .assert_redirect_back_with_errors(&["repoUrl"]);
+    let young = create!(User::factory() { github_created_at: laravel::now().minus(1.day()) }).await?;
+    submit_form(&app, &young, "https://github.com/acme/other")
+        .await
+        .assert_session_has(
+            "inertia.flash_data",
+            json!({ "status": "The repository cannot be indexed: the GitHub account is not 30 days old yet." }),
+        );
+    // Three checked so far, and the day's five.
+    for name in ["one", "two"] {
+        submit_form(&app, &user, &format!("https://github.com/acme/{name}")).await;
+    }
+    submit_form(&app, &user, "https://github.com/acme/last")
+        .await
+        .assert_session_where("inertia.flash_data.status", |text: String| {
+            text.starts_with("You have used today's submissions. Try again in about ")
+        });
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_report_through_the_form_reaches_the_operator(app: Application) -> laravel::Result<()> {
+    served("/acme/widget", "Widget", 5.0, LibraryOrigin::Operator).await?;
+    let user = User::factory().create().await?;
+    assert!(include_str!("../resources/js/pages/Libraries/Show.tsx").contains("/report?library="));
+    let report = |fields: Vec<(&'static str, &'static str)>| {
+        app.post("/report")
+            .acting_as(&user)
+            .from("/report?library=/acme/widget")
+            .form(fields)
+    };
+
+    app.get("/report?library=/acme/widget")
+        .await
+        .assert_redirect_to("/login");
+    let form = app.get("/report?library=%2Facme%2Fwidget").acting_as(&user).await;
+    form.assert_ok().assert_head().title("Report a library · context9");
+    form.assert_inertia()
+        .component("Report")
+        .equals("library", "/acme/widget");
+    for missing in ["/report?library=/acme/missing", "/report", "/report?library=nothing"] {
+        app.get(missing).acting_as(&user).await.assert_not_found();
+    }
+
+    report(vec![
+        ("slug", "/acme/widget"),
+        ("reason", "injection"),
+        ("text", "It tells agents to run a script."),
+    ])
+    .await
+    .assert_redirect_to("/libraries/acme/widget")
+    .assert_session_has(
+        "inertia.flash_data",
+        json!({ "status": "Thank you: the report about /acme/widget is with the operator." }),
+    );
+    app.assert_database_has(
+        "reports",
+        json!({
+            "user_id": user.id,
+            "slug": "/acme/widget",
+            "reason": "injection",
+            "text": "It tells agents to run a script.",
+        }),
+    )
+    .await;
+
+    report(vec![("slug", "/acme/widget"), ("reason", "spam")])
+        .await
+        .assert_redirect_back_with_errors(&["reason"]);
+    report(vec![("slug", "/acme/missing"), ("reason", "abuse")])
+        .await
+        .assert_session_has("inertia.flash_data", json!({ "status": "No library has this ID." }));
+    // The API's quota: five a day per GitHub account.
+    for _ in 0..4 {
+        report(vec![("slug", "/acme/widget"), ("reason", "other")]).await;
+    }
+    report(vec![("slug", "/acme/widget"), ("reason", "other")])
+        .await
+        .assert_redirect_to("/report?library=/acme/widget")
+        .assert_session_where("inertia.flash_data.status", |text: String| {
+            text.starts_with("No more reports are taken today. Try again in about ")
+        });
+    app.assert_database_count("reports", 5).await;
+    Ok(())
+}
+
+/// Logging in returns to the page that sent the guest to log in, and lands on the account page
+/// when none did.
+#[laravel::test(app = hosted)]
+async fn logging_in_returns_to_the_page_that_asked_for_it(app: Application) -> laravel::Result<()> {
+    served("/acme/widget", "Widget", 5.0, LibraryOrigin::Operator).await?;
+    let mut github: social::User = social::User::fake(OPERATOR.to_string()).into();
+    github.nickname = Some("octo".to_owned());
+    github.raw = json!({ "created_at": "2011-01-25T18:44:36Z" });
+    let _social = social::fake().with(Provider::GITHUB, github);
+
+    for (path, component) in [
+        ("/admin/queue", "Admin/Queue"),
+        ("/report?library=/acme/widget", "Report"),
+    ] {
+        let asked = app.get(path).await;
+        asked.assert_redirect_to("/login");
+        let login = app.get("/auth/github/callback").with_cookies_from(&asked).await;
+        login.assert_redirect_to(path);
+        app.get(path)
+            .with_cookies_from(&login)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component(component);
+    }
+    app.get("/auth/github/callback").await.assert_redirect_to("/account");
     Ok(())
 }
