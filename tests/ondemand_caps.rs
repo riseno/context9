@@ -339,6 +339,48 @@ async fn on_demand_runs_use_their_own_queue(app: Application) -> laravel::Result
     Ok(())
 }
 
+fn capped() -> Application {
+    app::testing::configure()
+        .with_envs([("ONDEMAND_ENABLED", "true"), ("LIBRARY_CAP", "2")])
+        .create()
+}
+
+/// The cap counts every library but those disallowed or moved, and turns a lookup of a new one
+/// away as busy, without registering it.
+#[laravel::test(app = capped)]
+async fn the_library_cap_stops_new_libraries(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with(
+            "registry.npmjs.org/gadget/*",
+            json!({ "repository": "github:acme/gadget" }),
+        )
+        .with(
+            "api.github.com/repos/*",
+            json!({ "stargazers_count": 500, "archived": false, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("*", 404);
+    let _workflows = workflow::fake();
+    Library::factory().create().await?;
+    create!(Library::factory() { state: LibraryState::Disallowed }).await?;
+    create!(Library::factory() { state: LibraryState::Redirect }).await?;
+    assert_eq!(Library::counted().await?, 1);
+
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    assert_eq!(Library::counted().await?, 2);
+
+    assert_eq!(ondemand::request_by_name("gadget").await?, Lookup::Busy);
+    assert_eq!(Library::counted().await?, 2, "nothing more registered");
+    assert!(Library::first_where(Library::slug.eq("/acme/gadget")).await?.is_none());
+    Ok(())
+}
+
 async fn pending_on(queue_name: &str) -> laravel::Result<u64> {
     let manager = queue::manager();
     let sizes = manager.sizes(manager.default_connection(), queue_name).await?;

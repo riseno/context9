@@ -137,14 +137,16 @@ Rule: M4's eval harness (T26) is cheap, so build it right after M1 if ranking fe
 
 ## 5. Keeping it free forever
 
-**Cost model.** Cost is dominated by storage and one-off embedding compute, not by traffic. Reads are two small SQL queries plus one query embedding on CPU (tens of ms), and they are highly cacheable.
+**Cost model.** Cost is dominated by storage and one-off embedding compute, not by traffic. Reads are two SQL halves (an exact vector scan of one version, measured at 75 ms p95 for 10,000 snippets on 1 CU, and full text) plus one query embedding, and they are highly cacheable.
 
-| Stage | Corpus | Disk | Box | Cost (estimate, validate in T37) |
+Measured on 2026-12-25 ([COSTS.md](COSTS.md) has the method, the arithmetic and the raw tables); the estimates this section began with are gone.
+
+| Stage | Corpus | Disk | Box | Cost (measured or priced from Laravel Cloud's rates) |
 | --- | --- | --- | --- | --- |
-| Launch | ≤ 500 libraries, ≤ 1M snippets | ~7 GB | 1 small ARM VM, 4–8 GB RAM | $0 on a free-tier ARM VM (reclaim risk, so keep nightly backups off-box), else ~€8–15/mo |
-| Growth | 2–5k libraries, ~5M snippets | ~30–40 GB | 1 dedicated 8-core/32 GB | ~€40–60/mo |
-| Context7-scale | 10k+ libraries, 15M+ snippets | ~100 GB | 2 boxes (primary + replica) | not committed; shrink with 384-d `halfvec`, drop long-tail libraries, or ask sponsors |
-| Indexing compute | 1M snippets, CPU embeddings ~50–150/s | n/a | existing box, off-peak | 3–6 h one-off per 1M; incremental after that thanks to the embedding cache |
+| Launch | 100 libraries, 106k snippets | 1.2 GB (11.2 KB a snippet at 1024 dimensions, 11.8 MB a library at the mean) | Laravel Cloud Starter: Flex 2 GiB app and workers, Serverless Postgres 0.25 to 1 CU | about $45 a month after the plan's credits; 10k queries a day add $0.05 |
+| Most a 1 CU database holds | about 360 libraries, 384k snippets, `LIBRARY_CAP=300` | 4 GB, all of it needed in memory | the same, Postgres at 1 CU | about $45 to $50; the memory bound, not disk or latency, is what ends it |
+| 10× | 1,000 libraries, 1.06M snippets | 12 GB | Growth, Postgres 4 CU | $210 to $360 a month; levers: `halfvec`, fewer dimensions, a library-size cap, HNSW per the recipe in COSTS.md |
+| Indexing compute | 1M snippets | n/a | hosted model: 23.5 snippets a second, $1.30 per million; Ollama on 1.5 CPUs: 1.41 a second | 12.5 hours and $1.30 hosted; 8.7 days on CPU (PLAN's earlier 50 to 150 a second was wrong by 35 to 100 times) |
 
 Levers: response cache keyed on (library, version, query hash) behind a free CDN (many agents ask the same questions); embedding reuse by `embed_hash`; only re-index when `ls-remote` SHA changes; refresh cadence by popularity; a library cap per stage so growth is a conscious decision.
 

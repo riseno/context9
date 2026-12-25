@@ -11,7 +11,7 @@ The hosted profile: what to click and type in Laravel Cloud, with the values. No
 | Postgres | up to 1 CU | up to 4 CU |
 | Logs kept | 1 day | 7 days |
 
-TODO(task 24): the sizes, the CU range, the monthly totals and the recommended plan, from `docs/COSTS.md`.
+**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$45 a month** for the launch corpus (100 libraries) and 10,000 queries a day, against about $84 on Growth for the same corpus. The arithmetic, the measured capacity (about 360 libraries on 1 CU, so `LIBRARY_CAP=300`) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
 
 Worker clusters and autoscaling are Growth features, so on Starter one cluster does everything and a hostile on-demand clone shares CPU, memory and disk with the web server; Growth separates them.
 
@@ -38,7 +38,7 @@ context9-server queue:work --queue=ondemand --concurrency=1
 
 A custom process is restarted when it exits. Cloud also restarts queue workers after every deploy, which a custom process gets as well because the whole cluster is replaced.
 
-**Sizes.** TODO(task 24): the size of each cluster. The floor comes from the disk (below).
+**Sizes.** Starter: **Flex 2 GiB** (1 vCPU, 1 GB of disk, the floor from the disk below). Growth: App cluster **Flex 1 GiB** (web only), `indexing` cluster **Flex 2 GiB**, `ondemand` cluster **Flex 1 GiB** (its 512 MB of disk is tight; take 2 GiB if a run fails with "no space left"). Postgres: **minimum 0.25 CU**, maximum **1 CU** on Starter and 4 CU on Growth; memory is what limits the corpus (COSTS.md), so raise the minimum, not the compute size, when `context9_libraries` nears the cap.
 
 ## Commands
 
@@ -94,7 +94,7 @@ If OpenRouter is down or the key is exhausted, a query's embedding fails within 
 
 ## Postgres
 
-Attach **Serverless Postgres**, version **17** (the version the tests run against; Cloud offers 17, 18 and 19), in the **same region as the compute**, with the **Prod** history preset: 7 days of point-in-time restore. TODO(task 24): the CU range.
+Attach **Serverless Postgres**, version **17** (the version the tests run against; Cloud offers 17, 18 and 19), in the **same region as the compute**, with the **Prod** history preset: 7 days of point-in-time restore. The CU range is 0.25 to 1 on Starter and 0.25 to 4 on Growth ([COSTS.md](../COSTS.md)); set `LIBRARY_CAP` to match what the maximum holds.
 
 Use the direct host that Cloud injects as `DATABASE_URL`, not the `-pooler` host: the pooler is PgBouncer in transaction mode and would need `statement_cache_capacity=0` on every connection. Cloud's TLS certificate is public (Let's Encrypt), so `sslmode=require` works as is.
 
@@ -129,7 +129,7 @@ An instance has 512 MB of disk for each 1 GB of memory, and the disk is per repl
 | `ondemand` worker, concurrency 1 | 1 × 200 MB | 200 MB |
 | Starter's App cluster, both workers | 3 × 200 MB | 600 MB |
 
-Cloud does not say whether the disk also holds the application (`/workspace` and the binary); assume it does and leave 300 MB for it and for `TMPDIR`. That gives: the `indexing` worker needs at least **2 GB** of memory (1 GB of disk); the `ondemand` worker **1 GB** (512 MB of disk: 200 MB of clone plus 300 MB; **tight**, so 2 GB if a run fails with "no space left"); Starter's single App cluster **2 GB** at the very least (1 GB of disk against 600 MB of clones plus 300 MB). Memory for the processes themselves comes from `docs/COSTS.md` (TODO(task 24)). The backup dump also lands in `TMPDIR` (see Backups).
+Cloud does not say whether the disk also holds the application (`/workspace` and the binary); assume it does and leave 300 MB for it and for `TMPDIR`. That gives: the `indexing` worker needs at least **2 GB** of memory (1 GB of disk); the `ondemand` worker **1 GB** (512 MB of disk: 200 MB of clone plus 300 MB; **tight**, so 2 GB if a run fails with "no space left"); Starter's single App cluster **2 GB** at the very least (1 GB of disk against 600 MB of clones plus 300 MB). The processes themselves are small: in the rehearsal the web server held 17 MB, a worker 11 MB, the scheduler 9 MB ([REHEARSAL.md](../m5/REHEARSAL.md)), so the disk, not memory, sets these sizes. The backup dump also lands in `TMPDIR` (see Backups).
 
 The HTTP timeout is 20 seconds by default (5 to 60), and then the caller gets a 504. The slowest bounded request path: a query waits at most `EMBEDDINGS_QUERY_TIMEOUT_SECONDS` = 5 for its embedding, then answers from full text; an on-demand lookup of a name nobody added resolves the registry for at most `ONDEMAND_RESOLVE_SECONDS` = 6 and then asks GitHub once, within the same bound, before it queues the index run (the run itself is a background job). The worst chain is a lookup (6 s) followed by the query's embedding (5 s) and the database: under 15 seconds. **Keep the default 20 seconds.** A longer timeout would only let a stuck request hold a connection.
 

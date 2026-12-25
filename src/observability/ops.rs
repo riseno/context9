@@ -7,7 +7,7 @@ use laravel::db;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 
-use crate::models::{Submission, SubmissionState};
+use crate::models::{Library, Submission, SubmissionState};
 use crate::observability::readiness::{self, Check};
 use crate::ondemand::status;
 use crate::retrieval::shed::{self, Mode};
@@ -63,6 +63,8 @@ pub struct Snapshot {
     /// How long that has lasted.
     pub shed_seconds: u64,
     pub pending_reviews: u64,
+    /// The libraries `LIBRARY_CAP` counts.
+    pub libraries: u64,
     /// Libraries the last daily trust recompute could not score.
     pub trust_failures: u64,
     /// The `/ready` checks degraded or failing, the embedder's aside, whose state the queries give.
@@ -161,6 +163,7 @@ pub async fn snapshot() -> laravel::Result<Snapshot> {
             .filter(Submission::state.eq(SubmissionState::PendingReview))
             .count()
             .await?,
+        libraries: Library::counted().await?,
         trust_failures: cache::get(TRUST_FAILURES).await?.unwrap_or(0),
         degraded_checks,
     })

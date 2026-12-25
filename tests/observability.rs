@@ -837,6 +837,7 @@ async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel:
         "context9_runs_failed_24h 1",
         "context9_runs_overdue 0",
         "context9_github_rate_remaining 4321",
+        "context9_libraries 3",
         "context9_pending_reviews 0",
         "context9_trust_failures 0",
     ] {

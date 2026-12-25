@@ -128,6 +128,36 @@ async fn queued_on() -> laravel::Result<Vec<String>> {
         .await
 }
 
+fn moderated_and_full() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("OPERATOR_GITHUB_IDS", "4242"),
+            ("ONDEMAND_ENABLED", "true"),
+            ("QUEUE_CONNECTION", "database"),
+            ("LIBRARY_CAP", "1"),
+        ])
+        .create()
+}
+
+/// At the library cap an approval registers nothing and leaves the submission waiting, so the
+/// operator can raise the cap and approve it again.
+#[laravel::test(app = moderated_and_full)]
+async fn the_library_cap_stops_an_approval(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(5, Some("MIT")))]);
+    let (_, key) = member().await?;
+    let operator = operator().await?;
+    submit(&app, &key, "https://github.com/acme/widget").await;
+    Library::factory().create().await?;
+
+    let response = approve(&app, &operator, "/acme/widget").await?;
+
+    response.assert_status(409);
+    assert!(library("/acme/widget").await?.is_none());
+    assert_eq!(pending("/acme/widget").await?.state, SubmissionState::PendingReview);
+    assert_eq!(queued_on().await?, Vec::<String>::new());
+    Ok(())
+}
+
 /// A 5-star repository waits for review; approval indexes it, a repository with no licence is
 /// still refused by its first run, and one whose licence GitHub now names as non-OSI is refused
 /// at approval: only the star floor is waived.

@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -106,6 +107,18 @@ pub struct Library {
 
     #[has_many]
     pub versions: HasMany<LibraryVersion>,
+}
+
+impl Library {
+    /// The libraries `LIBRARY_CAP` counts: every one but those disallowed or moved.
+    pub async fn counted() -> laravel::Result<u64> {
+        Ok(
+            db::query!("SELECT count(*) FROM libraries WHERE state NOT IN ('disallowed', 'redirect')")
+                .scalar::<u64>()
+                .await?
+                .unwrap_or(0),
+        )
+    }
 }
 
 #[factory(Library)]

@@ -32,6 +32,10 @@ pub enum Refused {
     #[error("{0}")]
     #[status(422)]
     Checks(String),
+    /// `LIBRARY_CAP` libraries are held, so a new one is not registered; the submission stays waiting.
+    #[error("The server holds as many libraries as LIBRARY_CAP allows: raise it, or take one down, first.")]
+    #[status(409)]
+    Full,
     #[error("GitHub did not answer about the repository; try again in a minute.")]
     #[status(503)]
     Busy,
@@ -94,6 +98,9 @@ async fn refusal(repo: &Repo) -> laravel::Result<Option<String>> {
 /// The repository as an on-demand library found by a search, its first run queued on `ondemand`,
 /// or why it cannot be registered.
 async fn registered(repo: &Repo) -> laravel::Result<Result<Library, String>> {
+    if request::library_cap_reached().await? && Library::first_where(Library::slug.eq(&repo.slug)).await?.is_none() {
+        return Err(Refused::Full.into());
+    }
     match register::register_on_demand(LibraryKind::Git, &repo.url, FoundVia::Search).await {
         Ok(registered) => {
             IndexLibraryVersion::new(registered.version.id)

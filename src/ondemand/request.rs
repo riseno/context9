@@ -263,6 +263,12 @@ async fn pending_cap_reached(config: &OnDemand) -> laravel::Result<bool> {
     Ok(u64::try_from(pending).unwrap_or(0) >= config.max_pending)
 }
 
+/// Whether `LIBRARY_CAP` libraries are held already; never with the cap at 0.
+pub(crate) async fn library_cap_reached() -> laravel::Result<bool> {
+    let cap = Limits::current().library_cap;
+    Ok(cap > 0 && Library::counted().await? >= cap)
+}
+
 /// The lookup for a library that has a row: its status, or a new run once a failed one is due
 /// again. `None` when there is no such library.
 async fn known(slug: &str) -> laravel::Result<Option<Lookup>> {
@@ -421,6 +427,9 @@ fn rejected(slug: &str, reason: &str) -> Lookup {
 
 async fn start(kind: LibraryKind, target: &str, found_via: FoundVia, config: &OnDemand) -> laravel::Result<Lookup> {
     with_room(config, || async {
+        if library_cap_reached().await? {
+            return Ok(Lookup::Busy);
+        }
         let registered = match register::register_on_demand(kind, target, found_via).await {
             Ok(registered) => registered,
             Err(RegisterError::Other(error)) => return Err(error),

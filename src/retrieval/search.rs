@@ -267,7 +267,7 @@ async fn query_served(
     // left out of the vector ranking, as pgvector refuses to compare the two. Full text alone,
     // the fallback, matches any word of the question, as hardly one snippet holds all of them;
     // beside the vector ranking it needs them all, which ranks better there.
-    // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval on the real corpus (docs/spikes/retrieval-latency.md), so measure it again past 100k snippets of real text.
+    // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval at M4 (docs/spikes/retrieval-latency.md) but passed the gate in M5 as an expression index (docs/COSTS.md, "HNSW at one million rows"): adopt it, per that recipe, when one version passes 100k snippets.
     let rows = db::query!(
         "WITH vec AS (
              SELECT id, rank() OVER (ORDER BY distance) AS r FROM (

@@ -264,6 +264,13 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
     );
     family(
         &mut out,
+        "context9_libraries",
+        "gauge",
+        "Libraries held, every one but those disallowed or moved: what LIBRARY_CAP counts.",
+        one(snapshot.libraries),
+    );
+    family(
+        &mut out,
         "context9_trust_failures",
         "gauge",
         "Libraries the last daily trust recompute could not score.",

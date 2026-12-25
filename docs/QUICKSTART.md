@@ -176,6 +176,7 @@ An on-demand library needs an OSI-approved licence: the repository's licence fil
 Operator controls:
 
 - `ONDEMAND_ENABLED` turns it all off.
+- `LIBRARY_CAP` (0, none) stops lookups and approved submissions from adding a library once the server holds that many (disallowed and moved ones do not count); operators can still add libraries. `context9_libraries` is the gauge. [COSTS.md](COSTS.md) says what each Cloud plan holds.
 - `ONDEMAND_HOSTS` (`github.com,gitlab.com,bitbucket.org`) lists the git hosts an on-demand repository may be on. An `/owner/name` ID and a GitHub search hit are on github.com, so leaving it out refuses them too.
 - `ONDEMAND_DENY` and `ONDEMAND_ALLOW` are comma-separated globs over library IDs (`/acme/*`), case-insensitive. A non-empty allow list admits only its matches, and a refused ID answers `it is not allowed on this server`.
 - `ONDEMAND_MIN_STARS_SEARCH` (100) is the stars every repository found on demand needs: the one the registries name, a GitHub search hit when no registry knows the name, and the one an `/owner/name` ID names. On the recorded registry answers (`eval/resolve.json`) every floor from 50 to 300 resolves all 49 names right; 10 gives `selenium` to a 20-star Ruby gem.
