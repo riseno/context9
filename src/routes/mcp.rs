@@ -4,10 +4,10 @@ use laravel::prelude::*;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::mcp;
-use crate::http::middleware::{record_client_network, throttle_api};
+use crate::http::middleware::{inflight_gate, record_client_network, throttle_api};
 
 pub fn routes(route: &mut Router) {
-    route.middleware(record_client_network).group(|route| {
+    route.middleware((inflight_gate, record_client_network)).group(|route| {
         route
             .post("/mcp", mcp::store)
             .middleware((Authenticate::via::<ApiKeys>().optional(), throttle_api));

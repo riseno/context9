@@ -5,6 +5,7 @@ mod pack;
 pub mod rank;
 mod resolve;
 mod search;
+pub mod shed;
 pub mod trust;
 
 pub use pack::pack;

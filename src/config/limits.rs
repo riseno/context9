@@ -28,6 +28,18 @@ pub struct Limits {
     /// The most answers the response cache holds, whatever the cache store.
     #[env("CACHE_RESPONSE_MAX_ENTRIES", default = 5000)]
     pub cache_response_max_entries: u64,
+    /// Query embeddings that may run at once; a query that finds none free is answered from full
+    /// text (`retrieval::shed`).
+    #[env("SHED_EMBED_PERMITS", default = 2)]
+    pub shed_embed_permits: usize,
+    /// Above this p95 of the last 20 query embeddings, in milliseconds, queries are answered from
+    /// full text for 30 seconds.
+    #[env("SHED_EMBED_P95_MS", default = 8000)]
+    pub shed_embed_p95_ms: u64,
+    /// Requests in flight past which an anonymous one is turned away with a 503; one with a key
+    /// is let in up to twice this.
+    #[env("SHED_MAX_INFLIGHT", default = 64)]
+    pub shed_max_inflight: usize,
 }
 
 impl Limits {

@@ -11,7 +11,9 @@ use serde_json::json;
 
 use crate::config::production::Production;
 use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, RATE_LIMITED_TEXT, error_body};
-use crate::http::middleware::{HandleInertiaRequests, add_security_headers, example_middleware, record_client_network};
+use crate::http::middleware::{
+    HandleInertiaRequests, add_security_headers, example_middleware, inflight_gate, record_client_network,
+};
 use crate::models::User;
 use crate::routes;
 use crate::social::GitHub;
@@ -97,14 +99,15 @@ pub fn configure() -> ApplicationBuilder {
             }
 
             middleware.web(|web| {
-                web.append(record_client_network)
+                web.prepend(inflight_gate)
+                    .append(record_client_network)
                     .append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware)
                     .append(add_security_headers);
             });
 
             middleware.api(|api| {
-                api.append(record_client_network);
+                api.prepend(inflight_gate).append(record_client_network);
             });
         })
 }

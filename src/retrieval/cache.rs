@@ -20,6 +20,9 @@ use crate::observability::metrics::{CACHE_HIT, CACHE_MISS};
 
 /// How long a search answer is kept: a short life in place of invalidating it.
 pub const SEARCH_TTL: Duration = Duration::from_secs(60);
+/// How long an answer made by full text alone is kept, for the next caller while queries are shed.
+pub(super) const DEGRADED_TTL: Duration = Duration::from_secs(60);
+const DEGRADED: &str = "degraded:";
 
 /// What a context answer is sent as: the text, which `/v2/context` sends by default and
 /// `query-docs` sends too, so they share entries; or upstream's JSON (`type=json`).
@@ -84,6 +87,12 @@ pub(super) fn key(request: &ContextRequest, served: &Served, kind: Kind, budget:
     )
 }
 
+/// Where an answer to the request of `key` made by full text alone is kept, apart from the answer
+/// made with its vector, which it must never stand in for.
+pub(super) fn degraded(key: &str) -> String {
+    format!("{DEGRADED}{key}")
+}
+
 /// `answer` as `kind`.
 pub(super) fn render(kind: Kind, request: &ContextRequest, answer: &ContextAnswer) -> laravel::Result<Cached> {
     match kind {
@@ -129,16 +138,19 @@ pub async fn store(key: &str, cached: &Cached, ttl: Duration) {
 }
 
 /// Where `key` is kept: one of `CACHE_RESPONSE_MAX_ENTRIES` slots, so no store holds more answers
-/// than that, at no cost per request. Expired ones are pruned by the store.
+/// than that, at no cost per request. Expired ones are pruned by the store. Degraded answers have
+/// slots of their own, so a shed never pushes out the answers kept to be served through it.
 // ponytail: direct-mapped, so two answers whose keys share a slot replace each other, and 5,000
 // distinct answers fill about 63% of the slots; two-way slots or an LRU table if the hit rate shows it.
 fn slot(key: &str) -> String {
     let digest = Sha256::digest(key);
     let hash = u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 has 8 bytes"));
-    format!(
-        "response:{}",
-        hash % Limits::current().cache_response_max_entries.max(1)
-    )
+    let table = if key.starts_with(DEGRADED) {
+        "degraded"
+    } else {
+        "response"
+    };
+    format!("{table}:{}", hash % Limits::current().cache_response_max_entries.max(1))
 }
 
 /// Upstream's JSON shape: code and info snippets in separate lists, `rank` across both.

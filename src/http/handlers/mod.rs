@@ -27,6 +27,8 @@ use crate::ondemand::status;
 use crate::retrieval::cache::Cached;
 
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
+pub const BUSY_TEXT: &str =
+    "The server is busy. Wait the Retry-After seconds, then try again; calls with an API key are turned away last.";
 pub const KEY_REQUIRED_TEXT: &str =
     "This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-….";
 /// No shared cache keeps the page and the browser asks again before each reuse: every web

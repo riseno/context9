@@ -62,7 +62,7 @@ fn github() -> HttpFake {
     )
 }
 
-/// The answers in the cache table.
+/// The answers in the cache table, but for degraded ones, which have slots of their own.
 async fn stored() -> laravel::Result<u64> {
     db::table("cache")
         .filter(col("key").contains("response:"))

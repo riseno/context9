@@ -11,6 +11,45 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 pub use security_headers::add_security_headers;
 pub use throttle::throttle_api;
 
+use crate::http::handlers::{BUSY_TEXT, error_body};
+use crate::models::api_key;
+use crate::retrieval::shed;
+
+/// What a turned-away caller waits, in seconds.
+const BUSY_RETRY_AFTER: &str = "5";
+
+/// Turns a request away with a `503` while too many are in flight: an anonymous one past
+/// `SHED_MAX_INFLIGHT`, one with a key past twice that. First in the web and API groups and on
+/// `/mcp`, so a request turned away reads no session, key or quota, and spends none; `/up` is
+/// outside them, so Cloud's health checks always get through, and a route that must too
+/// (`/ready`, `/metrics`) takes `without_middleware::<inflight_gate>()`. A key is told by its
+/// prefix here: the guard after refuses one that is unknown, so a forged key buys a 401, never an
+/// answer. Marks an answer made by full text alone, for the API and MCP alike.
+#[middleware]
+pub async fn inflight_gate(request: Request, next: Next) -> laravel::Result<Response> {
+    let keyed = request
+        .bearer_token()
+        .is_some_and(|token| token.starts_with(api_key::PREFIX));
+    let Some(_admitted) = shed::admit(keyed).await? else {
+        return Ok(busy(request.path()));
+    };
+    let response = next.run(request).await;
+    Ok(match shed::answered_lexically() {
+        true => response.with_header("x-context9-degraded", "lexical"),
+        false => response,
+    })
+}
+
+/// The `503` for `path`, shaped like the throttle's `429` there.
+fn busy(path: &str) -> Response {
+    let response = match path {
+        "/mcp" => Json(laravel_mcp::error(None, -32005, BUSY_TEXT, None)).into_response(),
+        path if path.starts_with("/api/") => error_body("busy", BUSY_TEXT).into_response(),
+        _ => BUSY_TEXT.into_response(),
+    };
+    response.with_status(503).with_header("retry-after", BUSY_RETRY_AFTER)
+}
+
 #[middleware]
 pub async fn example_middleware(request: Request, next: Next) -> Response {
     next.run(request).await

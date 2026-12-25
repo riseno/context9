@@ -149,6 +149,7 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | 422 | `rejected` | `POST /v2/submissions` for a repository that cannot be indexed (see [Submissions](#submissions-ours)) | the reason |
 | 429 | `rate_limited` | throttled; `Retry-After` is set | `Too many requests. Wait the Retry-After seconds, then try again.` |
 | 503 | `busy` | `GET /v2/context` for an unknown library while `ONDEMAND_MAX_PENDING` runs are pending, or a submission while the review queue or `ONDEMAND_MAX_PENDING` is full or the GitHub API did not answer; `Retry-After` is set | the limited text (see [Unknown libraries](#unknown-libraries-on-demand)) |
+| 503 | `busy` | any call while too many are in flight (see [Load shedding](#load-shedding)); `Retry-After: 5` is set | `The server is busy. Wait the Retry-After seconds, then try again; calls with an API key are turned away last.` |
 
 Fixtures: `error_400.json`, `error_404.json` (captured), `error_429.json` (derived). The 404 text is also `NOT_FOUND_TEXT`, which the MCP tool returns as a tool error (`isError: true`) for an unknown library.
 
@@ -208,10 +209,10 @@ Past the limit the answer is `429` with `Retry-After`, the body of [Errors](#err
 
 - A context answer is kept for `CACHE_RESPONSE_SECONDS` (3600; 0 keeps none) by the library ID asked for, the version served, its generation and when it was indexed, the query (lowercased, its whitespace collapsed), `language`, the version asked for, `type` and the token budget. A re-index serves a new generation, whose first answer is made afresh, as is a library's that was withdrawn and allowed again. The library is resolved before the cache is read, so a library taken down, disallowed or moved is never answered from it.
 - A search answer is kept for 60 seconds by `libraryName` and `query`, and no longer than until a library changes (added, moved, taken down, scored again).
-- Only `200` answers are kept: never a `202`, `429`, `503` or `404`, nothing about a library that has nothing served, no context answer ranked by full text alone because the query embedding failed (the next call may rank better), and a search answer only when no on-demand lookup took part in it.
+- Only `200` answers are kept: never a `202`, `429`, `503` or `404`, nothing about a library that has nothing served, and a search answer only when no on-demand lookup took part in it. A context answer ranked by full text alone ([Load shedding](#load-shedding)) is kept 60 seconds apart from the others, and only another call ranked by full text reads it: the next call after may rank better.
 - At most `CACHE_RESPONSE_MAX_ENTRIES` (5000) answers are kept, whatever the store; a new one may take the place of an older one. The store prunes expired ones (the database store about once an hour, or at once with `cache:prune`).
 
-Over HTTP, a kept answer carries `ETag`, the SHA-256 of its body, and `Cache-Control: private, max-age=300`: the client may reuse it for 5 minutes, and no shared cache may keep it, as a takedown or a re-index could not reach that copy. A request whose `If-None-Match` names the ETag (or `*`) is answered `304 Not Modified`, without a body. An answer that is not kept carries neither header.
+Over HTTP, a kept answer carries `ETag`, the SHA-256 of its body, and `Cache-Control: private, max-age=300`: the client may reuse it for 5 minutes, and no shared cache may keep it, as a takedown or a re-index could not reach that copy. A request whose `If-None-Match` names the ETag (or `*`) is answered `304 Not Modified`, without a body. An answer ranked by full text alone, or one that is not kept, carries neither header.
 
 ```
 GET /api/v2/context?libraryId=/pinojs/pino&query=redact
@@ -221,6 +222,15 @@ Content-Type: text/plain; charset=utf-8
 ETag: "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
 Cache-Control: private, max-age=300
 ```
+
+## Load shedding
+
+Under load the server sheds quality before access, in this order:
+
+1. A cached answer is served as ever.
+2. While the embedder is busy (`SHED_EMBED_PERMITS` (2) query embeddings at once) or slow (the p95 of the last 20 above `SHED_EMBED_P95_MS` (8000) milliseconds), and for 30 seconds after, a query is ranked by full text alone, as it is when the query embedding fails. The answer is the usual `200` and body, with `X-Context9-Degraded: lexical` and no `ETag` or `Cache-Control`. Over MCP the `POST /mcp` response carries the header and the tool result is unchanged; MCP clients don't show the header to the model.
+3. Past `SHED_MAX_INFLIGHT` (64) requests in flight, a call without a key is answered `503` with `Retry-After: 5`: the body of [Errors](#errors) (`busy`), or for `/mcp` the JSON-RPC error `-32005` with the same message. A call with a key is let in up to twice that. A call turned away counts against no limit. `GET /up` is never turned away.
+4. Past its own limit, a caller gets the `429` of [Limits](#limits).
 
 ## Unknown libraries (on-demand)
 

@@ -34,8 +34,11 @@ pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel
     let json = params.format.as_deref() == Some("json");
     let kind = if json { Kind::Json } else { Kind::Text };
     match retrieval::query_or_request(&request, kind, DEFAULT_TOKEN_BUDGET).await? {
-        Answer::Context { answer, kept: true } => Ok(with_etag(answer, &http)),
-        Answer::Context { answer, kept: false } => Ok(sent(answer)),
+        Answer::Context {
+            answer,
+            degraded: false,
+        } => Ok(with_etag(answer, &http)),
+        Answer::Context { answer, degraded: true } => Ok(sent(answer)),
         Answer::Unavailable(lookup) => unavailable(&lookup, json),
     }
 }

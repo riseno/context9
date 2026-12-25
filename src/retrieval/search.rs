@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use super::cache::{self, Cached, Kind};
 use super::pack;
 use super::rank::{self, Ranked};
+use super::shed::{self, Mode, Shedding};
 use crate::ai;
 use crate::config::embeddings::Embeddings;
 use crate::config::retrieval::Retrieval;
@@ -39,7 +40,8 @@ pub struct ContextAnswer {
     pub served: String,
     pub status: VersionStatus,
     pub indexed_at: Option<Timestamp>,
-    /// Ranked by full text alone because the query embedding failed: a later call may rank better.
+    /// Ranked by full text alone because the query embedding failed or was shed: a later call may
+    /// rank better.
     pub degraded: bool,
 }
 
@@ -63,36 +65,56 @@ pub enum ContextOutcome {
 /// What a query of a library answers: its answer as sent, or why there is none (yet).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
-    /// `kept` is false for an answer no cache may keep.
+    /// `degraded` for an answer made by full text alone, which no client may keep.
     Context {
         answer: Cached,
-        kept: bool,
+        degraded: bool,
     },
     Unavailable(Lookup),
 }
 
 /// [`query_context`] as `kind`, from the response cache when the served version answered the same
-/// before (nothing is embedded), else kept there unless it is degraded; either way one of the
-/// library's queries. For a library nothing is served of, or no snippet of answers, an on-demand
-/// lookup of its ID, which is never kept.
+/// before (nothing is embedded), else kept there; either way one of the library's queries. A
+/// degraded answer is kept a minute under its own key, which only a lexical query reads, and
+/// marks the request (`shed::mark_lexical`). For a library nothing is served of, or no snippet of
+/// answers, an on-demand lookup of its ID, which is never kept.
 pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget: u32) -> laravel::Result<Answer> {
     if let Some(served) = served_version(request).await? {
         let key = cache::key(request, &served, kind, token_budget);
         if let Some(answer) = cache::lookup(&key).await? {
             count_query(served.library_id).await;
-            return Ok(Answer::Context { answer, kept: true });
+            return Ok(Answer::Context {
+                answer,
+                degraded: false,
+            });
+        }
+        let degraded_key = cache::degraded(&key);
+        if shed::mode().await? == Mode::Lexical
+            && let Some(answer) = cache::lookup(&degraded_key).await?
+        {
+            count_query(served.library_id).await;
+            return Ok(degraded(answer));
         }
         if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &Retrieval::current()).await?
         {
             let answer = cache::render(kind, request, &found)?;
-            let kept = !found.degraded;
-            if kept {
-                cache::store(&key, &answer, cache::context_ttl()).await;
+            if found.degraded {
+                cache::store(&degraded_key, &answer, cache::DEGRADED_TTL).await;
+                return Ok(degraded(answer));
             }
-            return Ok(Answer::Context { answer, kept });
+            cache::store(&key, &answer, cache::context_ttl()).await;
+            return Ok(Answer::Context {
+                answer,
+                degraded: false,
+            });
         }
     }
     Ok(Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?))
+}
+
+fn degraded(answer: Cached) -> Answer {
+    shed::mark_lexical();
+    Answer::Context { answer, degraded: true }
 }
 
 /// The served generation's snippets that best answer the query, from the version
@@ -213,13 +235,15 @@ async fn query_served(
 
     // Vectors of another space than the query's can't be compared, so a version not re-embedded
     // since the embedding config changed answers from full text, as it does when an embeddings
-    // server busy with indexing (or down) gives no query vector.
+    // server busy with indexing (or down) gives no query vector, and while queries are shed.
     let space = Embeddings::current().space();
     let embedded = match served.embedding_space.as_deref() == Some(space.as_str()) {
         true => Some(ai::embed_query(&query).await),
         false => None,
     };
-    if let Some(Err(error)) = &embedded {
+    if let Some(Err(error)) = &embedded
+        && !error.is::<Shedding>()
+    {
         tracing::warn!(%error, "the query embedding failed; ranking by full text alone");
     }
     let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
@@ -288,8 +312,10 @@ async fn query_served(
         })
         .collect::<laravel::Result<Vec<_>>>()?;
     if found.is_empty() {
-        embedded.transpose()?;
-        return Ok(ContextOutcome::NotFound);
+        return match embedded {
+            Some(Err(error)) if !error.is::<Shedding>() => Err(error),
+            _ => Ok(ContextOutcome::NotFound),
+        };
     }
     let ordered = rank::order(found, &query, request.language.as_deref(), tuning);
     let ranked = rank::collapse_sections(ordered, tuning.per_section)

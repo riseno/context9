@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::config::embeddings::Embeddings;
 use crate::observability::metrics::{DOCUMENT_EMBEDS, QUERY_EMBEDS};
+use crate::retrieval::shed::{self, Mode, Shedding};
 
 pub const EMBEDDINGS_PROVIDER: &str = "embeddings";
 const QUERY_EMBEDDINGS_PROVIDER: &str = "query-embeddings";
@@ -76,15 +77,19 @@ pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
 
 /// One vector per text, in order, requested `EMBEDDINGS_BATCH_SIZE` texts at a time. Prefixes
 /// each text by `input`; errors when a vector is not `EMBEDDINGS_DIMENSIONS` long. Every call's
-/// wall time and failure is counted in `observability::metrics`, by `input`.
+/// wall time and failure is counted in `observability::metrics`, by `input`, and a query's wall
+/// time also in the shed's p95.
 pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
     let started = Instant::now();
     let embedded = send(texts, input).await;
-    let calls = match input {
-        Input::Document => &DOCUMENT_EMBEDS,
-        Input::Query => &QUERY_EMBEDS,
-    };
-    calls.record(started.elapsed(), embedded.is_err());
+    let elapsed = started.elapsed();
+    match input {
+        Input::Document => DOCUMENT_EMBEDS.record(elapsed, embedded.is_err()),
+        Input::Query => {
+            QUERY_EMBEDS.record(elapsed, embedded.is_err());
+            shed::record_embed(elapsed).await?;
+        }
+    }
     embedded
 }
 
@@ -129,7 +134,8 @@ async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
 
 /// The query's vector, the one embedded for the same query in the last
 /// `EMBEDDINGS_QUERY_CACHE_SECONDS` if any: agents ask the same question again, and a hosted
-/// embedding costs a network round trip.
+/// embedding costs a network round trip. A new one needs one of the shed's permits for the call,
+/// and none is asked for while queries are shed: the error is then [`shed::Shedding`].
 pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
     let config = Embeddings::current();
     let (key, ttl) = (
@@ -140,8 +146,13 @@ pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
     if let Some(vector) = cache.get(&key, ttl) {
         return Ok(vector);
     }
-    let vector = embed(&[query.to_owned()], Input::Query)
-        .await?
+    if shed::mode().await? == Mode::Lexical {
+        return Err(Shedding.into());
+    }
+    let permit = shed::embed_permit().await?.ok_or(Shedding)?;
+    let embedded = embed(&[query.to_owned()], Input::Query).await;
+    drop(permit);
+    let vector = embedded?
         .pop()
         .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
     cache.put(key, vector.clone(), ttl, config.query_cache_entries);
