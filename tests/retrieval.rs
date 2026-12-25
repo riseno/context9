@@ -548,6 +548,239 @@ async fn bench_100k_hnsw(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+const SMALL_SHARE_DIMS: usize = 1024;
+/// Vectors lie near a 24-dimensional subspace, so an unfiltered HNSW search finds them: noise
+/// spread over all 1024 dimensions leaves no nearest neighbours for any index to find.
+const SMALL_SHARE_LATENT: usize = 24;
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, bound: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % bound as u64) as usize
+    }
+
+    /// Roughly standard normal.
+    fn normal(&mut self) -> f32 {
+        (0..12)
+            .map(|_| self.below(1 << 20) as f32 / (1 << 20) as f32)
+            .sum::<f32>()
+            - 6.0
+    }
+
+    fn normals(&mut self, count: usize) -> Vec<f32> {
+        (0..count).map(|_| self.normal()).collect()
+    }
+}
+
+/// The ids of the 50 nearest snippets, of one version or of the whole table. `indexed` orders by
+/// the expression the HNSW index is built on; without it the scan is exact.
+async fn top_50(version: Option<u64>, query: &[f32], indexed: bool) -> laravel::Result<Vec<i64>> {
+    let query = Vector::from(query.to_vec());
+    let ids = match (version, indexed) {
+        (Some(version), true) => {
+            db::query!(
+                "SELECT id FROM snippets
+                 WHERE library_version_id = {version} AND generation = 1 AND vector_dims(embedding) = 1024
+                 ORDER BY embedding::vector(1024) <=> {query} LIMIT 50"
+            )
+            .select_as::<i64>()
+            .await?
+        }
+        (Some(version), false) => {
+            db::query!(
+                "SELECT id FROM snippets WHERE library_version_id = {version} AND generation = 1
+                 ORDER BY embedding <=> {query} LIMIT 50"
+            )
+            .select_as::<i64>()
+            .await?
+        }
+        (None, true) => {
+            db::query!(
+                "SELECT id FROM snippets WHERE generation = 1 AND vector_dims(embedding) = 1024
+                 ORDER BY embedding::vector(1024) <=> {query} LIMIT 50"
+            )
+            .select_as::<i64>()
+            .await?
+        }
+        (None, false) => {
+            db::query!("SELECT id FROM snippets WHERE generation = 1 ORDER BY embedding <=> {query} LIMIT 50")
+                .select_as::<i64>()
+                .await?
+        }
+    };
+    Ok(ids)
+}
+
+async fn uses_hnsw(version: Option<u64>, query: &[f32]) -> laravel::Result<bool> {
+    let query = Vector::from(query.to_vec());
+    let plan = match version {
+        Some(version) => {
+            db::query!(
+                "EXPLAIN SELECT id FROM snippets
+                 WHERE library_version_id = {version} AND generation = 1 AND vector_dims(embedding) = 1024
+                 ORDER BY embedding::vector(1024) <=> {query} LIMIT 50"
+            )
+            .select_as::<String>()
+            .await?
+        }
+        None => {
+            db::query!(
+                "EXPLAIN SELECT id FROM snippets WHERE generation = 1 AND vector_dims(embedding) = 1024
+                 ORDER BY embedding::vector(1024) <=> {query} LIMIT 50"
+            )
+            .select_as::<String>()
+            .await?
+        }
+    };
+    Ok(plan.join("\n").contains("snippets_embedding_hnsw"))
+}
+
+/// Top-50 recall of the HNSW index for a version that is 10 % and 1 % of the table (the filter on
+/// the version applies after the index scan), with the whole table as the control, under the
+/// settings of `docs/COSTS.md`, "HNSW at one million rows". "forced" switches the other plans off,
+/// to measure the index where the planner would not pick it.
+#[laravel::test]
+#[ignore = "seeds 200k 1024-dimension vectors and builds an HNSW index; run with --ignored --nocapture"]
+async fn bench_small_share_hnsw(_app: Application) -> laravel::Result<()> {
+    let rows: usize = std::env::var("BENCH_SNIPPETS").map_or(200_000, |rows| rows.parse().expect("a count"));
+    let mut versions = Vec::new();
+    for number in 0..20 {
+        let (version, document) = served("/acme/bench", "Bench", &format!("v{number}"), number == 0).await?;
+        versions.push((version.id, document.id));
+    }
+
+    let mut random = Random(0x9E37_79B9_7F4A_7C15);
+    let basis: Vec<Vec<f32>> = (0..SMALL_SHARE_LATENT)
+        .map(|_| random.normals(SMALL_SHARE_DIMS))
+        .collect();
+    let centres: Vec<Vec<f32>> = (0..400).map(|_| random.normals(SMALL_SHARE_LATENT)).collect();
+    // Versions 0 and 1 hold 10 % and 1 % of the rows; the other 18 share the rest. A row's cluster
+    // is drawn apart from its version, so no version has a region of the space to itself.
+    let mut queries = [Vec::new(), Vec::new()];
+    let mut batch = Vec::new();
+    for row in 0..rows {
+        let number = match row % 100 {
+            0..10 => 0,
+            10 => 1,
+            slot => 2 + slot % 18,
+        };
+        let centre = &centres[random.below(centres.len())];
+        let latent: Vec<f32> = centre.iter().map(|x| x + 0.6 * random.normal()).collect();
+        let vector: Vec<f32> = (0..SMALL_SHARE_DIMS)
+            .map(|d| latent.iter().zip(&basis).map(|(x, b)| x * b[d]).sum::<f32>() + 0.1 * random.normal())
+            .collect();
+        let text: Vec<String> = vector.iter().map(|x| format!("{x:.4}")).collect();
+        let (version_id, document_id) = versions[number];
+        batch.push(format!("{version_id}|{document_id}|[{}]", text.join(",")));
+        if number < 2 && queries[number].len() < 50 {
+            queries[number].push(vector);
+        }
+        if batch.len() == 1000 || row + 1 == rows {
+            let joined = batch.join(";");
+            batch.clear();
+            db::query!(
+                "INSERT INTO snippets (library_version_id, document_id, generation, kind, title, description,
+                                       content, source_url, token_count, position, content_hash, embedding)
+                 SELECT split_part(line, '|', 1)::bigint, split_part(line, '|', 2)::bigint, 1, 'info', 'Snippet', '',
+                        'text', 'https://example.com', 50, 0, md5(line), split_part(line, '|', 3)::vector
+                 FROM unnest(string_to_array({joined}, ';')) AS line"
+            )
+            .statement()
+            .await?;
+        }
+    }
+
+    db::query!("SET maintenance_work_mem = '1GB'").statement().await?;
+    db::query!("SET max_parallel_maintenance_workers = 4")
+        .statement()
+        .await?;
+    let started = std::time::Instant::now();
+    db::query!(
+        "CREATE INDEX snippets_embedding_hnsw ON snippets
+         USING hnsw ((embedding::vector(1024)) vector_cosine_ops) WHERE vector_dims(embedding) = 1024"
+    )
+    .statement()
+    .await?;
+    let built = started.elapsed().as_secs_f64();
+    db::query!("ANALYZE snippets").statement().await?;
+    let pgvector = db::query!("SELECT extversion FROM pg_extension WHERE extname = 'vector'")
+        .select_as::<String>()
+        .await?;
+    println!("pgvector {pgvector:?}, {rows} rows, index built in {built:.0} s");
+    // A cached generic plan would outlive the SETs below.
+    db::query!("SET plan_cache_mode = force_custom_plan")
+        .statement()
+        .await?;
+
+    let [ten, one] = queries;
+    let shares = [
+        ("100%", None, &ten),
+        ("10%", Some(versions[0].0), &ten),
+        ("1%", Some(versions[1].0), &one),
+    ];
+    let mut exact = Vec::new();
+    for (_, version, queries) in &shares {
+        let mut nearest = Vec::new();
+        for query in queries.iter() {
+            nearest.push(top_50(*version, query, false).await?);
+        }
+        exact.push(nearest);
+    }
+
+    println!("| setting | share | plan | recall@50 | rows | p50 ms |");
+    for (setting, ef_search, iterative) in [
+        ("default", 40, "off"),
+        ("ef_search=100", 100, "off"),
+        ("relaxed_order, ef_search=100", 100, "relaxed_order"),
+    ] {
+        // `SET` takes no bound parameters.
+        db::query!("SELECT set_config('hnsw.ef_search', {ef_search}::text, false)")
+            .statement()
+            .await?;
+        db::query!("SELECT set_config('hnsw.iterative_scan', {iterative}, false)")
+            .statement()
+            .await?;
+        for forced in [false, true] {
+            let others = if forced { "off" } else { "on" };
+            db::query!(
+                "SELECT set_config('enable_sort', {others}, false), set_config('enable_seqscan', {others}, false)"
+            )
+            .statement()
+            .await?;
+            for ((share, version, queries), exact) in shares.iter().zip(&exact) {
+                let hnsw = uses_hnsw(*version, &queries[0]).await?;
+                assert!(hnsw || !forced, "{share}: the index was not used");
+                let (mut found, mut returned, mut millis) = (0, 0, Vec::new());
+                for (query, exact) in queries.iter().zip(exact) {
+                    let started = std::time::Instant::now();
+                    let ids = top_50(*version, query, true).await?;
+                    millis.push(started.elapsed().as_secs_f64() * 1000.0);
+                    returned += ids.len();
+                    found += exact.iter().filter(|id| ids.contains(id)).count();
+                }
+                millis.sort_by(f64::total_cmp);
+                let plan = match (forced, hnsw) {
+                    (true, _) => "forced HNSW",
+                    (false, true) => "planner: HNSW",
+                    (false, false) => "planner: exact",
+                };
+                let expected: usize = exact.iter().map(Vec::len).sum();
+                println!(
+                    "| {setting} | {share} | {plan} | {:.3} | {:.1} | {:.1} |",
+                    found as f64 / expected as f64,
+                    returned as f64 / queries.len() as f64,
+                    millis[millis.len() / 2]
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[laravel::test]
 async fn redirect_serves_the_target_with_a_note(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
