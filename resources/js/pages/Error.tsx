@@ -7,6 +7,8 @@ interface Props {
     };
     /** Seconds until a throttled visitor may try again (429 only). */
     retryAfter?: number;
+    /** Why a library is not served, on its page's 404. */
+    reason?: string;
 }
 
 function wait(seconds: number): string {
@@ -40,7 +42,10 @@ export default function Error(props: Props) {
     return (
         <div className="flex flex-col items-start gap-4">
             <h1 className="font-serif text-5xl tabular-nums">{props.error.status}</h1>
-            <p className="text-lg text-muted">{explain(props)}</p>
+            <p className="text-lg text-muted">
+                {props.reason ? `This library is not served: ${props.reason}.` : explain(props)}
+            </p>
+            {props.reason && <Link href="/takedown">How a library is removed</Link>}
             <Link href="/">Go to the home page</Link>
         </div>
     );

@@ -1,8 +1,9 @@
 use context9_core::{SearchResult, version};
 use laravel::db::{self, Json};
 
-use crate::models::{Library, LibraryOrigin};
-use crate::ondemand::{self, Lookup, name, status};
+use crate::models::{IndexRun, Library, LibraryOrigin, LibraryVersion};
+use crate::ondemand::status::{self, Status};
+use crate::ondemand::{self, Lookup, name};
 
 pub const DEFAULT_SEARCH_LIMIT: i64 = 10;
 /// The most similar libraries ranked, so one named exactly so is found among others whose titles
@@ -205,6 +206,65 @@ fn unserved(slug: &str, state: &str, description: String) -> SearchResult {
         source: None,
         versions: Vec::new(),
     }
+}
+
+/// What a library's web page shows ([`library_page`]).
+pub enum LibraryPage {
+    Listed(Box<Listing>),
+    /// Disallowed, a takedown among them: only the reason its lookups answer.
+    Withdrawn {
+        reason: String,
+    },
+}
+
+/// The library, where it stands, its versions (the default first, then newest first) and its
+/// default version's latest run.
+pub struct Listing {
+    pub library: Library,
+    pub status: Status,
+    pub versions: Vec<LibraryVersion>,
+    pub run: Option<IndexRun>,
+}
+
+/// The library `slug`, served or not, for its web page; `None` when there is none. It only reads:
+/// no lookup starts.
+pub async fn library_page(slug: &str) -> laravel::Result<Option<LibraryPage>> {
+    let Some(library) = Library::first_where(Library::slug.eq(slug)).await? else {
+        return Ok(None);
+    };
+    let status = match status::status_of(slug).await? {
+        Some(Status::Rejected { reason }) => return Ok(Some(LibraryPage::Withdrawn { reason })),
+        Some(status) => status,
+        None => return Ok(None),
+    };
+    let mut versions = LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id))
+        .get()
+        .await?;
+    let mut newest: Vec<String> = versions.iter().map(|version| version.label.clone()).collect();
+    version::sort_newest(&mut newest);
+    versions.sort_by_key(|version| {
+        (
+            !version.is_default,
+            newest.iter().position(|label| *label == version.label),
+        )
+    });
+    let run = match versions.iter().find(|version| version.is_default) {
+        Some(default) => {
+            IndexRun::query()
+                .filter(IndexRun::library_version_id.eq(default.id))
+                .order_by(IndexRun::id.desc())
+                .first()
+                .await?
+        }
+        None => None,
+    };
+    Ok(Some(LibraryPage::Listed(Box::new(Listing {
+        library,
+        status,
+        versions,
+        run,
+    }))))
 }
 
 /// The active library `slug` with a served default version, as [`resolve_libraries`] lists it.

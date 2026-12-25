@@ -4,6 +4,7 @@ pub mod auth;
 pub mod context;
 pub mod feedback;
 pub mod keys;
+pub mod libraries;
 pub mod libs;
 pub mod mcp;
 pub mod pages;

@@ -1,7 +1,10 @@
 //! Where a library stands on its way to being served, and what an agent is told meanwhile.
 
+use std::sync::LazyLock;
+
 use laravel::db;
 use laravel::time::Timestamp;
+use regex::Regex;
 
 use crate::config::ondemand::OnDemand;
 use crate::models::{Library, LibraryState, LibraryVersion, VersionState};
@@ -9,6 +12,15 @@ use crate::models::{Library, LibraryState, LibraryVersion, VersionState};
 /// The shortest "ask again" wait, so an agent never polls in a tight loop.
 const MIN_ETA_SECONDS: u64 = 15;
 const MAX_REASON_CHARS: usize = 200;
+
+/// A failed command as `ProcessFailed` words it: its arguments name the server's paths.
+static COMMAND: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"the command `([^\s`]+)[^`]*`").expect("a pattern"));
+/// An absolute path of three parts or more, as the server's are; a library ID has two.
+// ponytail: a path holding a space is cut at the space; match the work dir itself if one ever does.
+static PATH: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(^|[\s'"`=(])/(?:[^\s/'"`]+/){2,}[^\s'"`]*"#).expect("a pattern"));
+/// A URL's user and password.
+static USERINFO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"://[^/\s@]+@").expect("a pattern"));
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -99,13 +111,17 @@ fn seconds_since(at: Timestamp) -> u64 {
     u64::try_from(laravel::now().timestamp().duration_since(at).as_secs()).unwrap_or(0)
 }
 
-/// A run's error as one line of at most 200 characters, without a final period.
+/// A run's error as one line of at most 200 characters, without a final period, a command's
+/// arguments, an absolute path or a URL's credentials: agents and the website both show it.
 pub fn reason(error: Option<&str>) -> String {
     let line = error
         .unwrap_or_default()
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
+    let line = COMMAND.replace_all(&line, "the command `${1}`");
+    let line = PATH.replace_all(&line, "${1}…");
+    let line = USERINFO.replace_all(&line, "://");
     let line: String = line.chars().take(MAX_REASON_CHARS).collect();
     match line.trim_end_matches('.') {
         "" => "the indexer gave no reason".to_owned(),

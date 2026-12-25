@@ -8,7 +8,8 @@ pub mod trust;
 
 pub use pack::pack;
 pub use resolve::{
-    DEFAULT_SEARCH_LIMIT, Filter, Selected, resolve_libraries, resolve_with_on_demand, select_libraries,
+    DEFAULT_SEARCH_LIMIT, Filter, LibraryPage, Listing, Selected, library_page, resolve_libraries,
+    resolve_with_on_demand, select_libraries,
 };
 pub use search::{
     Answer, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus, query_context,

@@ -4,7 +4,7 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::guards;
-use crate::http::handlers::{account, admin, auth, keys, pages, web_not_found};
+use crate::http::handlers::{account, admin, auth, keys, libraries, pages, web_not_found};
 
 pub fn routes(route: &mut Router) {
     route.middleware(pages::throttle_pages).group(|route| {
@@ -23,6 +23,12 @@ pub fn routes(route: &mut Router) {
                 .title("Takedown policy")
                 .description("How the owner of a project has its documentation removed from context9."),
         );
+        route.get("/libraries", libraries::index).with_head(
+            Head::new()
+                .title("Libraries")
+                .description("Search the libraries context9 serves to coding agents."),
+        );
+        route.get("/libraries/{*slug}", libraries::show);
     });
 
     route.middleware(auth::throttle_logins).group(|route| {
