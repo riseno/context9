@@ -204,14 +204,14 @@ Past the limit the answer is `429` with `Retry-After`, the body of [Errors](#err
 
 ## Caching
 
-`GET /v2/context` and `GET /v2/libs/search` keep their answers in the cache store (`CACHE_STORE`: the database on Laravel Cloud and in the self-hosted profile, shared by every instance) and answer the same question again from it, embedding nothing. A call answered from the cache is still counted against its caller's [limits](#limits) first.
+`GET /v2/context`, the MCP tool `query-docs` and `GET /v2/libs/search` keep their answers in the cache store (`CACHE_STORE`: the database on Laravel Cloud and in the self-hosted profile, shared by every instance) and answer the same question again from it, embedding nothing. `query-docs` sends the text `GET /v2/context` sends without `type=json`, so the two share answers. A call answered from the cache is still counted against its caller's [limits](#limits) first, and as one of the library's queries for its refresh tier.
 
-- A context answer is kept for `CACHE_RESPONSE_SECONDS` (3600; 0 keeps none) by the library ID asked for, the version served and its generation, the query (lowercased, its whitespace collapsed), `language`, the version asked for, `type` and the token budget. A re-index serves a new generation, whose first answer is made afresh. The library is resolved before the cache is read, so a library taken down, disallowed or moved is never answered from it.
+- A context answer is kept for `CACHE_RESPONSE_SECONDS` (3600; 0 keeps none) by the library ID asked for, the version served, its generation and when it was indexed, the query (lowercased, its whitespace collapsed), `language`, the version asked for, `type` and the token budget. A re-index serves a new generation, whose first answer is made afresh, as is a library's that was withdrawn and allowed again. The library is resolved before the cache is read, so a library taken down, disallowed or moved is never answered from it.
 - A search answer is kept for 60 seconds by `libraryName` and `query`, and no longer than until a library changes (added, moved, taken down, scored again).
 - Only `200` answers are kept: never a `202`, `429`, `503` or `404`, nothing about a library that has nothing served, no context answer ranked by full text alone because the query embedding failed (the next call may rank better), and a search answer only when no on-demand lookup took part in it.
 - At most `CACHE_RESPONSE_MAX_ENTRIES` (5000) answers are kept, whatever the store; a new one may take the place of an older one. The store prunes expired ones (the database store about once an hour, or at once with `cache:prune`).
 
-A kept answer carries `ETag`, the SHA-256 of its body, and `Cache-Control: private, max-age=300`: the client may reuse it for 5 minutes, and no shared cache may keep it, as a takedown or a re-index could not reach that copy. A request whose `If-None-Match` names the ETag (or `*`) is answered `304 Not Modified`, without a body. An answer that is not kept carries neither header.
+Over HTTP, a kept answer carries `ETag`, the SHA-256 of its body, and `Cache-Control: private, max-age=300`: the client may reuse it for 5 minutes, and no shared cache may keep it, as a takedown or a re-index could not reach that copy. A request whose `If-None-Match` names the ETag (or `*`) is answered `304 Not Modified`, without a body. An answer that is not kept carries neither header.
 
 ```
 GET /api/v2/context?libraryId=/pinojs/pino&query=redact

@@ -6,19 +6,28 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+use context9_core::format_context;
 use laravel::cache;
-use laravel::time::Timestamp;
+use laravel::time::{Dates, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::search::{ContextRequest, Served};
+use super::search::{ContextAnswer, ContextRequest, Served, VersionStatus};
 use crate::config::limits::Limits;
 use crate::models::Library;
 use crate::observability::metrics::{CACHE_HIT, CACHE_MISS};
 
 /// How long a search answer is kept: a short life in place of invalidating it.
 pub const SEARCH_TTL: Duration = Duration::from_secs(60);
+
+/// What a context answer is sent as: the text, which `/v2/context` sends by default and
+/// `query-docs` sends too, so they share entries; or upstream's JSON (`type=json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Text,
+    Json,
+}
 
 /// An answer as it is sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -48,18 +57,24 @@ impl Cached {
     }
 }
 
-/// `ctx:{slug}:{version_id}:{generation}:{sha256 of what was asked}`: the query lowercased with
-/// its whitespace collapsed, the language, the versions asked for (the answer says how it served
+/// `ctx:{slug}:{version_id}:{generation}:{sha256 of the rest}`: when the version was indexed (a
+/// library withdrawn and allowed again serves generation 1 again), the query lowercased with its
+/// whitespace collapsed, the language, the versions asked for (the answer says how it served
 /// them), the answer's `kind` and its token budget.
-pub fn key(request: &ContextRequest, served: &Served, kind: &str, budget: u32) -> String {
+pub(super) fn key(request: &ContextRequest, served: &Served, kind: Kind, budget: u32) -> String {
     let query = request
         .query
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_lowercase();
+    let indexed = served.version.indexed_at.map(|at| at.as_microsecond());
     let versions = (&request.version, &request.library_id.version);
-    let asked = json!([query, request.language, versions, kind, budget]).to_string();
+    let kind = match kind {
+        Kind::Text => "txt",
+        Kind::Json => "json",
+    };
+    let asked = json!([indexed, query, request.language, versions, kind, budget]).to_string();
     format!(
         "ctx:{}:{}:{}:{}",
         request.library_id.slug(),
@@ -67,6 +82,14 @@ pub fn key(request: &ContextRequest, served: &Served, kind: &str, budget: u32) -
         served.version.generation,
         hex::encode(Sha256::digest(asked))
     )
+}
+
+/// `answer` as `kind`.
+pub(super) fn render(kind: Kind, request: &ContextRequest, answer: &ContextAnswer) -> laravel::Result<Cached> {
+    match kind {
+        Kind::Text => Ok(Cached::text(format_context(&answer.snippets, answer.note.as_deref()))),
+        Kind::Json => Cached::json(&context_json(&request.library_id.slug(), answer)),
+    }
 }
 
 /// `search:{sha256 of the name and query}:{resolve epoch}`, the epoch being when a library last
@@ -82,7 +105,7 @@ pub async fn search_key(library_name: &str, query: &str) -> laravel::Result<Stri
 }
 
 /// How long a context answer is kept, `CACHE_RESPONSE_SECONDS`.
-pub fn context_ttl() -> Duration {
+pub(super) fn context_ttl() -> Duration {
     Duration::from_secs(Limits::current().cache_response_seconds)
 }
 
@@ -116,4 +139,50 @@ fn slot(key: &str) -> String {
         "response:{}",
         hash % Limits::current().cache_response_max_entries.max(1)
     )
+}
+
+/// Upstream's JSON shape: code and info snippets in separate lists, `rank` across both.
+fn context_json(slug: &str, answer: &ContextAnswer) -> Value {
+    let generation_date = answer
+        .indexed_at
+        .map(|at| at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .unwrap_or_default();
+    let (mut code_snippets, mut info_snippets) = (Vec::new(), Vec::new());
+    for (index, snippet) in answer.snippets.iter().enumerate() {
+        let rank = index + 1;
+        let language = snippet.language.as_deref().unwrap_or_default();
+        match &snippet.code {
+            Some(code) => code_snippets.push(json!({
+                "codeTitle": snippet.title,
+                "codeDescription": snippet.description,
+                "codeLanguage": language,
+                "codeTokens": snippet.token_count,
+                "codeId": snippet.source_url,
+                "pageTitle": snippet.page_title.as_deref().unwrap_or_default(),
+                "codeList": [{ "language": language, "code": code }],
+                "generationDate": generation_date,
+                "isDynamic": false,
+                "sourceFile": snippet.source_file,
+                "rank": rank,
+            })),
+            None => info_snippets.push(json!({
+                "pageId": snippet.source_url,
+                "breadcrumb": snippet.title,
+                "content": snippet.content,
+                "contentTokens": snippet.token_count,
+                "rank": rank,
+            })),
+        }
+    }
+    let mut body = json!({ "libraryId": slug, "codeSnippets": code_snippets, "infoSnippets": info_snippets });
+    if let Some(requested) = &answer.requested {
+        let status = match answer.status {
+            VersionStatus::Verified => "verified",
+            VersionStatus::Resolved => "resolved",
+            VersionStatus::Fallback => "fallback",
+        };
+        body["version"] =
+            json!({ "libraryId": slug, "requested": requested, "served": answer.served, "status": status });
+    }
+    body
 }

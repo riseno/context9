@@ -3,6 +3,7 @@ use context9_core::{ContextSnippet, LibraryId};
 use laravel::db;
 use laravel::time::Timestamp;
 
+use super::cache::{self, Cached, Kind};
 use super::pack;
 use super::rank::{self, Ranked};
 use crate::ai;
@@ -59,19 +60,39 @@ pub enum ContextOutcome {
     NotFound,
 }
 
-/// What a query of a library answers: its snippets, or why there are none (yet).
+/// What a query of a library answers: its answer as sent, or why there is none (yet).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
-    Context(ContextAnswer),
+    /// `kept` is false for an answer no cache may keep.
+    Context {
+        answer: Cached,
+        kept: bool,
+    },
     Unavailable(Lookup),
 }
 
-/// [`query_context`], and for a library nothing is served of, an on-demand lookup of its ID.
-pub async fn query_or_request(request: &ContextRequest, token_budget: u32) -> laravel::Result<Answer> {
-    Ok(match query_context(request, token_budget).await? {
-        ContextOutcome::Found(answer) => Answer::Context(answer),
-        ContextOutcome::NotFound => Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?),
-    })
+/// [`query_context`] as `kind`, from the response cache when the served version answered the same
+/// before (nothing is embedded), else kept there unless it is degraded; either way one of the
+/// library's queries. For a library nothing is served of, or no snippet of answers, an on-demand
+/// lookup of its ID, which is never kept.
+pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget: u32) -> laravel::Result<Answer> {
+    if let Some(served) = served_version(request).await? {
+        let key = cache::key(request, &served, kind, token_budget);
+        if let Some(answer) = cache::lookup(&key).await? {
+            count_query(served.library_id).await;
+            return Ok(Answer::Context { answer, kept: true });
+        }
+        if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &Retrieval::current()).await?
+        {
+            let answer = cache::render(kind, request, &found)?;
+            let kept = !found.degraded;
+            if kept {
+                cache::store(&key, &answer, cache::context_ttl()).await;
+            }
+            return Ok(Answer::Context { answer, kept });
+        }
+    }
+    Ok(Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?))
 }
 
 /// The served generation's snippets that best answer the query, from the version
@@ -94,8 +115,8 @@ pub async fn query_context_tuned(
 
 /// The version a query is answered from, picked before anything is embedded, so a cached answer
 /// is found by its ID and generation (`retrieval::cache`).
-#[derive(Debug, Clone)]
-pub struct Served {
+#[derive(Debug)]
+pub(super) struct Served {
     pub version: LibraryVersion,
     /// The version the request asked for, as the answer repeats it.
     requested: Option<String>,
@@ -108,7 +129,7 @@ pub struct Served {
 /// requested version resolved among the finalized ones (see [`version::resolve`]), with a note
 /// naming the version served unless it matched exactly; the newest one answers while the default
 /// has never finalized.
-pub async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Served>> {
+async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Served>> {
     let Some((library, moved)) = served_library(&request.library_id.slug()).await? else {
         return Ok(None);
     };
@@ -173,7 +194,7 @@ pub async fn served_version(request: &ContextRequest) -> laravel::Result<Option<
 /// The snippets of `served`'s generation that best answer the query, fused from vector and
 /// full-text rankings (full text alone without a query vector, or for a version embedded in
 /// another space), within `token_budget`. A served version with no snippets is not found.
-pub async fn query_served(
+async fn query_served(
     Served {
         version: served,
         requested,
@@ -276,9 +297,7 @@ pub async fn query_served(
         .take(PACKED_FROM)
         .map(|ranked| ranked.snippet)
         .collect();
-    if let Err(error) = count_query(library_id).await {
-        laravel::report(error);
-    }
+    count_query(library_id).await;
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
@@ -290,16 +309,18 @@ pub async fn query_served(
     }))
 }
 
-/// Adds one to today's served queries of the library, for refresh tiers.
-async fn count_query(library_id: u64) -> laravel::Result<()> {
+/// Adds one to today's served queries of the library, for refresh tiers; a failure is reported.
+async fn count_query(library_id: u64) {
     let day = laravel::time::today();
-    db::query!(
+    let counted = db::query!(
         "INSERT INTO query_stats (library_id, day, queries) VALUES ({library_id}, {day}, 1)
          ON CONFLICT (library_id, day) DO UPDATE SET queries = query_stats.queries + 1"
     )
     .insert()
-    .await?;
-    Ok(())
+    .await;
+    if let Err(error) = counted {
+        laravel::report(error);
+    }
 }
 
 /// The active library for `slug`, or the active library a `Redirect` one moved to, with a note.

@@ -2,7 +2,7 @@
 
 ## Response cache
 
-`GET /api/v2/context` and `GET /api/v2/libs/search` keep their answers in the framework cache's default store, `CACHE_STORE` (`docs/CONTRACT.md`, "Caching"; `src/retrieval/cache.rs`).
+`GET /api/v2/context`, MCP `query-docs` (which shares the text answers) and `GET /api/v2/libs/search` keep their answers in the framework cache's default store, `CACHE_STORE` (`docs/CONTRACT.md`, "Caching"; `src/retrieval/cache.rs`).
 
 **The store: `database`.** Laravel Cloud sets `CACHE_STORE=database` (our migrations create the cache tables), and the self-hosted compose uses it too. It is one table shared by every replica, so an answer one instance computed serves them all, and a takedown on one holds for all. The `memory` store was not chosen: it is per process, so each replica would embed the same query again, and it is unbounded (it drops only expired entries, after a batch of writes). Valkey would need the `redis` feature and is not attached (ruling C2). The choice does not wait on Task 23's numbers: on Cloud without Valkey the database is the only shared store.
 
@@ -10,7 +10,7 @@
 
 | Answer | Response-cache statements |
 | --- | --- |
-| hit | 1 read: `SELECT value, expiration FROM cache WHERE key = …` (the primary key) |
+| hit | 1 read: `SELECT value, expiration FROM cache WHERE key = …` (the primary key); a context hit also counts the library's query (1 upsert into `query_stats`), as a miss does |
 | miss | 1 read, then 1 write after the answer is made: an upsert of its row |
 | a hit on an expired row | 1 read and 1 delete, then the miss's write |
 

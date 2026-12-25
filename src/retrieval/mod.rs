@@ -13,6 +13,6 @@ pub use resolve::{
     resolve_with_on_demand, select_libraries,
 };
 pub use search::{
-    Answer, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, Served, VersionStatus, query_context,
-    query_context_tuned, query_or_request, query_served, served_library, served_version,
+    Answer, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus, query_context,
+    query_context_tuned, query_or_request, served_library,
 };

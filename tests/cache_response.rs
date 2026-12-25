@@ -23,11 +23,12 @@ const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
 const SEARCH: &str = "/api/v2/libs/search?libraryName=demo&query=routing";
 const PRIVATE_SHORT: &str = "private, max-age=300";
 
-/// The store production runs on, the database's. Query vectors are not reused, so the embedding
-/// calls count the misses.
+/// The store production runs on, the database's, with a slot for every key, so no two answers of
+/// a test share one. Query vectors are not reused, so the embedding calls count the misses.
 fn database_store() -> ApplicationBuilder {
     app::testing::configure().with_envs([
         ("CACHE_STORE", "database"),
+        ("CACHE_RESPONSE_MAX_ENTRIES", "1099511627776"),
         ("EMBEDDINGS_QUERY_CACHE_SECONDS", "0"),
         ("LIMIT_ANON_PER_MINUTE", "1000"),
     ])
@@ -35,6 +36,11 @@ fn database_store() -> ApplicationBuilder {
 
 fn cached() -> Application {
     database_store().create()
+}
+
+/// The database store at the default cap.
+fn default_cap() -> Application {
+    app::testing::configure().with_env("CACHE_STORE", "database").create()
 }
 
 /// On-demand on, with at most two lookups pending and one an hour per network.
@@ -66,6 +72,32 @@ async fn stored() -> laravel::Result<u64> {
 
 fn context(library_id: &str) -> String {
     format!("/api/v2/context?libraryId={library_id}&query=routing")
+}
+
+/// The text `query-docs` answers for `library_id` and `query`.
+async fn query_docs(app: &Application, library_id: &str, query: &str) -> String {
+    let response = app
+        .post("/mcp")
+        .json(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": { "name": "query-docs", "arguments": { "libraryId": library_id, "query": query } },
+        }))
+        .await;
+    response.assert_ok();
+    let result = &response.json()["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    result["content"][0]["text"].as_str().expect("text").to_owned()
+}
+
+/// Today's served queries of `slug`.
+async fn queries(slug: &str) -> laravel::Result<i64> {
+    let count =
+        db::query!("SELECT q.queries FROM query_stats q JOIN libraries l ON l.id = q.library_id WHERE l.slug = {slug}")
+            .scalar::<i64>()
+            .await?;
+    Ok(count.unwrap_or(0))
 }
 
 /// A finalized version `label` of `/acme/demo` besides its default, serving one snippet.
@@ -181,6 +213,55 @@ async fn an_answer_ranked_without_its_query_vector_is_not_kept(app: Application)
 }
 
 #[laravel::test(app = cached)]
+async fn a_new_index_of_the_same_generation_changes_the_key(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    seed_demo().await?;
+    app.get(CONTEXT).await.assert_ok();
+
+    // A library withdrawn and allowed again serves generation 1 again, indexed anew.
+    db::query!("UPDATE library_versions SET indexed_at = indexed_at + interval '1 hour'")
+        .update()
+        .await?;
+    db::query!("UPDATE snippets SET description = 'Indexed again.'")
+        .update()
+        .await?;
+
+    app.get(CONTEXT).await.assert_ok().assert_see("Indexed again.");
+    http.assert_sent_count(2);
+    Ok(())
+}
+
+#[laravel::test(app = cached)]
+async fn a_hit_still_counts_as_a_query_of_the_library(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    seed_demo().await?;
+
+    app.get(CONTEXT).await.assert_ok();
+    app.get(CONTEXT).await.assert_ok();
+    query_docs(&app, "/acme/demo", "routing").await;
+
+    http.assert_sent_count(1);
+    assert_eq!(queries("/acme/demo").await?, 3);
+    Ok(())
+}
+
+#[laravel::test(app = cached)]
+async fn query_docs_and_the_text_answer_share_entries(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    seed_demo().await?;
+
+    let first = query_docs(&app, "/acme/demo", "routing").await;
+    assert_eq!(query_docs(&app, "/acme/demo", "routing").await, first);
+    http.assert_sent_count(1);
+
+    let text = app.get("/api/v2/context?libraryId=/acme/demo&query=middleware").await;
+    text.assert_ok();
+    assert_eq!(query_docs(&app, "/acme/demo", "middleware").await, text.text());
+    http.assert_sent_count(2);
+    Ok(())
+}
+
+#[laravel::test(app = cached)]
 async fn a_disallowed_or_taken_down_library_is_never_served_from_cache(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let operator = create!(User::factory() { github_id: 4242 }).await?;
@@ -217,6 +298,11 @@ async fn an_on_demand_lookup_is_never_cached(app: Application) -> laravel::Resul
     let _http = github();
     let workflows = workflow::fake();
     app.get(context("/acme/widget")).await.assert_status(202);
+    assert!(
+        query_docs(&app, "/acme/widget", "routing")
+            .await
+            .contains("is being indexed")
+    );
     drop(workflows);
     assert_eq!(stored().await?, 0);
 
@@ -333,7 +419,7 @@ async fn a_hit_still_spends_the_throttle_token(app: Application) -> laravel::Res
     Ok(())
 }
 
-#[laravel::test(app = cached)]
+#[laravel::test(app = default_cap)]
 async fn the_store_is_bounded(_app: Application) -> laravel::Result<()> {
     let answer = Cached::text("an answer".to_owned());
     let hour = Duration::from_secs(3600);
