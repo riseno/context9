@@ -38,6 +38,12 @@ fn schedule(schedule: &mut Schedule) {
         .every_five_minutes()
         .without_overlapping_for(10.minutes())
         .on_one_runner();
+    // The indexing cluster's scheduler runs it, as one runner.
+    schedule
+        .command("backup:run")
+        .daily_at("03:15")
+        .without_overlapping_for(40.minutes())
+        .on_one_runner();
     schedule
         .command("workflow:recover")
         .every_five_minutes()

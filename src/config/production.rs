@@ -6,6 +6,7 @@ use laravel::config::session::Driver;
 use laravel::config::{Config, Section};
 use laravel::cookie::SameSite;
 
+use super::backup::Backup;
 use super::embeddings::Embeddings;
 use super::ingest::Ingest;
 use super::ondemand::OnDemand;
@@ -88,6 +89,22 @@ pub fn problems(config: &Config) -> Vec<String> {
              turn `/metrics` off."
                 .to_owned(),
         );
+    }
+    let backup = config.section::<Backup>();
+    if backup.enabled() {
+        for (variable, value) in [
+            ("BACKUP_S3_BUCKET", &backup.bucket),
+            ("BACKUP_S3_ACCESS_KEY_ID", &backup.access_key_id),
+            ("BACKUP_S3_SECRET_ACCESS_KEY", &backup.secret_access_key),
+            ("BACKUP_GPG_PUBLIC_KEY", &backup.gpg_public_key),
+        ] {
+            if value.is_empty() {
+                problems.push(format!(
+                    "`{variable}` is empty while `BACKUP_S3_ENDPOINT` is set: every `backup:run` would fail; set it, or \
+                     unset the endpoint to turn the off-platform copy off."
+                ));
+            }
+        }
     }
     if on_demand.enabled && proxies.is_empty() && !app.laravel_cloud {
         problems.push(
@@ -192,11 +209,17 @@ pub fn refusal(config: &Config, arguments: &[impl AsRef<str>]) -> Vec<String> {
     }
 }
 
-fn database_password(config: &Config) -> Option<&str> {
+/// The default connection's URL, when it is configured as one.
+pub fn database_url(config: &Config) -> Option<&str> {
     let database = &config.database;
     let Source::Url(url) = &database.connections.get(&database.default)?.source else {
         return None;
     };
+    Some(url)
+}
+
+fn database_password(config: &Config) -> Option<&str> {
+    let url = database_url(config)?;
     let authority = url.split_once("://")?.1.split(['/', '?', '#']).next()?;
     let (credentials, _) = authority.rsplit_once('@')?;
     Some(credentials.split_once(':')?.1)

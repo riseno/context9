@@ -88,6 +88,7 @@ Counters are each process's since it started: a scrape reaches one server, and e
 | `github_rate_low` | GitHub said fewer than 200 calls are left this hour. |
 | `queries_lexical` | For over 10 minutes, on any server, at least one query every 2 minutes was answered from full text alone. Any such answer counts, a query shed only because both embedding permits were busy too, so a steady trickle of busy moments raises it as a slow or failing embedder does. |
 | `ready_degraded` | A `/ready` check but the embedder's is degraded or failing: a pending migration, the queue's table, or on-demand on without `GITHUB_TOKEN`. |
+| `backup_failed` | `backup:run` failed or ran past `BACKUP_TIMEOUT_SECONDS`, so there is no new off-platform copy. Read the `the off-platform backup failed` error line in the logs (its output is scrubbed of secrets): a full disk, a changed bucket key or an unreachable endpoint are the usual causes. Point-in-time restore is unaffected ([RESTORE-DRILL.md](RESTORE-DRILL.md)). |
 
 The scheduler's process has neither the server's queries nor its `/ready` probe, so what only a process knows reaches it through the cache: each server renews `shed:lexical_since` at most once a minute while its queries go lexical, which is how `queries_lexical` sees the embedder, and GitHub's last rate headers and the trust recompute's count are kept there too. `docs/ops/alerts.yml` holds the same rules, but `ready_degraded`, for a Prometheus of the operator's; probe `/ready` for that one.
 

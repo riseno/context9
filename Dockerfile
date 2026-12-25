@@ -17,11 +17,21 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --bin context9-server \
     && cp target/release/context9-server /usr/local/bin/
 
-FROM debian:bookworm-slim
+# The tools the server runs: git for indexing, and pg_dump (18, not older than the server), gpg and
+# curl for `backup:run`. PostgreSQL's own repository, as Debian's bookworm client is version 15.
+FROM debian:bookworm-slim AS runtime-tools
 # git 2.39 is above the 2.37 floor context9 needs to pin the address it checked.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git ca-certificates \
+    && apt-get install -y --no-install-recommends git ca-certificates curl gnupg \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
+
+FROM runtime-tools
 RUN useradd --uid 10001 --user-group --no-create-home --home-dir /var/lib/context9 context9
 WORKDIR /app
 COPY --from=build /usr/local/bin/context9-server /usr/local/bin/context9-server

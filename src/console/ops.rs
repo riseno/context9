@@ -1,7 +1,7 @@
 use laravel::console::{Console, command};
 
 use crate::config::production;
-use crate::observability::{alerts, ops};
+use crate::observability::{alerts, backup, ops};
 
 /// List what makes the environment unsafe to host; exits 1 while anything is listed.
 #[command("config:check")]
@@ -30,4 +30,16 @@ pub async fn check_alerts(console: &mut Console) -> laravel::Result<u8> {
         }
     }
     Ok(u8::from(failed))
+}
+
+/// Put an encrypted dump of the database in the `BACKUP_S3_*` bucket; does nothing unless
+/// `BACKUP_S3_ENDPOINT` is set. A failure is alerted once and exits 1.
+#[command("backup:run")]
+pub async fn run_backup(console: &mut Console) -> u8 {
+    match backup::run().await {
+        Ok(Some(line)) => console.success(line),
+        Ok(None) => console.line("`BACKUP_S3_ENDPOINT` is not set: no backup made."),
+        Err(_) => return 1,
+    }
+    0
 }

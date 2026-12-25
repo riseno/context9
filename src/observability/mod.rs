@@ -1,4 +1,5 @@
 pub mod alerts;
+pub mod backup;
 pub mod metrics;
 pub mod ops;
 pub mod readiness;

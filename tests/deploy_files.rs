@@ -378,6 +378,9 @@ fn the_cloud_env_example_matches_config_check() {
     assert_eq!(cloud.injected, injected);
     let secrets = [
         "ALERT_WEBHOOK_URL",
+        "BACKUP_GPG_PUBLIC_KEY",
+        "BACKUP_S3_ACCESS_KEY_ID",
+        "BACKUP_S3_SECRET_ACCESS_KEY",
         "EMBEDDINGS_API_KEY",
         "GITHUB_CLIENT_ID",
         "GITHUB_CLIENT_SECRET",

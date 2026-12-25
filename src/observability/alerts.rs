@@ -1,5 +1,6 @@
 //! What the operator is told without asking (`docs/ops/RUNBOOK.md`, "Metrics and alerts"):
-//! `alerts:check` posts each rule that holds to `ALERT_WEBHOOK_URL`, once in 6 hours.
+//! `alerts:check` posts each rule that holds to `ALERT_WEBHOOK_URL`, once in 6 hours; `backup_failed`
+//! is posted by `backup:run` itself.
 //! `docs/ops/alerts.yml` holds the same rules, but `/ready`'s, for a Prometheus of the operator's.
 
 use laravel::cache;
@@ -20,6 +21,7 @@ pub enum Alert {
     GitHubRateLow,
     QueriesLexical,
     ReadyDegraded,
+    BackupFailed,
 }
 
 impl Alert {
@@ -33,6 +35,7 @@ impl Alert {
             Self::GitHubRateLow => "github_rate_low",
             Self::QueriesLexical => "queries_lexical",
             Self::ReadyDegraded => "ready_degraded",
+            Self::BackupFailed => "backup_failed",
         }
     }
 
@@ -48,6 +51,7 @@ impl Alert {
                 "for over 10 minutes, at least one query every 2 minutes was answered from full text alone."
             }
             Self::ReadyDegraded => "/ready reports a check degraded or failing.",
+            Self::BackupFailed => "the off-platform backup failed or timed out; the logs have its error.",
         }
     }
 }
