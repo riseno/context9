@@ -566,3 +566,31 @@ fn gen_secrets_writes_a_private_file_once() {
     assert!(!again.status.success(), "a second run overwrote the file");
     assert_eq!(std::fs::read_to_string(&out).unwrap(), written);
 }
+
+#[test]
+fn hostile_check_1_allows_for_the_time_it_took() {
+    let bash = |script: &str| {
+        Command::new("bash")
+            .args([
+                "-c",
+                &format!("HOSTILE_SOURCE_ONLY=1; source deploy/hostile.sh; {script}"),
+            ])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output()
+            .expect("bash")
+    };
+    let printed = |script: &str| String::from_utf8_lossy(&bash(script).stdout).trim().to_owned();
+
+    assert_eq!(printed("allowance 7 60"), "7");
+    assert_eq!(printed("allowance 0 60"), "0");
+    assert_eq!(printed("allowance 7"), "7");
+    assert_eq!(printed("allowance 1 90"), "2", "rounds up");
+
+    // The first production boot: 20 answered in under 8 s, the counter down to 46.
+    assert!(bash("counted_down 20 46 8").status.success());
+    assert!(
+        !bash("counted_down 20 59 8").status.success(),
+        "a counter that never moved"
+    );
+    assert!(!bash("counted_down 0 60 8").status.success(), "nothing answered");
+}

@@ -80,9 +80,18 @@ config_of() { # count url-template(with @N@) [options lines]
 }
 
 # ---- 1. a forged X-Forwarded-For buys nothing
+# What the bucket refills in that many seconds, rounded up.
+allowance() { # seconds [rate per minute]
+    echo $((($1 * ${2:-60} + 59) / 60))
+}
+# The counter went down for the answered requests, apart from the refill (and 1 for whole seconds).
+counted_down() { # answered lowest elapsed-seconds
+    [[ $1 -gt 0 && $2 -le $((60 - $1 + $(allowance "$3") + 1)) ]]
+}
 check_1() {
     local i status remaining lowest=60 answered=0 limited=0 total=100
     [[ -n $remote ]] && total=20
+    local started=$SECONDS
     for ((i = 1; i <= total; i++)); do
         read -r status remaining < <(c -o /dev/null -D - -H "X-Forwarded-For: 9.9.$((i / 250)).$((i % 250))" "${search}chalk" |
             awk 'NR == 1 { s = $2 } tolower($1) == "x-ratelimit-remaining:" { r = $2 + 0 } END { print s, r + 0 }')
@@ -94,8 +103,9 @@ check_1() {
         fi
     done
     if [[ -n $remote ]]; then
-        [[ $answered -gt 0 && $lowest -le $((60 - answered + 3)) ]] && report 1 PASS "$total requests under forged X-Forwarded-For: X-RateLimit-Remaining counted down for the caller (lowest $lowest, $answered answered)" ||
-            report 1 FAIL "the counter did not count down under forged X-Forwarded-For (lowest $lowest, $answered answered)"
+        local elapsed=$((SECONDS - started))
+        counted_down "$answered" "$lowest" "$elapsed" && report 1 PASS "$total requests under forged X-Forwarded-For: X-RateLimit-Remaining counted down for the caller (lowest $lowest, $answered answered, ${elapsed}s)" ||
+            report 1 FAIL "the counter did not count down under forged X-Forwarded-For (lowest $lowest, $answered answered, ${elapsed}s)"
         return
     fi
     # Two other addresses: boxes that live at once, as a finished box's address is the next one's.
@@ -405,6 +415,8 @@ wait_ready() {
         sleep 2
     done
 }
+
+[[ ${HOSTILE_SOURCE_ONLY:-} == 1 ]] && return # tests source the functions alone
 
 selected=("$@")
 wanted() { [[ ${#selected[@]} == 0 ]] || [[ " ${selected[*]} " == *" ${1%[ab]} "* ]]; }
