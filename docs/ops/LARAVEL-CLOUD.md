@@ -44,12 +44,12 @@ A custom process is restarted when it exits. Cloud also restarts queue workers a
 
 | Setting | Value |
 | --- | --- |
-| Build | `npm ci --audit false`, `npm run build`, `cargo build --release` (Cloud's pre-filled commands) |
+| Build | `node -v && npm ci --audit false`, `npm run build`, `cargo build --release` (Cloud's pre-filled commands, with `node -v &&` in front) |
 | Start | `context9-server` |
 | Deploy | `context9-server migrate --force` |
 | Health check path | `/up` |
 
-Measured against the 15-minute limit ([BUILD.md](BUILD.md)): a cold build takes 2.2 minutes at 4 CPUs and 3.9 minutes at 2, a warm one half a minute, so the commands stay Cloud's defaults and nothing needs cutting. The repository pins the toolchain in `rust-toolchain.toml` (`1.100`, minimal profile; the install costs about 10 seconds when Cloud's stable is another version). `scripts/check-deploy-step.sh` shows the deploy command migrating once, doing nothing the second time and failing a failed migration.
+Measured against the 15-minute limit ([BUILD.md](BUILD.md)): a cold build takes 2.2 minutes at 4 CPUs and 3.9 minutes at 2, a warm one half a minute, so the commands stay Cloud's defaults and nothing needs cutting. The first line of the build log must read `v22.x`, the version `.node-version` and `.nvmrc` pin; if Cloud ignores them, set Node 22 in the environment's dashboard. The repository pins the toolchain in `rust-toolchain.toml` (`1.100`, minimal profile; the install costs about 10 seconds when Cloud's stable is another version). `scripts/check-deploy-step.sh` shows the deploy command migrating once, doing nothing the second time and failing a failed migration.
 
 Cloud finds the Rust toolchain from the `laravel-rust` dependency and copies the binaries from the release output to `/var/www/bin`, which is on the `PATH`, so the start command is the binary's name (`Cargo.toml` has `default-run = "context9-server"`). The deploy command runs once per deploy, before the new version takes traffic, with a 15-minute limit; a failure cancels the rollout. Migrations only go forward, so a rollback (redeploy an earlier commit) changes the code and never the schema. `/up` answers 200 whenever the process runs; `/ready` is the deeper check ([RUNBOOK.md](RUNBOOK.md)).
 

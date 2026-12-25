@@ -16,8 +16,8 @@ Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB
 
 - **Who:** you. The repository exists only on this machine today. Pushing it is your decision, made here: create a **private** GitHub repository, add it as a remote, and push the branch to deploy (`git remote add origin …`; `git push origin m5-hosting` or the branch you merge to).
 - In Cloud, connect GitHub with **Read-only repository access** on, pick the repository and the deploy branch.
-- Set the commands from [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#commands): build `npm ci --audit false`, `npm run build`, `cargo build --release` (Cloud's pre-filled ones); start `context9-server`; deploy `context9-server migrate --force`; health check path `/up`.
-- **Check:** the environment's Commands page shows those four.
+- Set the commands from [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#commands): build `node -v && npm ci --audit false`, `npm run build`, `cargo build --release` (Cloud's pre-filled ones, with `node -v &&` in front); start `context9-server`; deploy `context9-server migrate --force`; health check path `/up`.
+- **Check:** the environment's Commands page shows those four, and the build log's first line reads `v22.x` (if not, set Node 22 in the dashboard).
 
 ## 3. Serverless Postgres
 

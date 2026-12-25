@@ -1,7 +1,8 @@
 //! The deploy files: the Laravel Cloud variables (`deploy/cloud.env.example`), the self-host
 //! stack (`deploy/compose.prod.yaml`, its env example and `deploy/gen-secrets.sh`) and the dev
 //! `compose.yaml`. The compose checks run on the YAML as written and, where docker is installed,
-//! on what `docker compose config` resolves it to.
+//! on what `docker compose config` resolves it to. Also the CI workflow's toolchains and the Node
+//! pin that CI and Cloud build with.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::PermissionsExt;
@@ -20,6 +21,7 @@ const SELF_HOST: &str = "deploy/compose.prod.yaml";
 const SELF_HOST_ENV: &str = "deploy/.env.production.example";
 const CLOUD_ENV: &str = "deploy/cloud.env.example";
 const DEV: &str = "compose.yaml";
+const CI: &str = ".github/workflows/ci.yml";
 
 /// The services that keep running between requests, on the self-host box: read-only roots.
 const APP_SERVICES: [&str; 4] = ["server", "worker", "worker-ondemand", "scheduler"];
@@ -197,6 +199,46 @@ impl CloudEnv {
         let secrets = self.secrets.iter().map(|name| (name.clone(), "s".repeat(40)));
         let injected = injected.map(|(name, value)| (name.to_owned(), value.to_owned()));
         app_on(self.variables.clone().into_iter().chain(secrets).chain(injected))
+    }
+}
+
+/// `rust-toolchain.toml` (minimal profile) wins over the toolchain action, so the job installs
+/// the components for that toolchain itself.
+#[test]
+fn ci_installs_the_components_it_runs() {
+    let ci = yaml(CI);
+    let steps = ci["jobs"]["rust"]["steps"].as_array().expect("the rust job's steps");
+    let step = |command: &str| {
+        steps
+            .iter()
+            .position(|step| step["run"].as_str().is_some_and(|run| run.contains(command)))
+            .unwrap_or_else(|| panic!("no step runs `{command}`"))
+    };
+
+    assert!(step("rustup component add rustfmt clippy") < step("cargo fmt"));
+}
+
+#[test]
+fn node_is_pinned_to_22() {
+    for path in [".node-version", ".nvmrc"] {
+        assert_eq!(read(path), "22\n", "{path}");
+    }
+    let package: Value = serde_json::from_str(&read("package.json")).expect("JSON");
+    assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0");
+
+    let ci = yaml(CI);
+    let versions: Vec<String> = ci["jobs"]
+        .as_object()
+        .expect("jobs")
+        .values()
+        .filter_map(|job| job["steps"].as_array())
+        .flatten()
+        .filter_map(|step| step["with"].get("node-version"))
+        .map(text)
+        .collect();
+    assert!(!versions.is_empty(), "{CI} sets up Node");
+    for version in versions {
+        assert!(["22", "24"].contains(&version.as_str()), "{CI}: node-version {version}");
     }
 }
 
