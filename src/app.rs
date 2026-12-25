@@ -12,7 +12,7 @@ use serde_json::json;
 use crate::config::production::Production;
 use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{
-    HandleInertiaRequests, add_security_headers, example_middleware, inflight_gate, record_client_network,
+    HandleInertiaRequests, access_log, add_security_headers, example_middleware, inflight_gate, record_client_network,
 };
 use crate::models::User;
 use crate::routes;
@@ -91,6 +91,7 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .with_middleware(|middleware, config| {
+            middleware.prepend(access_log);
             let proxies = &config.section::<Production>().trusted_proxies;
             if !proxies.is_empty() {
                 // A malformed list trusts no proxy instead of panicking, so `config:check` can

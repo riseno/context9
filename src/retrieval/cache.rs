@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use super::search::{ContextAnswer, ContextRequest, Served, VersionStatus};
 use crate::config::limits::Limits;
 use crate::models::Library;
+use crate::observability;
 use crate::observability::metrics::{CACHE_HIT, CACHE_MISS};
 
 /// How long a search answer is kept: a short life in place of invalidating it.
@@ -132,6 +133,7 @@ pub async fn lookup(key: &str) -> laravel::Result<Option<Cached>> {
         .and_then(|(kept, cached)| (kept == key).then_some(cached));
     let counter = if hit.is_some() { &CACHE_HIT } else { &CACHE_MISS };
     counter.fetch_add(1, Ordering::Relaxed);
+    observability::note_cache(hit.is_some());
     Ok(hit)
 }
 

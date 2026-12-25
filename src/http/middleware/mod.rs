@@ -3,6 +3,8 @@ mod handle_inertia_requests;
 mod security_headers;
 pub mod throttle;
 
+use std::time::Instant;
+
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 
@@ -11,8 +13,11 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 pub use security_headers::add_security_headers;
 pub use throttle::throttle_api;
 
+use crate::http::guards::current_key;
 use crate::http::handlers::{BUSY_TEXT, error_body};
 use crate::models::api_key;
+use crate::models::feedback::network_hash;
+use crate::observability;
 use crate::retrieval::shed;
 
 /// What a turned-away caller waits, in seconds.
@@ -49,6 +54,32 @@ fn busy(path: &str) -> Response {
         _ => BUSY_TEXT.into_response(),
     };
     response.with_status(503).with_header("retry-after", BUSY_RETRY_AFTER)
+}
+
+/// One `access` line per request (`docs/ops/RUNBOOK.md`, "Logs"): its status and time, whether a
+/// key authenticated it, how the response cache and the embedder answered it, and the first 16
+/// hex digits of its network's keyed hash, so one network's lines correlate while none names it.
+/// The id, method, path and route template come with the request the line is written in; nothing
+/// else the caller sent is logged. First of the global middleware, so a request turned away, or
+/// matching no route, has its line too.
+// ponytail: a request whose client leaves before its response is ready has no line; the
+// framework's `laravel::request` line, debug outside local, records it as a 499.
+#[middleware]
+pub async fn access_log(request: Request, next: Next) -> Response {
+    let client = network_hash(&client_network::network_of(request.ip()));
+    let started = Instant::now();
+    let response = next.run(request).await;
+    tracing::info!(
+        target: "access",
+        status = response.status().as_u16(),
+        duration_ms = started.elapsed().as_micros() as f64 / 1000.0,
+        key = current_key().is_some(),
+        cache = observability::cache_outcome(),
+        degraded = shed::answered_lexically(),
+        client = &client[..16],
+        "request"
+    );
+    response
 }
 
 #[middleware]

@@ -11,15 +11,19 @@ use crate::http::guards::KEY_ID;
 /// hidden from log lines. Reads no body, so `/mcp` still parses its own.
 #[middleware]
 pub async fn record_client_network(request: Request, next: Next) -> Response {
-    let network = match request.ip() {
+    context::add_hidden(CLIENT_NET, network_of(request.ip()));
+    next.run(request).await
+}
+
+/// The network `ip` belongs to: an IPv4 address itself, an IPv6 address's /48.
+pub fn network_of(ip: IpAddr) -> String {
+    match ip {
         IpAddr::V4(addr) => addr.to_string(),
         IpAddr::V6(addr) => {
             let bits = u128::from(addr) & !(u128::MAX >> 48);
             format!("{}/48", Ipv6Addr::from(bits))
         }
-    };
-    context::add_hidden(CLIENT_NET, network);
-    next.run(request).await
+    }
 }
 
 const CLIENT_NET: &str = "client_net";

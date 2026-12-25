@@ -4,6 +4,7 @@ pub mod embeddings;
 pub mod feedback;
 pub mod ingest;
 pub mod limits;
+mod logging;
 pub mod mcp;
 pub mod ondemand;
 pub mod production;

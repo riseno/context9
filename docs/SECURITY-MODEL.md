@@ -63,7 +63,7 @@ What a hosted context9 protects, who it protects it from, and the control that h
 | Path | What holds | Tests |
 | --- | --- | --- |
 | Using a leaked key | it raises limits and attributes submissions and reports, and unlocks nothing; revoked, it is refused from the next request | `api_keys::a_revoked_key_answers_401_with_a_bearer_challenge`, `limits::a_key_spends_its_own_ondemand_quota_not_its_networks` |
-| Finding a key in a log, an error or the database | stored as its SHA-256 only, never logged or shown again | `api_keys::a_key_is_stored_only_as_a_hash`, `api_keys::no_key_text_in_logs_or_errors`, `web_pages::the_new_key_is_shown_once_in_flash_only` |
+| Finding a key in a log, an error or the database | stored as its SHA-256 only, never logged or shown again; a request's access line says only whether a key came | `api_keys::a_key_is_stored_only_as_a_hash`, `api_keys::no_key_text_in_logs_or_errors`, `observability::the_authorization_header_never_appears`, `web_pages::the_new_key_is_shown_once_in_flash_only` |
 | A stolen operator session | operator routes need the session, a CSRF-checked request and a GitHub id in `OPERATOR_GITHUB_IDS`, read on every request: taking the id off the list and restarting ends it; 60 actions a minute | `moderation::removing_an_operator_from_the_env_takes_effect_on_the_next_request`, `moderation::a_non_operator_gets_403_on_every_action` |
 
 ### Another website
@@ -74,7 +74,7 @@ What a hosted context9 protects, who it protects it from, and the control that h
 
 ### A compromised box
 
-Everything on it is exposed, and nothing in the application holds against that: its secrets, the database, the checkouts. What limits the damage is what was never kept: no email addresses, OAuth tokens or client addresses (`auth_github::login_creates_a_user_with_only_id_and_login`, `auth_github::no_token_is_stored`, `session_privacy::a_session_row_holds_no_address_or_user_agent`, `client_network::a_lookup_leaves_the_callers_address_out_of_jobs_and_runs`), and keys only as hashes. A production boot refuses an unsafe environment (`production_checks::an_unsafe_production_environment_stops_the_server_the_worker_and_the_scheduler`). Recovery: rebuild the box from the image and last night's backup, rotate every secret above and the GitHub OAuth secret, and revoke every API key (`UPDATE api_keys SET revoked_at = now() WHERE revoked_at IS NULL`), as one in memory may have been read. Accepted risk R5.
+Everything on it is exposed, and nothing in the application holds against that: its secrets, the database, the checkouts. What limits the damage is what was never kept: no email addresses, OAuth tokens or client addresses (`auth_github::login_creates_a_user_with_only_id_and_login`, `auth_github::no_token_is_stored`, `session_privacy::a_session_row_holds_no_address_or_user_agent`, `client_network::a_lookup_leaves_the_callers_address_out_of_jobs_and_runs`; a log line names a network by its keyed hash, `observability::the_full_ip_never_appears`), and keys only as hashes. A production boot refuses an unsafe environment (`production_checks::an_unsafe_production_environment_stops_the_server_the_worker_and_the_scheduler`). Recovery: rebuild the box from the image and last night's backup, rotate every secret above and the GitHub OAuth secret, and revoke every API key (`UPDATE api_keys SET revoked_at = now() WHERE revoked_at IS NULL`), as one in memory may have been read. Accepted risk R5.
 
 ## Fetch and crawl safety
 
