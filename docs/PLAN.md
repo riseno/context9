@@ -2,7 +2,7 @@
 
 Free, MIT, self-hostable alternative to [Context7](https://github.com/upstash/context7): up-to-date library docs for AI coding agents, served over MCP. Stack: **Laravel for Rust** (Laravel Rust).
 
-Status: M1 and M2 are done (local tags `m1` and `m2`). No GitHub remote exists; the repo stays private/local until M5 is done (see [Decisions](#7-decisions-owner-resolved)).
+Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready on Laravel Cloud, not deployed**: [docs/m5/SUMMARY.md](m5/SUMMARY.md) has the evidence, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md) is the owner's step list. No GitHub remote exists; the repo stays private/local until the owner decides at go-live (see [Decisions](#7-decisions-owner-resolved)).
 
 ## 0. Findings this plan rests on
 
@@ -130,7 +130,7 @@ Sizing rule of thumb (to be measured in T37): ~7 KB per snippet at 768-d float4 
 | **M2** more sources (done) | MDX, RST, HTML, ipynb, `context9.json`, llms.txt, OpenAPI, websites, GitLab/Bitbucket, README fallback | T15–T21 |
 | **M3** versions and freshness (done) | Tags/branches as versions, version resolution, embedding reuse, scheduled refresh, optional LLM enrichment (dropped in M4) | T22–T25 |
 | **M4** ranking quality (done) | Eval harness first, then reranker, library trust score, tuning, HNSW, feedback; numbers in `docs/eval/RESULTS.md`, verdicts in `docs/eval/DECISIONS.md` | T26–T30 |
-| **M5** hosting | Accounts and free keys, web UI, community submission and moderation, caching and rate limits, observability, deploy, capacity report | T31–T37 |
+| **M5** hosting (done, deploy-ready on Laravel Cloud, not deployed) | Accounts and free keys, web UI, community submission and moderation, caching and rate limits, observability, deploy, capacity report | T31–T37 |
 | **M6** public launch | Docs and client install guides, seeded corpus, security/licence review, open the repo, releases | T38–T41 |
 
 Rule: M4's eval harness (T26) is cheap, so build it right after M1 if ranking feels off; it has no dependency beyond T09.
@@ -249,19 +249,19 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 ### M5: hosting
 
-**T31 Accounts and free keys.** Goal: identity without payment. Scope: GitHub social login, free API keys (hashed, `ctx9sk-` prefix), `Authenticate::via` token guard on API and MCP, per-key `Throttle`. Deps: T10, T12. Done when: anonymous and keyed limits differ in tests; keys revocable.
+**T31 Accounts and free keys.** Goal: identity without payment. Scope: GitHub social login, free API keys (hashed, `ctx9sk-` prefix), `Authenticate::via` token guard on API and MCP, per-key `Throttle`. Deps: T10, T12. Done when: anonymous and keyed limits differ in tests; keys revocable. **Done** (Tasks 6–8): GitHub login keeping only the id and login, free keys hashed at rest, anonymous 60 and keyed 600 calls a minute, keys revocable; `tests/auth_github.rs`, `tests/api_keys.rs`, `tests/limits.rs`.
 
-**T32 Web UI.** Goal: human-facing site. Scope: Inertia/React pages: search, library page (versions, snippet counts, index status, run logs, `context9.json` help), submit-library form, status page, install snippets per client. Deps: T31, T21. Done when: pages work end to end with `inertia-frontend` conventions; type-check and lint pass.
+**T32 Web UI.** Goal: human-facing site. Scope: Inertia/React pages: search, library page (versions, snippet counts, index status, run logs, `context9.json` help), submit-library form, status page, install snippets per client. Deps: T31, T21. Done when: pages work end to end with `inertia-frontend` conventions; type-check and lint pass. **Done** (Tasks 1, 11–14): `/`, `/libraries`, library pages, `/login`, `/account`, `/submit`, `/report`, `/admin/queue`, `/admin/status`; `npm run types:check` and `npm run check` pass. The four operator pages were never opened in a browser: GO-LIVE step 8.
 
-**T33 Submission and moderation pipeline.** Goal: safe community growth. Scope: validation (public, OSI license, docs present, size caps), moderation queue, reports, denylist, takedown via `disallow`, prompt-injection screening for snippets and `rules`, security review of fetch/crawl paths. Deps: T17, T19, T31. Done when: tests for each rejection reason and takedown; written threat model in `docs/SECURITY-MODEL.md`.
+**T33 Submission and moderation pipeline.** Goal: safe community growth. Scope: validation (public, OSI license, docs present, size caps), moderation queue, reports, denylist, takedown via `disallow`, prompt-injection screening for snippets and `rules`, security review of fetch/crawl paths. Deps: T17, T19, T31. Done when: tests for each rejection reason and takedown; written threat model in `docs/SECURITY-MODEL.md`. **Done** (Tasks 4, 9, 10): on-demand and submitted libraries pass the same checks (public, OSI licence, docs present, size caps), a moderation queue, reports, takedown via `disallow`, a screen for snippets, and `docs/SECURITY-MODEL.md`.
 
-**T34 Caching and rate limits.** Goal: cheap at scale. Scope: response cache for `/context` and `/libs/search` (key = library, version, query hash), `ETag`/`Cache-Control` for CDN, tuned anonymous limits, load-shedding order from §5. Deps: T10, T31. Done when: load test shows hit-rate effect and shedding order; limits documented.
+**T34 Caching and rate limits.** Goal: cheap at scale. Scope: response cache for `/context` and `/libs/search` (key = library, version, query hash), `ETag`/`Cache-Control` for CDN, tuned anonymous limits, load-shedding order from §5. Deps: T10, T31. Done when: load test shows hit-rate effect and shedding order; limits documented. **Done** (Tasks 15, 16, 23): answers cached by library, generation and query with ETags and `private, max-age=300`; shedding goes lexical, then 503, then 429; `docs/m5/LOADTEST.md` has the hit-rate and shedding tables.
 
-**T35 Observability and backups.** Goal: run it unattended. Scope: `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, metrics (OTel feature or Prometheus endpoint), alerting on stuck indexing and queue depth, nightly `pg_dump`/WAL archiving to free object storage, restore drill, runbook. Deps: T14. Done when: restore drill performed and recorded.
+**T35 Observability and backups.** Goal: run it unattended. Scope: `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, metrics (OTel feature or Prometheus endpoint), alerting on stuck indexing and queue depth, nightly `pg_dump`/WAL archiving to free object storage, restore drill, runbook. Deps: T14. Done when: restore drill performed and recorded. **Done** (Tasks 17–19, 21): JSON access lines, `/metrics` behind a token, alerts to a webhook, optional Sentry, `/ready`; daily encrypted dumps, and a restore drill recorded in `docs/ops/RESTORE-DRILL.md` (three rows, one from the Cloud-like rehearsal).
 
-**T36 Deployment.** Goal: reproducible prod. Scope: Dockerfile and release image, single-box compose/systemd recipe, optional `laravel-k8s-rust` manifests (web, workers, scheduler, migrate job), staging environment, CI deploy. Deps: T35. Done when: staging serves `/mcp` and `/api/v2` from CI-built image.
+**T36 Deployment.** Goal: reproducible prod. Scope: Dockerfile and release image, single-box compose/systemd recipe, optional `laravel-k8s-rust` manifests (web, workers, scheduler, migrate job), staging environment, CI deploy. Deps: T35. Done when: staging serves `/mcp` and `/api/v2` from CI-built image. **Done** (Tasks 20, 22, 23): the hosted path is Laravel Cloud (`docs/ops/LARAVEL-CLOUD.md`, `deploy/cloud.env.example`), the build measured against Cloud's 15 minutes (`docs/ops/BUILD.md`), a self-host compose behind Caddy, and 14 of 14 hostile-traffic checks passing on a Cloud-like rehearsal (`docs/m5/REHEARSAL.md`). Staging from CI is replaced by the rehearsal; nothing is deployed.
 
-**T37 Capacity and cost report.** Goal: replace estimates with numbers. Scope: index 500 real libraries on target hardware; measure bytes/snippet, indexing throughput, p50/p95 latency, RAM; update §5. Deps: T29, T36, T39. Done when: `docs/COSTS.md` with measured numbers and a recommended box size.
+**T37 Capacity and cost report.** Goal: replace estimates with numbers. Scope: index 500 real libraries on target hardware; measure bytes/snippet, indexing throughput, p50/p95 latency, RAM; update §5. Deps: T29, T36, T39. Done when: `docs/COSTS.md` with measured numbers and a recommended box size. **Done** (Task 24): `docs/COSTS.md`. Measured instead of the 500-library index (embedding takes 1.41 snippets a second on a CPU, so 500 libraries would take 4.3 days): 12 libraries and synthetic rows to 1M. The recommended box is Cloud Starter, about $45 a month.
 
 ### M6: public launch
 

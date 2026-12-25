@@ -100,6 +100,10 @@ Two profiles, both behind HTTPS and neither started by this repository:
 - **Laravel Cloud**, the hosted path: [docs/ops/LARAVEL-CLOUD.md](ops/LARAVEL-CLOUD.md) gives every setting, and `deploy/cloud.env.example` the variables and secrets. Cloud's proxy sits in front of the app, so leave `TRUSTED_PROXIES` unset there. Embeddings come from OpenRouter.
 - **Self-host**: `deploy/compose.prod.yaml` (project `context9-selfhost`) runs Caddy, the server, both queue workers, the scheduler, Postgres and two Ollama instances on one machine of up to 8 GB and 4 CPUs. build the image once with `docker build -t context9:selfhost .`, then `deploy/gen-secrets.sh` writes `deploy/.env.production` (mode 0600, never overwritten); set `C9_HOST` and the GitHub values in it, then `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production up -d`. `deploy/check-compose.sh` validates the file without starting anything. Only Caddy publishes ports (80 and 443); `TRUSTED_PROXIES` is the fixed `172.30.0.0/24` network the proxy is on.
 
+**Backups.** Two copies, for two losses ([docs/ops/RESTORE-DRILL.md](ops/RESTORE-DRILL.md)): on Laravel Cloud, point-in-time restore (7 days) is the primary; and `context9-server backup:run`, which the scheduler runs daily at 03:15 UTC when `BACKUP_S3_ENDPOINT` is set, writes a gpg-encrypted `pg_dump` to an S3-compatible bucket you own (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_GPG_PUBLIC_KEY`). `deploy/restore-drill.sh <object> <private-key-file>` proves a dump serves. The self-host compose runs the same command.
+
+**Going live** on Cloud is the owner's checklist, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md); what it costs and holds is [docs/COSTS.md](COSTS.md) (`LIBRARY_CAP` caps the libraries).
+
 ## Sources
 
 ```shell
@@ -201,7 +205,7 @@ With `FEEDBACK_ENABLED=true`, agents may rate the docs they were served, through
 
 ### Caller limits
 
-`GET /api/v2/libs/search`, `GET /api/v2/context`, `POST /api/v2/feedback` and `POST /mcp` each take `LIMIT_ANON_PER_MINUTE` (60) calls a minute per client network without a key, and `LIMIT_KEY_PER_MINUTE` (600) per key with one; a call with a refused `ctx9sk-` key counts against its network. On-demand lookups are counted apart: `ONDEMAND_PER_IP_PER_HOUR` (10) per network or `ONDEMAND_PER_KEY_PER_HOUR` (30) per key, and `ONDEMAND_GLOBAL_PER_HOUR` (60) and `ONDEMAND_GLOBAL_PER_DAY` (300) for everyone. `GET` and `POST /api/v2/submissions` take only a key, and count against it at `LIMIT_KEY_PER_MINUTE` in a bucket of their own. `LIMIT_SUBMISSIONS_PER_DAY` (5) counts a user's submissions ([below](#submitting-a-library)) and `LIMIT_REPORTS_PER_DAY` (5) their reports ([Moderation](#moderation)), within everyone's 500 a day. [CONTRACT.md](CONTRACT.md#limits) has what a caller sees.
+`GET /api/v2/libs/search`, `GET /api/v2/context`, `POST /api/v2/feedback` and `POST /mcp` each take `LIMIT_ANON_PER_MINUTE` (60) calls a minute per client network (an IPv4 address or an IPv6 /48) without a key, and `LIMIT_KEY_PER_MINUTE` (600) per key with one; a call with a refused `ctx9sk-` key counts against its network. On-demand lookups are counted apart: `ONDEMAND_PER_IP_PER_HOUR` (10) per network or `ONDEMAND_PER_KEY_PER_HOUR` (30) per key, and `ONDEMAND_GLOBAL_PER_HOUR` (60) and `ONDEMAND_GLOBAL_PER_DAY` (300) for everyone. `GET` and `POST /api/v2/submissions` take only a key, and count against it at `LIMIT_KEY_PER_MINUTE` in a bucket of their own. `LIMIT_SUBMISSIONS_PER_DAY` (5) counts the GitHub account's submissions ([below](#submitting-a-library)) and `LIMIT_REPORTS_PER_DAY` (5) their reports ([Moderation](#moderation)), within everyone's 500 a day. [CONTRACT.md](CONTRACT.md#limits) has what a caller sees.
 
 ### Submitting a library
 
@@ -230,7 +234,7 @@ A library already there, an open submission of the repository (`queued`, `pendin
 | `a_rejected_repo_is_not_retried_for_30_days` | a rejected repository answers the stored reason for 30 days without a request, and is checked again after |
 | `a_queued_repo_whose_library_was_removed_is_checked_again` | after `library:remove`, the queued submission is closed as `failed` and a new one is checked and queued again |
 | `the_free_answers_spend_no_quota` | an existing library, an open submission and a kept refusal spend none of the day's submissions |
-| `five_a_day_per_user` | the sixth submission of a user's day is `429` with `Retry-After`; another user's is not |
+| `five_a_day_per_user` | the sixth submission of a GitHub account's day is `429` with `Retry-After`; another account's is not |
 | `the_daily_quota_follows_the_github_account` | a deleted account signing in again has its GitHub account's day spent, and its old submissions keep no user |
 | `a_github_account_younger_than_30_days_cannot_submit` | `submit` refuses an account younger than 30 days, before any request |
 | `an_anonymous_submit_is_401` | no key (or another service's bearer token) is `401 unauthorized` with `WWW-Authenticate: Bearer`, before any request |
