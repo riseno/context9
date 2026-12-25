@@ -21,7 +21,7 @@ use crate::observability::metrics::{CACHE_HIT, CACHE_MISS};
 /// How long a search answer is kept: a short life in place of invalidating it.
 pub const SEARCH_TTL: Duration = Duration::from_secs(60);
 /// How long an answer made by full text alone is kept, for the next caller while queries are shed.
-pub(super) const DEGRADED_TTL: Duration = Duration::from_secs(60);
+const DEGRADED_TTL: Duration = Duration::from_secs(60);
 const DEGRADED: &str = "degraded:";
 
 /// What a context answer is sent as: the text, which `/v2/context` sends by default and
@@ -116,6 +116,11 @@ pub async fn search_key(library_name: &str, query: &str) -> laravel::Result<Stri
 /// How long a context answer is kept, `CACHE_RESPONSE_SECONDS`.
 pub(super) fn context_ttl() -> Duration {
     Duration::from_secs(Limits::current().cache_response_seconds)
+}
+
+/// How long a degraded answer is kept: a minute, and no longer than a context answer.
+pub(super) fn degraded_ttl() -> Duration {
+    DEGRADED_TTL.min(context_ttl())
 }
 
 /// The answer kept under `key`, counted as a hit or a miss. A value of another shape, kept before

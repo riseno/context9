@@ -12,7 +12,8 @@
 #
 #   LIBRARY       a served library (default /pinojs/pino), WORDS the words its queries are made of
 #   REQUESTS      per scenario (default 1000), CONCURRENCY connections (default 32)
-#   FLOOD_SOURCES load containers in `flood` (default 8), FLOOD_SECONDS how long (default 60)
+#   FLOOD_SOURCES load containers in `flood` (default 8) of FLOOD_CONCURRENCY connections (default
+#                 16, so 128 in all, past the in-flight gate's 64), FLOOD_SECONDS how long (default 60)
 #   EMBEDDINGS_CONTAINER   paused during `embedder-stalled`, which is skipped without it
 #   METRICS_TOKEN the hit rate comes from GET /metrics (context9_cache_total) when it is set
 #   SAMPLE        requests per scenario a curl sampler sends beside oha, for the degraded header
@@ -29,6 +30,7 @@ read -r -a words <<<"${WORDS:-logger child level transport serializer redact str
 requests=${REQUESTS:-1000}
 concurrency=${CONCURRENCY:-32}
 sources=${FLOOD_SOURCES:-8}
+flood_concurrency=${FLOOD_CONCURRENCY:-16}
 flood_seconds=${FLOOD_SECONDS:-60}
 sample=${SAMPLE:-100}
 out=${OUT:-/tmp/context9-m5-loadtest}
@@ -157,7 +159,7 @@ flood() {
     docker run -d --name "$source_box" --network "$network" --entrypoint sleep "$curl_image" 3600 >/dev/null
     local i files=()
     for i in $(seq "$sources"); do
-        load "flood-one-$i" --network "container:$source_box" -- -z "${flood_seconds}s" -c 4 \
+        load "flood-one-$i" --network "container:$source_box" -- -z "${flood_seconds}s" -c "$flood_concurrency" \
             -H "X-Forwarded-For: 198.51.100.$i" --urls-from-file /out/warm-urls.txt &
         files+=("$out/flood-one-$i.json")
     done
@@ -166,7 +168,8 @@ flood() {
     docker rm -f "$source_box" >/dev/null
     files=()
     for i in $(seq "$sources"); do
-        load "flood-many-$i" --network "$network" -- -z "${flood_seconds}s" -c 4 --urls-from-file /out/warm-urls.txt &
+        load "flood-many-$i" --network "$network" -- -z "${flood_seconds}s" -c "$flood_concurrency" \
+            --urls-from-file /out/warm-urls.txt &
         files+=("$out/flood-many-$i.json")
     done
     wait

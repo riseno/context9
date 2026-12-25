@@ -7,6 +7,7 @@ use app::models::{User, api_key};
 use app::retrieval::shed::{self, Admitted, EmbedPermit, Mode};
 use laravel::db::{self, col};
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::client;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::json;
@@ -39,6 +40,11 @@ fn reused_vectors() -> Application {
 /// Four calls a minute for each anonymous network, so the throttle shows within a few steps.
 fn throttled() -> Application {
     store().with_env("LIMIT_ANON_PER_MINUTE", "4").create()
+}
+
+/// Context answers kept for none of the time.
+fn caching_off() -> Application {
+    store().with_env("CACHE_RESPONSE_SECONDS", "0").create()
 }
 
 /// An embeddings server that never answers, given up on after a second.
@@ -127,6 +133,63 @@ async fn with_no_free_permit_the_answer_is_lexical_and_marked(app: Application) 
 }
 
 #[laravel::test(app = shedding)]
+async fn a_busy_embedder_sheds_only_while_it_is_busy(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    seed_demo().await?;
+    app.freeze_time();
+    let held = hold_permits().await?;
+    assert_eq!(shed::mode().await?, Mode::Lexical);
+    app.get(CONTEXT).await.assert_header(DEGRADED, "lexical");
+
+    drop(held);
+    assert_eq!(shed::mode().await?, Mode::Normal);
+    app.get(CONTEXT)
+        .await
+        .assert_ok()
+        .assert_header_missing(DEGRADED)
+        .assert_header_present("etag");
+    http.assert_sent_count(1);
+    Ok(())
+}
+
+#[laravel::test(app = shedding)]
+async fn a_shed_query_nothing_matches_is_marked(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    let _held = hold_permits().await?;
+
+    app.get(query("zebra"))
+        .await
+        .assert_not_found()
+        .assert_header(DEGRADED, "lexical");
+    Ok(())
+}
+
+#[laravel::test(app = shedding)]
+async fn a_failed_embedding_keeps_no_degraded_answer(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+    let _down = client::fake().with("*/embeddings", 503);
+
+    app.get(CONTEXT).await.assert_ok().assert_header(DEGRADED, "lexical");
+
+    assert_eq!(shed::mode().await?, Mode::Normal);
+    assert_eq!((stored("response").await?, stored("degraded").await?), (0, 0));
+    Ok(())
+}
+
+#[laravel::test(app = caching_off)]
+async fn caching_off_keeps_no_degraded_answer(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    let _held = hold_permits().await?;
+
+    app.get(CONTEXT).await.assert_ok().assert_header(DEGRADED, "lexical");
+
+    assert_eq!(stored("degraded").await?, 0);
+    Ok(())
+}
+
+#[laravel::test(app = shedding)]
 async fn a_slow_embedder_flips_to_lexical_and_recovers(app: Application) -> laravel::Result<()> {
     let http = fake_embeddings();
     seed_demo().await?;
@@ -192,7 +255,6 @@ async fn the_p95_is_of_the_last_twenty(_app: Application) -> laravel::Result<()>
 async fn cache_hits_are_served_in_every_mode(app: Application) -> laravel::Result<()> {
     let http = fake_embeddings();
     seed_demo().await?;
-    app.freeze_time();
     let first = app.get(CONTEXT).await;
     first.assert_ok().assert_header_missing(DEGRADED);
     let etag = first.header("etag").expect("an ETag").to_owned();
@@ -216,7 +278,6 @@ async fn cache_hits_are_served_in_every_mode(app: Application) -> laravel::Resul
     for _ in 0..20 {
         shed::record_embed(SLOW).await?;
     }
-    app.travel(31.seconds());
     assert_eq!(shed::mode().await?, Mode::Lexical);
     hit().await;
 
@@ -291,8 +352,8 @@ async fn degraded_answers_are_never_stored_as_normal(app: Application) -> larave
         .assert_header(DEGRADED, "lexical")
         .assert_see("Changed since.");
 
+    // Its degraded answer is still kept, and a normal query never reads it.
     drop(held);
-    app.travel(31.seconds());
     app.get(CONTEXT)
         .await
         .assert_ok()

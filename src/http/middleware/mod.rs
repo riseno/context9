@@ -23,8 +23,9 @@ const BUSY_RETRY_AFTER: &str = "5";
 /// `/mcp`, so a request turned away reads no session, key or quota, and spends none; `/up` is
 /// outside them, so Cloud's health checks always get through, and a route that must too
 /// (`/ready`, `/metrics`) takes `without_middleware::<inflight_gate>()`. A key is told by its
-/// prefix here: the guard after refuses one that is unknown, so a forged key buys a 401, never an
-/// answer. Marks an answer made by full text alone, for the API and MCP alike.
+/// prefix here, so a forged key buys the keyed headroom, though only a 401 from the guard after:
+/// `docs/m5/LOADTEST.md` says why that is accepted. Marks an answer made by full text alone, for
+/// the API and MCP alike.
 #[middleware]
 pub async fn inflight_gate(request: Request, next: Next) -> laravel::Result<Response> {
     let keyed = request

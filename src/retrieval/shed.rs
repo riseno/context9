@@ -16,7 +16,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::limits::Limits;
 
-/// How long queries stay lexical after the embedder was last seen busy or slow.
+/// How long queries stay lexical after the embedder was last seen slow.
 const RECOVERY: SignedDuration = SignedDuration::from_secs(30);
 /// The query embeddings the p95 is taken over, the latest ones.
 const RECENT: usize = 20;
@@ -58,8 +58,8 @@ pub struct Shed {
 #[derive(Default)]
 struct Recent {
     embeds: VecDeque<Duration>,
-    /// When the embedder was last seen busy or slow, on the app's clock.
-    shed_at: Option<Timestamp>,
+    /// When the p95 was last seen above `SHED_EMBED_P95_MS`, on the app's clock.
+    slow_at: Option<Timestamp>,
 }
 
 #[singleton]
@@ -91,30 +91,29 @@ pub async fn record_embed(duration: Duration) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The p95 of the latest query embeddings' wall times, none before the first.
+/// The p95 of the latest query embeddings' wall times: none before the first, the slowest below 20.
 pub async fn embed_p95() -> laravel::Result<Option<Duration>> {
     let shed = laravel::resolve::<Shed>().await?;
     Ok(p95(&shed.recent.lock().expect("the shed").embeds))
 }
 
-/// Lexical while no permit is free or the p95 is above `SHED_EMBED_P95_MS`, and for 30 seconds
-/// after either was last seen, so the mode does not flap. Slow embeddings are seen once: the ring
-/// starts over, so after the 30 seconds the embedder is tried again, as nothing is embedded while
-/// lexical.
+/// Lexical while no permit is free, and for 30 seconds after the p95 was last seen above
+/// `SHED_EMBED_P95_MS`, so a slow embedder's mode does not flap; a busy one sheds only the
+/// queries that find no permit. Slow embeddings are seen once: the ring starts over, so after
+/// the 30 seconds the embedder is tried again, as nothing is embedded while lexical. Below 20
+/// embeddings, at startup as after a trip, the p95 is the slowest of them.
 pub async fn mode() -> laravel::Result<Mode> {
     let shed = laravel::resolve::<Shed>().await?;
     let now = laravel::now().timestamp();
     let mut recent = shed.recent.lock().expect("the shed");
-    let slow = p95(&recent.embeds).is_some_and(|p95| p95 > shed.slow);
-    if slow {
+    if p95(&recent.embeds).is_some_and(|p95| p95 > shed.slow) {
         recent.embeds.clear();
+        recent.slow_at = Some(now);
     }
-    if slow || shed.permits.available_permits() == 0 {
-        recent.shed_at = Some(now);
-    }
-    Ok(match recent.shed_at {
-        Some(at) if now.duration_since(at) < RECOVERY => Mode::Lexical,
-        _ => Mode::Normal,
+    let slow = recent.slow_at.is_some_and(|at| now.duration_since(at) < RECOVERY);
+    Ok(match slow || shed.permits.available_permits() == 0 {
+        true => Mode::Lexical,
+        false => Mode::Normal,
     })
 }
 

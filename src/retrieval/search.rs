@@ -40,9 +40,17 @@ pub struct ContextAnswer {
     pub served: String,
     pub status: VersionStatus,
     pub indexed_at: Option<Timestamp>,
-    /// Ranked by full text alone because the query embedding failed or was shed: a later call may
-    /// rank better.
-    pub degraded: bool,
+    /// Why it was ranked by full text alone where its vectors could have ranked it: a later call
+    /// may rank better.
+    pub degraded: Option<Degraded>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Degraded {
+    /// The query embedding failed.
+    Failed,
+    /// The query was not embedded, as queries are shed (`shed::mode`).
+    Shed,
 }
 
 /// How the served version relates to the requested one.
@@ -75,8 +83,8 @@ pub enum Answer {
 
 /// [`query_context`] as `kind`, from the response cache when the served version answered the same
 /// before (nothing is embedded), else kept there; either way one of the library's queries. A
-/// degraded answer is kept a minute under its own key, which only a lexical query reads, and
-/// marks the request (`shed::mark_lexical`). For a library nothing is served of, or no snippet of
+/// degraded answer marks the request (`shed::mark_lexical`); a shed one is kept a minute under its
+/// own key, which only a lexical query reads. For a library nothing is served of, or no snippet of
 /// answers, an on-demand lookup of its ID, which is never kept.
 pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget: u32) -> laravel::Result<Answer> {
     if let Some(served) = served_version(request).await? {
@@ -98,15 +106,19 @@ pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget
         if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &Retrieval::current()).await?
         {
             let answer = cache::render(kind, request, &found)?;
-            if found.degraded {
-                cache::store(&degraded_key, &answer, cache::DEGRADED_TTL).await;
-                return Ok(degraded(answer));
+            let Some(why) = found.degraded else {
+                cache::store(&key, &answer, cache::context_ttl()).await;
+                return Ok(Answer::Context {
+                    answer,
+                    degraded: false,
+                });
+            };
+            // Only a lexical query reads it, and a failed embedding is no reason to be one.
+            let ttl = cache::degraded_ttl();
+            if why == Degraded::Shed && !ttl.is_zero() {
+                cache::store(&degraded_key, &answer, ttl).await;
             }
-            cache::store(&key, &answer, cache::context_ttl()).await;
-            return Ok(Answer::Context {
-                answer,
-                degraded: false,
-            });
+            return Ok(degraded(answer));
         }
     }
     Ok(Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?))
@@ -314,6 +326,10 @@ async fn query_served(
     if found.is_empty() {
         return match embedded {
             Some(Err(error)) if !error.is::<Shedding>() => Err(error),
+            Some(Err(_)) => {
+                shed::mark_lexical();
+                Ok(ContextOutcome::NotFound)
+            }
             _ => Ok(ContextOutcome::NotFound),
         };
     }
@@ -331,7 +347,11 @@ async fn query_served(
         served: served.label,
         status,
         indexed_at: served.indexed_at,
-        degraded: matches!(embedded, Some(Err(_))),
+        degraded: match &embedded {
+            Some(Err(error)) if error.is::<Shedding>() => Some(Degraded::Shed),
+            Some(Err(_)) => Some(Degraded::Failed),
+            _ => None,
+        },
     }))
 }
 
