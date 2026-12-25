@@ -14,10 +14,11 @@ use laravel::config::logging::LogFormat;
 use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::{self, Request};
+use laravel::task;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use support::{fake_embeddings, seed_demo, stuck_server};
+use support::{fake_embeddings, seed_demo, slow_embeddings, stuck_server};
 
 const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
 
@@ -78,6 +79,16 @@ fn stuck_embedder() -> Application {
     app::testing::configure()
         .with_env("EMBEDDINGS_URL", format!("http://127.0.0.1:{}/v1", stuck_server()))
         .with_env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", "20")
+        .create()
+}
+
+/// An embeddings server that answers each request after 1.2 seconds.
+fn slow_embedder() -> Application {
+    app::testing::configure()
+        .with_env(
+            "EMBEDDINGS_URL",
+            format!("http://127.0.0.1:{}/v1", slow_embeddings().port),
+        )
         .create()
 }
 
@@ -606,7 +617,7 @@ async fn ready_is_cheap(app: Application) -> laravel::Result<()> {
     }
 
     let ran = queries.load(Ordering::SeqCst);
-    assert!((1..=3).contains(&ran), "{ran} queries for 20 hits within a second");
+    assert_eq!(ran, 3, "queries for 20 hits within a second");
     assert_eq!(http.sent().len(), 1, "one embedding however often /ready is asked");
 
     app.travel(16.seconds());
@@ -630,5 +641,65 @@ async fn ready_answers_while_the_gate_is_full(app: Application) -> laravel::Resu
 
     app.get("/libraries").await.assert_status(503);
     app.get("/ready").await.assert_ok();
+    Ok(())
+}
+
+/// A `/ready` its caller hangs up on, as a client closing the connection drops the handler.
+async fn hung_up(app: &Application) {
+    let call = task::timeout(200.milliseconds(), app.get("/ready")).await;
+    assert!(call.is_err(), "the call should still be waiting on its check");
+}
+
+#[laravel::test(app = slow_embedder)]
+async fn a_caller_that_hangs_up_starts_no_second_probe(app: Application) -> laravel::Result<()> {
+    let before = slow_embeddings().requests();
+
+    hung_up(&app).await;
+    let next = app.get("/ready").await;
+
+    next.assert_ok();
+    assert_eq!(next.json()["checks"]["embedder"], "ok", "{}", next.text());
+    assert_eq!(slow_embeddings().requests() - before, 1, "one embedding for both calls");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_caller_that_hangs_up_starts_no_second_database_check(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    // Another connection locks the queue's table, so the check waits on it for its full second.
+    let (locked, on_lock) = tokio::sync::oneshot::channel();
+    let holder = task::spawn(async move {
+        db::default_connection()?
+            .outside_transaction()
+            .transaction(async |tx| {
+                db::query!(tx, "LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE")
+                    .statement()
+                    .await?;
+                let _ = locked.send(());
+                task::sleep(2.seconds()).await;
+                Ok(())
+            })
+            .await
+    });
+    on_lock.await.expect("the table locked");
+    let readiness_queries = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&readiness_queries);
+    db::listen(move |query| {
+        if query.sql.starts_with("SELECT") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    hung_up(&app).await;
+    let next = app.get("/ready").await;
+
+    let answered = readiness_queries.load(Ordering::SeqCst);
+    assert_eq!(
+        answered, 2,
+        "one check's database and migrations queries for both calls"
+    );
+    next.assert_status(503);
+    assert_eq!(next.json()["failing"], json!(["queue"]), "{}", next.text());
+    holder.await??;
     Ok(())
 }

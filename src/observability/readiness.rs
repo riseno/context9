@@ -4,6 +4,7 @@
 //! call every 15 seconds. The state is the application's, so each test has its own.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use laravel::container::singleton;
 use laravel::db;
@@ -39,10 +40,11 @@ pub enum Check {
 /// Each check by name. Only a failing one makes the server unready.
 pub async fn check() -> laravel::Result<[(&'static str, Check); 5]> {
     let kept = laravel::resolve::<Kept>().await?;
-    let ([database, migrations, queue], embedder) = tokio::join!(
-        kept.database.get_or(DATABASE_KEPT, database),
-        kept.embedder.get_or(EMBEDDER_KEPT, embedder),
+    let (databases, embedder) = tokio::join!(
+        kept.database.get_or(DATABASE_KEPT, database()),
+        kept.embedder.get_or(EMBEDDER_KEPT, embedder()),
     );
+    let ([database, migrations, queue], embedder) = (databases?, embedder?);
     Ok([
         ("database", database),
         ("migrations", migrations),
@@ -130,26 +132,35 @@ struct Kept {
     embedder: Memo<Check>,
 }
 
-/// A check's last outcome and when it was made, on the app's clock. The lock is held while the
-/// check runs, so a request arriving meanwhile waits for that outcome instead of checking again.
-struct Memo<T>(Mutex<Option<(Timestamp, T)>>);
+/// A check's last outcome and when it was made, on the app's clock. A check runs in a task of its
+/// own that holds the lock until it has kept its outcome: a request arriving meanwhile waits for
+/// that outcome, and one that goes away leaves the check running, so a caller that hangs up
+/// cannot start a check per call.
+struct Memo<T>(Arc<Mutex<Option<(Timestamp, T)>>>);
 
 impl<T> Default for Memo<T> {
     fn default() -> Self {
-        Self(Mutex::new(None))
+        Self(Arc::new(Mutex::new(None)))
     }
 }
 
-impl<T: Copy> Memo<T> {
-    async fn get_or(&self, kept: SignedDuration, check: impl AsyncFnOnce() -> T) -> T {
-        let mut last = self.0.lock().await;
+impl<T: Copy + Send + 'static> Memo<T> {
+    async fn get_or(
+        &self,
+        kept: SignedDuration,
+        check: impl Future<Output = T> + Send + 'static,
+    ) -> laravel::Result<T> {
+        let mut last = Arc::clone(&self.0).lock_owned().await;
         if let Some((at, outcome)) = *last
             && laravel::now().timestamp().duration_since(at) < kept
         {
-            return outcome;
+            return Ok(outcome);
         }
-        let outcome = check().await;
-        *last = Some((laravel::now().timestamp(), outcome));
-        outcome
+        let checked = task::spawn(async move {
+            let outcome = check.await;
+            *last = Some((laravel::now().timestamp(), outcome));
+            outcome
+        });
+        Ok(checked.await?)
     }
 }

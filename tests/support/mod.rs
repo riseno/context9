@@ -131,6 +131,7 @@ pub struct SlowEmbeddings {
     pub port: u16,
     open: AtomicUsize,
     most_open: AtomicUsize,
+    requests: AtomicUsize,
 }
 
 impl SlowEmbeddings {
@@ -141,7 +142,13 @@ impl SlowEmbeddings {
         self.most_open.load(Ordering::SeqCst)
     }
 
+    /// The requests it has taken.
+    pub fn requests(&self) -> usize {
+        self.requests.load(Ordering::SeqCst)
+    }
+
     fn answer(&self, stream: TcpStream) {
+        self.requests.fetch_add(1, Ordering::SeqCst);
         let now = self.open.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_open.fetch_max(now, Ordering::SeqCst);
         let mut reader = BufReader::new(&stream);
@@ -187,6 +194,7 @@ pub fn slow_embeddings() -> &'static SlowEmbeddings {
             port,
             open: AtomicUsize::new(0),
             most_open: AtomicUsize::new(0),
+            requests: AtomicUsize::new(0),
         }
     })
 }
