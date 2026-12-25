@@ -8,7 +8,7 @@ COPY vite.config.ts tsconfig.json ./
 COPY resources resources
 RUN npm run build
 
-FROM rust:1.99-bookworm AS build
+FROM rust:1.100-bookworm AS build
 ARG CARGO_BUILD_JOBS
 WORKDIR /src
 COPY . .

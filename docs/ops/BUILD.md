@@ -1,0 +1,45 @@
+# The Laravel Cloud build, measured
+
+Cloud runs three build commands as a non-root user, with no `apt-get`, and cancels a build that passes **15 minutes**: `npm ci --audit false`, `npm run build`, `cargo build --release`. Cloud caches crates and compiled dependencies between builds of one environment on a best-effort basis ("an occasional build may start from scratch"), so the cold build has to fit on its own.
+
+## Method
+
+`scripts/cloud-build-time.sh cold|warm [--cpus N]` builds HEAD of this repository in `context9:m5-cloudbuild` (`deploy/cloud-build.Dockerfile`), built like Cloud's Rust build image from its documented base list: Debian bookworm, `rust:1-bookworm`'s toolchain (rustc 1.100.1, the stable of 2026-12-25), Node 22 LTS (the docs name no Node version) with npm and Yarn, `git curl ca-certificates gnupg zip unzip pkg-config cmake build-essential libssl-dev zlib1g-dev libpq-dev`, no clang, a non-root user, linux/arm64 (native on this Mac; Cloud runs Graviton). The container gets `--cpus N --memory 6g`, a fresh `CARGO_HOME`, a fresh target directory and a fresh npm cache; `warm` keeps the cargo home and target volumes of the previous `cold` and touches `src/main.rs` first. Each command is timed, peak memory is sampled from `docker stats` every 5 seconds, and the script checks that `target/release/context9-server list` runs. Raw logs: `/tmp/context9-m5-buildtime/`. The commit built was `c459f38`.
+
+## Results
+
+| Step | cold, 4 CPUs | warm, 4 CPUs | cold, 2 CPUs |
+| --- | --- | --- | --- |
+| `npm ci --audit false` | 2.8 s | 3.7 s | 3.2 s |
+| `npm run build` | 0.5 s | 0.5 s | 0.5 s |
+| `cargo build --release` | 129.2 s | 29.9 s | 232.3 s |
+| **Total** | **132.5 s (2.2 min)** | **34.1 s (0.6 min)** | **236.0 s (3.9 min)** |
+| Peak memory | 1,942 MiB | 1,460 MiB | 1,715 MiB |
+
+(`npm ci` has no cache in either mode: a fresh npm cache is a stricter test than Cloud needs. 349 crates compile cold.)
+
+**Verdict: a cold build fits with a wide margin.** At 2 CPUs it takes 3.9 minutes, a quarter of the limit, and the cargo step scales close to 1/CPUs (129 s to 232 s going from 4 to 2), so one CPU would take about 7 to 8 minutes, still inside it. The warm build, which Cloud tries to give, is about half a minute. Peak memory is under 2 GiB. No cut was needed, so none was tried (the brief's cuts apply when a cold build passes 13 minutes at 2 CPUs): no `CARGO_PROFILE_RELEASE_*` override, no `--bin`, no feature dropped. Cloud's build image may be slower per core than this Mac; the margin is almost four-fold.
+
+## The toolchain
+
+Cloud uses "recent stable", or the `rust-toolchain.toml` in the repository. The repository now pins it: `channel = "1.100"` (the latest 1.100.x, so a patch release changes nothing the tests have not seen), `profile = "minimal"` (rustc, cargo and the standard library; no clippy, rustfmt or docs). Pinning costs a `rustup` install when the image's stable is another version; measured at 2 CPUs, fetching `rustup` and installing 1.99.0 minimal takes **10 seconds**, which is well under the minute the brief allows, and nothing when the image already has 1.100. The self-host `Dockerfile` builds on `rust:1.100-bookworm` to match; `Cargo.toml`'s `rust-version` stays 1.99, the oldest that compiles.
+
+## The deploy step
+
+The deploy command is `context9-server migrate --force`: Cloud runs it once per deploy, before the new version takes traffic, with a 15-minute limit, and a failure cancels the rollout. `scripts/check-deploy-step.sh` runs it against a scratch database (`context9_buildcheck` on the test Postgres, dropped afterwards) as `APP_ENV=production`:
+
+```
+first run:  28 migrations ran.
+second run: No pending migrations found.
+a failing migration: exit non-zero, as Cloud needs
+```
+
+The failing migration is `create_api_keys` run again on a database where `api_keys` exists. The rehearsal (Task 23) runs the same command as its one-shot `migrate` service. Migrations only go forward; a rollback redeploys earlier code and leaves the schema.
+
+## What is unverified until a real deploy
+
+- Cloud's builder CPU and memory: not documented. Measured at 4 and 2 CPUs with 6 GB; the build used under 2 GiB.
+- Whether Cloud's dependency cache survives a build that times out (it does not matter at 4 minutes).
+- Its Node version (22 here; the docs name none), and whether `npm ci` there has the registry cache this run lacked.
+- The speed of a Graviton core against this Mac's.
+- Whether Cloud's runner honours `rust-toolchain.toml`'s `profile` (a missing component would fail the build at once, not slowly).
