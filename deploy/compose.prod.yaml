@@ -1,0 +1,219 @@
+# The self-host profile: context9 on one box of 8 GB and 4 CPUs, behind Caddy
+# (docs/ops/LARAVEL-CLOUD.md, "Self-host instead"). From the repository root:
+#
+#   docker compose -f deploy/compose.prod.yaml --env-file deploy/.env.production.example build
+#   deploy/gen-secrets.sh        # once: deploy/.env.production, mode 0600, never committed
+#   docker compose -f deploy/compose.prod.yaml --env-file deploy/.env.production up -d --wait
+#
+# Only Caddy publishes ports: 80 and 443. Every service is on `c9`, an internal network with no
+# route out. Caddy, the server, the workers, the scheduler and the model pull also join `egress`
+# (certificates, git, GitHub, the registries, alerts); Postgres and the Ollamas never do.
+name: context9-selfhost
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 20m
+    max-file: "5"
+
+# The server, the workers, the scheduler and the migrations: one image, its root read-only.
+x-context9: &context9
+  image: context9:selfhost
+  restart: unless-stopped
+  logging: *logging
+  read_only: true
+  tmpfs: [/tmp]
+  # Over SERVER_SHUTDOWN_TIMEOUT's 20 seconds, so the server finishes its requests before a kill.
+  stop_grace_period: 40s
+  # Optional only so that deploy/check-compose.sh can check this file against the example; a
+  # production start without it refuses the empty APP_KEY.
+  env_file:
+    - path: .env.production
+      required: false
+  environment:
+    APP_ENV: production
+    APP_URL: https://${C9_HOST:?set C9_HOST in deploy/.env.production}
+    DATABASE_URL: postgres://context9:${POSTGRES_PASSWORD}@postgres:5432/context9
+    INGEST_WORK_DIR: /var/lib/context9/ingest
+    LOG_CHANNEL: stderr
+    SERVER_HOST: 0.0.0.0
+    SERVER_PORT: "8000"
+    # Above Caddy's 60-second upstream keep-alive, so Caddy never reuses a connection the server
+    # is closing.
+    SERVER_IDLE_TIMEOUT: "75"
+    # The `c9` subnet below: Caddy's address there is the only proxy believed.
+    TRUSTED_PROXIES: 172.30.0.0/24
+  volumes:
+    # A new named volume takes the image's owner of the directory, uid 10001.
+    - ingest:/var/lib/context9/ingest
+  networks: [c9, egress]
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 128m
+    cpus: 0.2
+    ports:
+      - { target: 80, published: "80" }
+      - { target: 443, published: "443" }
+      - { target: 443, published: "443", protocol: udp }
+    environment:
+      C9_HOST: ${C9_HOST:?set C9_HOST in deploy/.env.production}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [c9, egress]
+    depends_on:
+      server:
+        condition: service_healthy
+
+  server:
+    <<: *context9
+    mem_limit: 768m
+    cpus: 0.6
+    networks:
+      c9:
+        # Caddy's name for the server. `server` resolves on `egress` too, where Caddy's address is
+        # outside TRUSTED_PROXIES and every caller would arrive as Caddy.
+        aliases: [server.c9]
+      egress: {}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000 && printf 'GET /up HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *context9
+    command: ["queue:work", "--queue=indexing,default", "--concurrency=2"]
+    mem_limit: 768m
+    cpus: 0.4
+
+  # On-demand libraries' runs, one at a time, so a lookup never holds the operator's worker.
+  worker-ondemand:
+    <<: *context9
+    command: ["queue:work", "--queue=ondemand", "--concurrency=1"]
+    mem_limit: 512m
+    cpus: 0.2
+
+  scheduler:
+    <<: *context9
+    command: ["schedule:work"]
+    mem_limit: 256m
+    cpus: 0.1
+
+  migrate:
+    <<: *context9
+    build:
+      context: ..
+    restart: "no"
+    command: ["migrate", "--force"]
+    mem_limit: 256m
+    cpus: 0.1
+    networks: [c9]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 2560m
+    cpus: 0.8
+    # pgvector's parallel index builds take up to maintenance_work_mem of shared memory.
+    shm_size: 1g
+    command:
+      - postgres
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=4GB
+      - -c
+      - maintenance_work_mem=512MB
+      - -c
+      - max_connections=60
+    environment:
+      POSTGRES_USER: context9
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: context9
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [c9]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "context9"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Pulls the embedding model into the models volume, then exits, as the Ollamas below have no
+  # way out; a model already there is kept when the registry cannot be reached.
+  models:
+    image: ollama/ollama
+    restart: "no"
+    logging: *logging
+    mem_limit: 256m
+    cpus: 0.1
+    entrypoint:
+      - /bin/sh
+      - -c
+      - ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull nomic-embed-text || ollama show nomic-embed-text >/dev/null
+    volumes:
+      - ollama:/root/.ollama
+    networks: [c9, egress]
+
+  # Index runs' embeddings, one batch at a time, as each worker sends.
+  embeddings:
+    image: ollama/ollama
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1536m
+    cpus: 0.9
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama:/root/.ollama
+    networks: [c9]
+    depends_on:
+      models:
+        condition: service_completed_successfully
+
+  # Query embeddings only, so an agent's query never waits behind an index run's batches. It
+  # keeps the model loaded, and leaves pruning the shared models to `embeddings`.
+  query-embeddings:
+    image: ollama/ollama
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1024m
+    cpus: 0.6
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"
+      OLLAMA_NOPRUNE: "1"
+      OLLAMA_NUM_PARALLEL: "2"
+    volumes:
+      - ollama:/root/.ollama
+    networks: [c9]
+    depends_on:
+      models:
+        condition: service_completed_successfully
+
+networks:
+  c9:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  egress: {}
+
+volumes:
+  postgres:
+  ollama:
+  ingest:
+  caddy-data:
+  caddy-config:

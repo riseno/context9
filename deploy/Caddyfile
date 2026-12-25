@@ -1,0 +1,39 @@
+# The self-host profile's front door (deploy/compose.prod.yaml): HTTPS for C9_HOST, then the
+# server on the internal `c9` network. The certificate and Caddy's ACME account live in the
+# caddy-data volume.
+
+(upstream) {
+	health_uri /ready
+	# The server answers only for APP_URL's host.
+	health_headers {
+		Host {$C9_HOST}
+	}
+	transport http {
+		# Under the server's SERVER_IDLE_TIMEOUT of 75 seconds, so Caddy never reuses a connection
+		# the server is closing.
+		keepalive 60s
+	}
+}
+
+{$C9_HOST} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 1MB
+	}
+	# Only Caddy names a request; the server logs a caller's own ids as sent.
+	request_header -Cloud-Request-ID
+	request_header X-Request-Id {http.request.uuid}
+
+	# Prometheus scrapes the server on `c9`, with METRICS_TOKEN.
+	respond /metrics 404
+
+	# Streamable HTTP: each message leaves as soon as the server writes it.
+	reverse_proxy /mcp server.c9:8000 {
+		import upstream
+		flush_interval -1
+	}
+	reverse_proxy server.c9:8000 {
+		import upstream
+	}
+}

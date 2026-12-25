@@ -6,3 +6,5 @@ storage/docker
 target
 public/build
 public/hot
+deploy/.env.production
+deploy/data

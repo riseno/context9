@@ -33,7 +33,7 @@ mod config {
 #[allow(dead_code, reason = "the test runs the backfill alone")]
 mod embedding_space;
 
-/// The hosted profile: OpenRouter's qwen3-embedding-8b shortened to 1024 dimensions, no prefixes.
+/// The hosted profile: OpenRouter's qwen3-embedding-8b shortened to 1024 dimensions, with the prefixes unset.
 const QWEN: [(&str, &str); 5] = [
     ("EMBEDDINGS_MODEL", "qwen/qwen3-embedding-8b"),
     ("EMBEDDINGS_DIMENSIONS", "1024"),
@@ -122,6 +122,31 @@ fn the_hash_keeps_nomic_and_separates_requested_dimensions(_app: Application) {
     assert_ne!(
         embedding::hash(&sized, "Routing maps paths."),
         embedding::hash(&shorter, "Routing maps paths.")
+    );
+}
+
+/// An empty prefix counts as unset, so the hosted profile's "no prefixes" is the default of any
+/// model but nomic-embed-text; a prefix that is set is sent whatever the model.
+#[test]
+fn only_nomic_gets_task_prefixes_by_default() {
+    let prefixes = |env: &[(&str, &str)]| {
+        let app = app::configure()
+            .replace_env(laravel::config::Env::from_iter(env.iter().copied()))
+            .create();
+        let embeddings = app.config().section::<Embeddings>();
+        (embeddings.document_prefix.clone(), embeddings.query_prefix.clone())
+    };
+    let none = (String::new(), String::new());
+
+    let nomic = ("search_document: ".to_owned(), "search_query: ".to_owned());
+    assert_eq!(prefixes(&[]), nomic);
+    assert_eq!(prefixes(&[("EMBEDDINGS_MODEL", "nomic-embed-text:v1.5")]), nomic);
+    assert_eq!(prefixes(&QWEN), none);
+    assert_eq!(prefixes(&QWEN[..3]), none);
+    let instruct = "Instruct: Find the documentation that answers the question\nQuery: ";
+    assert_eq!(
+        prefixes(&[QWEN[0], ("EMBEDDINGS_QUERY_PREFIX", instruct)]),
+        (String::new(), instruct.to_owned())
     );
 }
 

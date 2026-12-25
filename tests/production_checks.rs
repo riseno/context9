@@ -1,3 +1,5 @@
+mod support;
+
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -101,11 +103,54 @@ fn a_short_metrics_token_is_a_problem() {
 }
 
 #[test]
-fn no_trusted_proxy_is_a_problem_when_on_demand_is_on() {
+fn outside_cloud_an_empty_list_is_still_a_problem() {
     let problem = the_problem(&[("TRUSTED_PROXIES", "")], "TRUSTED_PROXIES");
 
     assert!(problem.contains("Caddy"), "{problem}");
+    the_problem(
+        &[("LARAVEL_CLOUD", "false"), ("TRUSTED_PROXIES", "")],
+        "TRUSTED_PROXIES",
+    );
     assert!(problems_with(&[("TRUSTED_PROXIES", ""), ("ONDEMAND_ENABLED", "false")]).is_empty());
+}
+
+/// Laravel Cloud's proxy is trusted when the list is empty (`TrustProxies::on_laravel_cloud`).
+#[test]
+fn cloud_needs_no_trusted_proxies() {
+    assert!(problems_with(&[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", "")]).is_empty());
+}
+
+#[test]
+fn a_star_is_refused_on_cloud_too() {
+    let problem = the_problem(
+        &[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", "*")],
+        "TRUSTED_PROXIES",
+    );
+
+    assert!(problem.contains("not an address or CIDR"), "{problem}");
+    assert!(problem.contains("Laravel Cloud"), "{problem}");
+}
+
+#[test]
+fn the_cloudflare_fallback_list_is_accepted() {
+    let fallback = support::cloud_fallback_proxies();
+    let entries: Vec<&str> = fallback.split(',').collect();
+
+    for network in [
+        "127.0.0.0/8",
+        "::1",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "fc00::/7",
+        "173.245.48.0/20",
+        "104.16.0.0/13",
+        "2400:cb00::/32",
+        "2c0f:f248::/32",
+    ] {
+        assert!(entries.contains(&network), "{network} is missing from {fallback}");
+    }
+    assert!(problems_with(&[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", &fallback)]).is_empty());
 }
 
 #[test]
@@ -121,6 +166,23 @@ fn a_wildcard_or_malformed_trusted_proxy_is_a_problem() {
 fn an_insecure_session_cookie_is_a_problem() {
     the_problem(&[("SESSION_SECURE_COOKIE", "false")], "SESSION_SECURE_COOKIE");
     assert!(problems_with(&[("SESSION_SECURE_COOKIE", "true")]).is_empty());
+}
+
+#[test]
+fn a_session_cookie_scripts_can_read_is_a_problem() {
+    the_problem(&[("SESSION_HTTP_ONLY", "false")], "SESSION_HTTP_ONLY");
+    assert!(problems_with(&[("SESSION_HTTP_ONLY", "true")]).is_empty());
+}
+
+#[test]
+fn a_session_cookie_sent_cross_site_is_a_problem() {
+    the_problem(&[("SESSION_SAME_SITE", "none")], "SESSION_SAME_SITE");
+    for same_site in ["lax", "strict"] {
+        assert!(
+            problems_with(&[("SESSION_SAME_SITE", same_site)]).is_empty(),
+            "{same_site}"
+        );
+    }
 }
 
 /// A new API key waits in the session for one redirect.
@@ -158,6 +220,25 @@ fn a_remote_embeddings_server_without_a_key_is_a_problem() {
         .is_empty()
     );
     assert!(problems_with(&[("EMBEDDINGS_URL", "http://ollama:11434/v1")]).is_empty());
+}
+
+#[test]
+fn a_task_prefix_that_does_not_end_in_a_space_is_a_problem() {
+    the_problem(
+        &[("EMBEDDINGS_QUERY_PREFIX", "search_query:")],
+        "EMBEDDINGS_QUERY_PREFIX",
+    );
+    the_problem(
+        &[("EMBEDDINGS_DOCUMENT_PREFIX", "search_document:")],
+        "EMBEDDINGS_DOCUMENT_PREFIX",
+    );
+    assert!(
+        problems_with(&[
+            ("EMBEDDINGS_QUERY_PREFIX", "search_query: "),
+            ("EMBEDDINGS_DOCUMENT_PREFIX", "Instruct: find the answer\nQuery:\n"),
+        ])
+        .is_empty()
+    );
 }
 
 #[test]

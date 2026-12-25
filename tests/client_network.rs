@@ -1,5 +1,8 @@
+mod support;
+
 use std::net::Ipv6Addr;
 
+use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 
 use app::http::middleware::client_network::{client_network, record_client_network};
@@ -8,29 +11,65 @@ fn enabled() -> Application {
     app::testing::configure().with_env("FEEDBACK_ENABLED", "true").create()
 }
 
-fn app_with_test_route() -> Application {
-    app::testing::configure()
-        .with_routing(|routing, _| {
-            routing.routes(|route| {
-                route.middleware(record_client_network).group(|route| {
-                    route.get("/test-network", || async { client_network() });
-                });
+/// `app` with `GET /test-network` answering the client network it recorded.
+fn with_test_route(app: ApplicationBuilder) -> Application {
+    app.with_routing(|routing, _| {
+        routing.routes(|route| {
+            route.middleware(record_client_network).group(|route| {
+                route.get("/test-network", || async { client_network() });
             });
-        })
-        .create()
+        });
+    })
+    .create()
+}
+
+fn app_with_test_route() -> Application {
+    with_test_route(app::testing::configure())
 }
 
 fn trusted() -> Application {
-    app::testing::configure()
-        .with_env("TRUSTED_PROXIES", "172.18.0.0/16")
-        .with_routing(|routing, _| {
-            routing.routes(|route| {
-                route.middleware(record_client_network).group(|route| {
-                    route.get("/test-network", || async { client_network() });
-                });
-            });
-        })
-        .create()
+    with_test_route(app::testing::configure().with_env("TRUSTED_PROXIES", "172.18.0.0/16"))
+}
+
+fn on_cloud() -> Application {
+    with_test_route(
+        app::testing::configure()
+            .with_env("LARAVEL_CLOUD", "true")
+            .with_env("TRUSTED_PROXIES", ""),
+    )
+}
+
+fn on_cloud_with_the_fallback() -> Application {
+    with_test_route(
+        app::testing::configure()
+            .with_env("LARAVEL_CLOUD", "true")
+            .with_env("TRUSTED_PROXIES", support::cloud_fallback_proxies()),
+    )
+}
+
+/// `src/app.rs` sets no proxies for an empty list, so the framework's Cloud default holds: the
+/// calling proxy is trusted, and what a caller put before the address it saw is ignored.
+#[laravel::test(app = on_cloud)]
+async fn on_laravel_cloud_an_empty_list_trusts_the_calling_proxy(app: Application) {
+    let response = app
+        .get("/test-network")
+        .with_ip([10, 0, 3, 7])
+        .header("x-forwarded-for", "1.1.1.1, 198.51.100.7")
+        .await;
+
+    response.assert_ok().assert_see_text("198.51.100.7");
+}
+
+/// With the fallback list, a Cloudflare address after the client's is skipped too.
+#[laravel::test(app = on_cloud_with_the_fallback)]
+async fn the_cloudflare_fallback_skips_an_edge_hop(app: Application) {
+    let response = app
+        .get("/test-network")
+        .with_ip([10, 0, 3, 7])
+        .header("x-forwarded-for", "1.1.1.1, 198.51.100.7, 172.70.1.2")
+        .await;
+
+    response.assert_ok().assert_see_text("198.51.100.7");
 }
 
 #[laravel::test(app = app_with_test_route)]

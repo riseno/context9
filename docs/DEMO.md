@@ -13,7 +13,7 @@
 
 ## Run it
 
-You need Docker with Compose v2, a Rust toolchain (1.99 or newer), git 2.37 or newer, `jq`, and Node.js with `npx`. Ports 5432 (Postgres), 11434 (Ollama) and 8091 must be free; set `DEMO_PORT` to serve elsewhere.
+You need Docker with Compose v2, a Rust toolchain (1.99 or newer), git 2.37 or newer, `jq`, and Node.js with `npx`. Ports 5432 (Postgres), 11434 (Ollama) and 8091 must be free (Postgres and Ollama are published on 127.0.0.1 only; a stack started before that change keeps its old binding until its next `docker compose up`); set `DEMO_PORT` to serve elsewhere.
 
 ```shell
 git clone <this repository> context9 && cd context9

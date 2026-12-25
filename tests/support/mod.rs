@@ -36,6 +36,18 @@ pub fn fake_embeddings_of(dimensions: usize) -> HttpFake {
     })
 }
 
+/// The `TRUSTED_PROXIES` that `deploy/cloud.env.example` gives for a Laravel Cloud deploy where
+/// the edge's address shows up as the client: its commented `# TRUSTED_PROXIES=` line.
+pub fn cloud_fallback_proxies() -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/deploy/cloud.env.example");
+    let example = std::fs::read_to_string(path).expect("deploy/cloud.env.example is readable");
+    example
+        .lines()
+        .find_map(|line| line.strip_prefix("# TRUSTED_PROXIES="))
+        .expect("deploy/cloud.env.example has a `# TRUSTED_PROXIES=` fallback line")
+        .to_owned()
+}
+
 /// An app answering with every snippet of a section: the demo's code and prose share theirs.
 pub fn every_snippet() -> Application {
     app::testing::configure()

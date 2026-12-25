@@ -1,0 +1,519 @@
+//! The deploy files: the Laravel Cloud variables (`deploy/cloud.env.example`), the self-host
+//! stack (`deploy/compose.prod.yaml`, its env example and `deploy/gen-secrets.sh`) and the dev
+//! `compose.yaml`. The compose checks run on the YAML as written and, where docker is installed,
+//! on what `docker compose config` resolves it to.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::{Command, Output};
+use std::sync::OnceLock;
+
+use app::config::embeddings::Embeddings;
+use app::config::production;
+use laravel::config::Env;
+use laravel::testing::prelude::Application;
+use regex::Regex;
+use serde_json::Value;
+
+const SELF_HOST: &str = "deploy/compose.prod.yaml";
+const SELF_HOST_ENV: &str = "deploy/.env.production.example";
+const CLOUD_ENV: &str = "deploy/cloud.env.example";
+const DEV: &str = "compose.yaml";
+
+/// The services that keep running between requests, on the self-host box: read-only roots.
+const APP_SERVICES: [&str; 4] = ["server", "worker", "worker-ondemand", "scheduler"];
+
+fn read(path: &str) -> String {
+    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    std::fs::read_to_string(full).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// The YAML file as JSON, its anchors and merge keys applied.
+fn yaml(path: &str) -> Value {
+    let mut value: serde_yaml::Value =
+        serde_yaml::from_str(&read(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+    value.apply_merge().unwrap_or_else(|error| panic!("{path}: {error}"));
+    serde_json::to_value(value).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+/// The self-host compose file as written, and as `docker compose config` resolves it with the
+/// env example when docker is installed.
+fn self_host() -> &'static [(&'static str, Value)] {
+    static FORMS: OnceLock<Vec<(&str, Value)>> = OnceLock::new();
+    FORMS.get_or_init(|| {
+        let mut forms = vec![("as written", yaml(SELF_HOST))];
+        let resolved = Command::new("docker")
+            .args([
+                "compose",
+                "-p",
+                "context9-m5-check",
+                "-f",
+                SELF_HOST,
+                "--env-file",
+                SELF_HOST_ENV,
+            ])
+            .args(["config", "--format", "json"])
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .output();
+        match resolved {
+            Ok(output) => {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(output.status.success(), "docker compose config failed: {stderr}");
+                forms.push(("resolved", serde_json::from_slice(&output.stdout).expect("JSON")));
+            }
+            Err(error) => eprintln!("docker is not installed ({error}): checking {SELF_HOST} as written only"),
+        }
+        forms
+    })
+}
+
+fn services(compose: &Value) -> &serde_json::Map<String, Value> {
+    compose["services"].as_object().expect("a services map")
+}
+
+/// A YAML scalar as text: compose takes `"5"` and `5` alike.
+fn text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The networks a service joins, from a list or a map.
+fn networks(service: &Value) -> Vec<String> {
+    match &service["networks"] {
+        Value::Array(names) => names.iter().map(text).collect(),
+        Value::Object(map) => map.keys().cloned().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The ports a service publishes, as `(host address, port)`; an empty address is every interface.
+fn published(service: &Value) -> Vec<(String, String)> {
+    let ports = service["ports"].as_array().map_or(&[][..], Vec::as_slice);
+    ports
+        .iter()
+        .map(|port| {
+            (
+                port["host_ip"].as_str().unwrap_or_default().to_owned(),
+                text(&port["published"]),
+            )
+        })
+        .collect()
+}
+
+/// Where a service's volumes and binds are mounted.
+fn mount_targets(service: &Value) -> Vec<String> {
+    let volumes = service["volumes"].as_array().map_or(&[][..], Vec::as_slice);
+    volumes
+        .iter()
+        .map(|volume| match volume {
+            Value::String(short) => short.split(':').nth(1).unwrap_or_default().to_owned(),
+            long => text(&long["target"]),
+        })
+        .collect()
+}
+
+/// `768m`, `1g` or `805306368` in bytes.
+fn bytes(limit: &Value) -> u64 {
+    let limit = text(limit).to_ascii_lowercase();
+    let (number, unit) = limit.split_at(limit.trim_end_matches(char::is_alphabetic).len());
+    let number: u64 = number
+        .parse()
+        .unwrap_or_else(|_| panic!("`{limit}` is not a memory limit"));
+    number
+        * match unit {
+            "" | "b" => 1,
+            "k" => 1 << 10,
+            "m" => 1 << 20,
+            "g" => 1 << 30,
+            _ => panic!("`{limit}` is not a memory limit"),
+        }
+}
+
+fn hundredths_of_a_cpu(cpus: &Value) -> u64 {
+    let cpus: f64 = text(cpus)
+        .parse()
+        .unwrap_or_else(|_| panic!("`{cpus}` is not a CPU limit"));
+    (cpus * 100.0).round() as u64
+}
+
+/// The `NAME=value` lines of an env file, comments left out.
+fn assignments(env: &str) -> BTreeMap<String, String> {
+    env.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+        .collect()
+}
+
+/// An application on `variables` alone, as production reads them.
+fn app_on(variables: impl IntoIterator<Item = (String, String)>) -> Application {
+    app::configure().replace_env(Env::from_iter(variables)).create()
+}
+
+/// `deploy/cloud.env.example`: the custom variables, the secrets it names (`# NAME=`), and the
+/// variables it says Cloud sets (`# Cloud sets: …`).
+struct CloudEnv {
+    variables: BTreeMap<String, String>,
+    secrets: BTreeSet<String>,
+    injected: Vec<String>,
+}
+
+fn cloud_env() -> CloudEnv {
+    let example = read(CLOUD_ENV);
+    let secret = Regex::new(r"^# ([A-Z][A-Z0-9_]*)=$").unwrap();
+    CloudEnv {
+        variables: assignments(&example),
+        secrets: example
+            .lines()
+            .filter_map(|line| Some(secret.captures(line)?[1].to_owned()))
+            .collect(),
+        injected: example
+            .lines()
+            .find_map(|line| line.strip_prefix("# Cloud sets: "))
+            .expect("a `# Cloud sets: ` line")
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect(),
+    }
+}
+
+impl CloudEnv {
+    /// The environment on Cloud: these variables, every secret set, and what Cloud injects.
+    fn app(&self) -> Application {
+        let injected = [
+            ("APP_KEY", "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="),
+            ("APP_ENV", "production"),
+            ("APP_DEBUG", "false"),
+            ("APP_URL", "https://context9.example.com"),
+            (
+                "DATABASE_URL",
+                "postgres://context9:generated-secret@127.0.0.1:1/context9",
+            ),
+            ("LARAVEL_CLOUD", "1"),
+        ];
+        let secrets = self.secrets.iter().map(|name| (name.clone(), "s".repeat(40)));
+        let injected = injected.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        app_on(self.variables.clone().into_iter().chain(secrets).chain(injected))
+    }
+}
+
+#[test]
+fn only_caddy_publishes_ports() {
+    for (form, compose) in self_host() {
+        let publishing: Vec<&String> = services(compose)
+            .iter()
+            .filter(|(_, service)| !published(service).is_empty())
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(publishing, ["caddy"], "{form}");
+
+        for (address, port) in published(&compose["services"]["caddy"]) {
+            assert!(
+                address.is_empty() && ["80", "443"].contains(&port.as_str()),
+                "{form}: {address}:{port}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_service_has_limits_and_a_restart_policy() {
+    for (form, compose) in self_host() {
+        let services = services(compose);
+        let one_shots: BTreeSet<&String> = services
+            .values()
+            .filter_map(|service| service["depends_on"].as_object())
+            .flatten()
+            .filter(|(_, dependency)| dependency["condition"] == "service_completed_successfully")
+            .map(|(name, _)| name)
+            .collect();
+        let (mut memory, mut cpus) = (0, 0);
+
+        for (name, service) in services {
+            let restart = if one_shots.contains(name) {
+                "no"
+            } else {
+                "unless-stopped"
+            };
+            assert_eq!(service["restart"], restart, "{form}: {name}");
+            assert_eq!(service["logging"]["driver"], "json-file", "{form}: {name}");
+            assert_eq!(
+                text(&service["logging"]["options"]["max-size"]),
+                "20m",
+                "{form}: {name}"
+            );
+            assert_eq!(text(&service["logging"]["options"]["max-file"]), "5", "{form}: {name}");
+            assert!(
+                !service["mem_limit"].is_null() && !service["cpus"].is_null(),
+                "{form}: {name}"
+            );
+            memory += bytes(&service["mem_limit"]);
+            cpus += hundredths_of_a_cpu(&service["cpus"]);
+        }
+        assert!(memory <= 8 << 30, "{form}: {memory} bytes of memory limits");
+        assert!(cpus <= 400, "{form}: {cpus} hundredths of a CPU");
+
+        for name in APP_SERVICES {
+            let service = &services[name];
+            assert_eq!(service["read_only"], true, "{form}: {name}");
+            assert!(
+                service["tmpfs"]
+                    .as_array()
+                    .is_some_and(|tmpfs| tmpfs.contains(&"/tmp".into())),
+                "{form}: {name}"
+            );
+            assert!(
+                mount_targets(service).contains(&"/var/lib/context9/ingest".to_owned()),
+                "{form}: {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn postgres_and_ollama_are_not_reachable_from_outside() {
+    for (form, compose) in self_host() {
+        let c9 = &compose["networks"]["c9"];
+        assert_eq!(c9["internal"], true, "{form}");
+        assert_eq!(c9["ipam"]["config"][0]["subnet"], "172.30.0.0/24", "{form}");
+        for name in ["postgres", "embeddings", "query-embeddings"] {
+            let service = &compose["services"][name];
+            assert_eq!(published(service), [], "{form}: {name}");
+            assert_eq!(networks(service), ["c9"], "{form}: {name}");
+        }
+    }
+
+    for (name, service) in services(&yaml(DEV)) {
+        for port in service["ports"].as_array().map_or(&[][..], Vec::as_slice) {
+            let port = text(port);
+            assert!(
+                port.starts_with("127.0.0.1:"),
+                "{DEV}: {name} publishes {port} beyond loopback"
+            );
+        }
+    }
+}
+
+/// Caddy is on `egress` too, where `server` would resolve to an address outside the trusted
+/// subnet: it reaches the server by a name the server has on `c9` only.
+#[test]
+fn caddy_reaches_the_server_on_c9_only_whose_subnet_is_trusted() {
+    let upstreams: BTreeSet<String> = Regex::new(r"reverse_proxy\s+(?:/\S+\s+)?([^\s:{]+):8000")
+        .unwrap()
+        .captures_iter(&read("deploy/Caddyfile"))
+        .map(|upstream| upstream[1].to_owned())
+        .collect();
+    assert!(!upstreams.is_empty(), "the Caddyfile proxies to the server");
+
+    for (form, compose) in self_host() {
+        let server = &compose["services"]["server"];
+        let aliases = server["networks"]["c9"]["aliases"].as_array().expect("aliases on c9");
+        for upstream in &upstreams {
+            assert!(
+                aliases.contains(&upstream.as_str().into()),
+                "{form}: {upstream} is not a c9 alias"
+            );
+            assert!(
+                !services(compose).contains_key(upstream),
+                "{form}: {upstream} names a service"
+            );
+        }
+        for name in APP_SERVICES {
+            let proxies = &compose["services"][name]["environment"]["TRUSTED_PROXIES"];
+            assert_eq!(proxies, "172.30.0.0/24", "{form}: {name}");
+        }
+    }
+}
+
+#[test]
+fn no_secret_is_in_the_compose_file_or_the_examples() {
+    let assignment = Regex::new(r"^\s*#?\s*([A-Z][A-Z0-9_]*)\s*[=:]\s*(.*)$").unwrap();
+    let secret_name = Regex::new(r"PASSWORD|SECRET|TOKEN|_KEY$|DSN|WEBHOOK_URL").unwrap();
+    let credentials = Regex::new(r"://[^/@\s:]+:([^@\s]*)@").unwrap();
+    let long_run = Regex::new(r"[A-Za-z0-9]{20,}").unwrap();
+
+    for path in [SELF_HOST, SELF_HOST_ENV, CLOUD_ENV] {
+        for (index, line) in read(path).lines().enumerate() {
+            let at = format!("{path}:{}", index + 1);
+            if let Some(found) = assignment.captures(line)
+                && secret_name.is_match(&found[1])
+            {
+                let value = found[2].trim().trim_matches(['"', '\'']);
+                assert!(
+                    value.is_empty() || value.starts_with("${"),
+                    "{at}: `{}` has a value",
+                    &found[1]
+                );
+            }
+            for found in credentials.captures_iter(line) {
+                assert!(found[1].starts_with("${"), "{at}: a URL holds a password");
+            }
+            for run in long_run.find_iter(line).map(|run| run.as_str()) {
+                let random =
+                    run.contains(|c: char| c.is_ascii_digit()) && run.contains(|c: char| c.is_ascii_alphabetic());
+                assert!(!random, "{at}: a random-looking value");
+            }
+            assert!(!line.to_ascii_lowercase().contains("password=password"), "{at}");
+        }
+    }
+}
+
+#[test]
+fn the_cloud_env_example_matches_config_check() {
+    let cloud = cloud_env();
+
+    let injected = [
+        "APP_KEY",
+        "APP_ENV",
+        "APP_DEBUG",
+        "APP_URL",
+        "DATABASE_URL",
+        "LARAVEL_CLOUD",
+        "LOG_CHANNEL",
+        "CACHE_STORE",
+    ];
+    assert_eq!(cloud.injected, injected);
+    let secrets = [
+        "ALERT_WEBHOOK_URL",
+        "EMBEDDINGS_API_KEY",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
+        "GITHUB_TOKEN",
+        "INGEST_ADMIN_TOKEN",
+        "INGEST_WEBHOOK_SECRET",
+    ];
+    assert_eq!(cloud.secrets, secrets.map(str::to_owned).into());
+    for name in cloud.variables.keys().chain(&cloud.secrets) {
+        assert!(!cloud.injected.contains(name), "`{name}` is Cloud's to set");
+    }
+    // The hosted profile trusts Cloud's proxy and answers `/metrics` with 404.
+    for name in ["TRUSTED_PROXIES", "METRICS_TOKEN"] {
+        assert!(
+            !cloud.variables.contains_key(name) && !cloud.secrets.contains(name),
+            "`{name}` is set"
+        );
+    }
+    for (name, value) in [
+        ("SESSION_DRIVER", "database"),
+        ("SESSION_ENCRYPT", "true"),
+        ("QUEUE_CONNECTION", "database"),
+        ("OPERATOR_GITHUB_IDS", ""),
+    ] {
+        assert_eq!(cloud.variables.get(name).map(String::as_str), Some(value), "{name}");
+    }
+
+    assert_eq!(production::problems(cloud.app().config()), Vec::<String>::new());
+}
+
+#[test]
+fn the_hosted_profile_is_openrouter_qwen_1024() {
+    let cloud = cloud_env();
+    let app = cloud.app();
+    let embeddings = app.config().section::<Embeddings>();
+
+    assert_eq!(embeddings.url, "https://openrouter.ai/api/v1");
+    assert_eq!(embeddings.query_url, "");
+    assert_eq!(embeddings.model, "qwen/qwen3-embedding-8b");
+    assert_eq!((embeddings.dimensions, embeddings.request_dimensions), (1024, 1024));
+    assert_eq!(
+        (embeddings.document_prefix.as_str(), embeddings.query_prefix.as_str()),
+        ("search_document: ", "search_query: ")
+    );
+    assert_eq!(embeddings.query_timeout_seconds, 5);
+    assert!(cloud.secrets.contains("EMBEDDINGS_API_KEY"));
+}
+
+#[test]
+fn the_self_host_profile_is_ollama_nomic() {
+    let compose = yaml(SELF_HOST);
+    let services = services(&compose);
+    for name in ["embeddings", "query-embeddings", "models"] {
+        assert_eq!(services[name]["image"], "ollama/ollama", "{name}");
+    }
+    assert_eq!(
+        text(&services["query-embeddings"]["environment"]["OLLAMA_KEEP_ALIVE"]),
+        "-1"
+    );
+    let pull = services["models"]["entrypoint"]
+        .as_array()
+        .expect("an entrypoint")
+        .iter()
+        .map(text);
+    assert!(pull.collect::<String>().contains("ollama pull nomic-embed-text"));
+
+    let environment = services["server"]["environment"].as_object().expect("an environment");
+    let compose_env = environment.iter().map(|(name, value)| (name.clone(), text(value)));
+    let app = app_on(assignments(&read(SELF_HOST_ENV)).into_iter().chain(compose_env));
+    let embeddings = app.config().section::<Embeddings>();
+
+    assert_eq!(embeddings.url, "http://embeddings:11434/v1");
+    assert_eq!(embeddings.query_url, "http://query-embeddings:11434/v1");
+    assert_eq!(embeddings.model, "nomic-embed-text");
+    assert_eq!((embeddings.dimensions, embeddings.request_dimensions), (768, 0));
+    assert_eq!(embeddings.document_prefix, "search_document: ");
+    assert_eq!(embeddings.query_prefix, "search_query: ");
+}
+
+fn gen_secrets(out: &Path) -> Output {
+    Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy/gen-secrets.sh"))
+        .arg(out)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("C9_SERVER", env!("CARGO_BIN_EXE_context9-server"))
+        .current_dir(env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .expect("deploy/gen-secrets.sh runs")
+}
+
+#[test]
+fn gen_secrets_writes_a_private_file_once() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("gen-secrets");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = dir.join(".env.production");
+
+    let first = gen_secrets(&out);
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(std::fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
+    let written = std::fs::read_to_string(&out).unwrap();
+    let values = assignments(&written);
+    assert_eq!(
+        values.keys().collect::<Vec<_>>(),
+        assignments(&read(SELF_HOST_ENV)).keys().collect::<Vec<_>>()
+    );
+    assert!(values["APP_KEY"].starts_with("base64:"), "APP_KEY is not a key");
+    let generated = [
+        "POSTGRES_PASSWORD",
+        "INGEST_ADMIN_TOKEN",
+        "INGEST_WEBHOOK_SECRET",
+        "METRICS_TOKEN",
+    ];
+    let hex = Regex::new("^[0-9a-f]{64}$").unwrap();
+    for name in generated {
+        assert!(hex.is_match(&values[name]), "{name} is not 64 random hex digits");
+    }
+    assert_eq!(
+        generated
+            .map(|name| &values[name])
+            .iter()
+            .collect::<BTreeSet<_>>()
+            .len(),
+        4
+    );
+    for name in [
+        "C9_HOST",
+        "GITHUB_TOKEN",
+        "GITHUB_CLIENT_ID",
+        "GITHUB_CLIENT_SECRET",
+        "OPERATOR_GITHUB_IDS",
+    ] {
+        assert_eq!(values[name], "", "{name} is the owner's to fill in");
+    }
+
+    let again = gen_secrets(&out);
+    assert!(!again.status.success(), "a second run overwrote the file");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), written);
+}

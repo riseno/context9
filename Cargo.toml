@@ -5,6 +5,8 @@ edition = "2024"
 rust-version = "1.99"
 license = "MIT"
 publish = false
+# `cargo run` runs the server, the binary Laravel Cloud starts (docs/ops/LARAVEL-CLOUD.md).
+default-run = "context9-server"
 
 # Keep `app` as the library name when renaming the package.
 [lib]

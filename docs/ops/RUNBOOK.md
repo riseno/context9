@@ -48,7 +48,7 @@ Where they go, and for how long:
 
 No line holds a query string, a body, an `Authorization` header, a cookie, an API key or a client address. A server error or a panic also writes an `error` line with the target `laravel::errors`, the request's id, and the error's type and location. `/up` is answered before any middleware, so Cloud's health checks write no line, and a request whose caller leaves before the response is ready writes none either: the framework's own `laravel::request` line records it as a `499`, at `debug` outside local development (`LOG_LEVEL=info,laravel::request=debug` turns it on). With `APP_ENV=local`, that framework line is at `info`, so each request shows twice.
 
-A caller's own `X-Request-Id`, when it is 1 to 128 letters, digits and `-_.:`, is kept as the request's id, and a `Cloud-Request-ID` header is logged as sent. Behind a proxy of your own, have it drop both from incoming requests.
+A caller's own `X-Request-Id`, when it is 1 to 128 letters, digits and `-_.:`, is kept as the request's id, and a `Cloud-Request-ID` header is logged as sent. Cloud's load balancer sets `Cloud-Request-ID`; whether it replaces a value a caller sent is unverified until a real deploy (the probe in GO-LIVE). Behind a proxy of your own, have it drop both from incoming requests; the self-host Caddyfile does.
 
 ## Metrics and alerts
 

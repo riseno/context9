@@ -4,6 +4,7 @@ use std::net::IpAddr;
 use laravel::config::database::Source;
 use laravel::config::session::Driver;
 use laravel::config::{Config, Section};
+use laravel::cookie::SameSite;
 
 use super::embeddings::Embeddings;
 use super::ingest::Ingest;
@@ -12,7 +13,8 @@ use super::ondemand::OnDemand;
 /// What a hosted server needs beyond a local one.
 #[derive(Clone, Section)]
 pub struct Production {
-    /// The proxies whose `X-Forwarded-For` is believed, as addresses or CIDRs; empty trusts none.
+    /// The proxies whose `X-Forwarded-For` is believed, as addresses or CIDRs; empty trusts none,
+    /// except on Laravel Cloud, where it trusts the proxy that calls the server.
     #[env("TRUSTED_PROXIES", separator = ",")]
     pub trusted_proxies: Vec<String>,
     /// The GitHub ids of the operators.
@@ -87,7 +89,7 @@ pub fn problems(config: &Config) -> Vec<String> {
                 .to_owned(),
         );
     }
-    if on_demand.enabled && proxies.is_empty() {
+    if on_demand.enabled && proxies.is_empty() && !app.laravel_cloud {
         problems.push(
             "`TRUSTED_PROXIES` is empty while `ONDEMAND_ENABLED` is true: every caller would arrive with Caddy's \
              address and share one on-demand quota; set Caddy's network, such as `172.30.0.0/24`."
@@ -102,13 +104,28 @@ pub fn problems(config: &Config) -> Vec<String> {
     if !malformed.is_empty() {
         problems.push(format!(
             "`TRUSTED_PROXIES` holds {}, not an address or CIDR: list Caddy's network, such as `172.30.0.0/24`; \
-             `*` would let a caller that reaches the server without Caddy choose its own address.",
+             `*` would let a caller that reaches the server without Caddy choose its own address; on Laravel Cloud, \
+             leave it empty.",
             malformed.join(", ")
         ));
     }
     if config.session.secure == Some(false) {
         problems.push(
             "`SESSION_SECURE_COOKIE` is false: browsers would send the session cookie over plain HTTP.".to_owned(),
+        );
+    }
+    if !config.session.http_only {
+        problems.push(
+            "`SESSION_HTTP_ONLY` is false: a script injected into a page could read the session cookie and take \
+             over the session."
+                .to_owned(),
+        );
+    }
+    if config.session.same_site == SameSite::None {
+        problems.push(
+            "`SESSION_SAME_SITE` is none: browsers would send the session cookie with requests other sites start; \
+             set it to lax."
+                .to_owned(),
         );
     }
     if config.session.driver != Driver::Cookie && !config.session.encrypt {
@@ -137,6 +154,17 @@ pub fn problems(config: &Config) -> Vec<String> {
              returns would be refused; set them to the same length.",
             embeddings.request_dimensions, embeddings.dimensions
         ));
+    }
+    for (variable, prefix) in [
+        ("EMBEDDINGS_DOCUMENT_PREFIX", &embeddings.document_prefix),
+        ("EMBEDDINGS_QUERY_PREFIX", &embeddings.query_prefix),
+    ] {
+        if !prefix.is_empty() && !prefix.ends_with(char::is_whitespace) {
+            problems.push(format!(
+                "`{variable}` does not end in a space or a newline: the text would run into it, and an editor that \
+                 trims the value would change every vector; end it with a space."
+            ));
+        }
     }
     if !app.url.starts_with("https://") {
         problems.push(

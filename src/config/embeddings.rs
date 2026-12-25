@@ -1,4 +1,6 @@
-use laravel::config::Section;
+use laravel::config::{Env, Section};
+
+const NOMIC: &str = "nomic-embed-text";
 
 /// The OpenAI-compatible embeddings server, registered as the AI provider `embeddings`.
 #[derive(Clone, Section)]
@@ -10,7 +12,7 @@ pub struct Embeddings {
     /// batches; empty sends queries to `url` too.
     #[env("EMBEDDINGS_QUERY_URL", default = "")]
     pub query_url: String,
-    #[env("EMBEDDINGS_MODEL", default = "nomic-embed-text")]
+    #[env("EMBEDDINGS_MODEL", default = NOMIC.to_owned())]
     pub model: String,
     /// Sent as a bearer token when set.
     #[env("EMBEDDINGS_API_KEY", default = "")]
@@ -42,13 +44,31 @@ pub struct Embeddings {
     /// The most query vectors kept; the oldest goes first.
     #[env("EMBEDDINGS_QUERY_CACHE_ENTRIES", default = 2048)]
     pub query_cache_entries: usize,
-    /// nomic-embed-text expects task prefixes (`search_document: `, `search_query: `); the hosted
-    /// qwen3-embedding-8b profile sets both empty, as its card's `Instruct:` query prefix did not
-    /// help on the eval.
-    #[env("EMBEDDINGS_DOCUMENT_PREFIX", default = "search_document: ")]
+    /// nomic-embed-text expects task prefixes (`search_document: `, `search_query: `), the
+    /// defaults while the model is a nomic one; another model, such as the hosted profile's
+    /// qwen3-embedding-8b, whose card's `Instruct:` query prefix did not help on the eval, gets none
+    /// unless they are set. An empty value counts as unset, so only the model can turn nomic's off.
+    #[env(with = document_prefix_from_env, default = "")]
     pub document_prefix: String,
-    #[env("EMBEDDINGS_QUERY_PREFIX", default = "search_query: ")]
+    #[env(with = query_prefix_from_env, default = "")]
     pub query_prefix: String,
+}
+
+fn document_prefix_from_env(env: &Env) -> Option<String> {
+    prefix_from_env(env, "EMBEDDINGS_DOCUMENT_PREFIX", "search_document: ")
+}
+
+fn query_prefix_from_env(env: &Env) -> Option<String> {
+    prefix_from_env(env, "EMBEDDINGS_QUERY_PREFIX", "search_query: ")
+}
+
+/// The prefix `variable` sets, else nomic's while the model is nomic-embed-text.
+fn prefix_from_env(env: &Env, variable: &str, nomic: &str) -> Option<String> {
+    let model = env
+        .get::<String>("EMBEDDINGS_MODEL")
+        .unwrap_or_else(|| NOMIC.to_owned());
+    env.get(variable)
+        .or_else(|| model.contains(NOMIC).then(|| nomic.to_owned()))
 }
 
 impl Embeddings {
