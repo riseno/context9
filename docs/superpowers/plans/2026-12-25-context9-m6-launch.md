@@ -10,6 +10,8 @@
 
 **Spec:** `docs/PLAN.md` §6 M6 (T38 client guides, T39 seed corpus, T40 launch readiness) and §7 (decisions 1, 2, 5, 9); the creator's M6 brief, restated in [Decisions](#decisions-this-plan-makes) so the implementer needs nothing else; `docs/COSTS.md` (capacity: about 360 libraries on 1 CU); `docs/ops/GO-LIVE.md`, `docs/ops/RUNBOOK.md`; `docs/m5/REVIEW-LEDGER.md` and `docs/m5/SUMMARY.md` ("Deferred"); the M5 review report (`/tmp/context9-m5-review-report/report.md`, summarised where used) and the production first-boot report (`/tmp/context9-firstboot-report.md`, summarised where used). Format reference: `docs/superpowers/plans/2026-12-24-context9-m5-hosting.md`.
 
+**Amendments at execution (2026-12-25):** the seven changes this plan makes to the brief are accepted. The cap decision is made: seed 260, `LIBRARY_CAP` stays 300, 40 slots for on-demand and approvals (LAUNCH.md states it; the list stays 300, ranked). Funding tasks F1 to F5 are added before Task 27. Work happens in the `worktree` workspace; builds use `CARGO_TARGET_DIR=$SCRATCH/context9-target`, `CARGO_PROFILE_DEV_DEBUG=0` and `-j2`; the demo stack is rebuilt once, after everything else, keeping its data and a rollback image.
+
 **Base:** `origin/main` at `9670ecd` ("docs(ops): 29 migrations on an empty database"), which is the newest commit on `origin/main` (fetched 2026-12-25) and is what runs at `https://context9.example.com`. Branch `m6-launch` is cut from it; nothing is pushed.
 
 ## Global Constraints
@@ -544,6 +546,55 @@ This plan and the other tracked plans are in the scanned tree and name these pat
 
 **Done when:** both tools exit 0 locally with every ignore explained; CI runs them.
 
+### Funding tasks F1 to F5 (added by the owner's approval; run after Task 26, before Task 27)
+
+Shared data: `funding/ledger.json` (the operator edits it monthly: `updated` month, `monthlyCost` lines each `{item, usd, basis}` for Laravel Cloud, Postgres, OpenRouter and R2, `receivedMonthlyUsd`, `libraryCap`, and `capOptions` each `{libraryCap, monthlyUsd, note}`) and `funding/sponsors.json` (`{"sponsors": [{name, tier, url?, logo?}]}`, empty today). Both are compiled in with `include_str!` and parsed by one module, `src/funding.rs`; an edit is a commit and a deploy. No live billing API. Costs come from `docs/COSTS.md` (and Task 21's section); never invent a figure.
+
+#### Task F1: FUNDING.yml and funding.json
+
+**Files:** Create `.github/FUNDING.yml` (`github: riseno`), `funding.json` (repo root, fundingjson.org schema v1: read the current schema at https://fundingjson.org before writing), `funding/ledger.json`, `tests/funding.rs`.
+
+- [ ] Failing tests: `funding_yml_names_riseno`; `funding_json_is_a_manifest` (parses; has `version`, `entity`, `projects`, `funding.channels`, `funding.plans`); `funding_json_states_the_monthly_cost` (a monthly plan's amount equals the sum of `funding/ledger.json`'s cost lines, currency USD). Implement, commit `feat(funding): FUNDING.yml and funding.json`.
+- Where the schema requires an email or a person's name, do not use anyone's personal details: use the organisation name `riseno` and `replace-me@example.invalid`, which GO-PUBLIC.md (Task 27) lists as an owner TODO, as it lists enrolling `riseno` in GitHub Sponsors. Add an explicit allow line in `scripts/public-scan.allow` if the scan flags it.
+
+**Done when:** the three tests pass and the manifest validates against the schema (record how in the report).
+
+#### Task F2: the `/funding` page
+
+**Files:** Create `src/funding.rs`, `resources/js/pages/Funding.tsx`; Modify `src/lib.rs`, `src/routes/web.rs`, `src/http/handlers/` (a `show` beside the About page, following the siblings), `resources/js/layouts/Site.tsx` (footer link), `README.md` (link), `tests/funding.rs`, `funding/ledger.json`, `docs/ops/RUNBOOK.md` ("Monthly: edit funding/ledger.json").
+
+- The page shows the monthly cost by line item (Laravel Cloud, Postgres, OpenRouter, R2) with its total, funding received, the gap (`max(0, total - received)`), and what raising the library cap would cost (from `capOptions`), with the month the figures are for. Throttled like the other pages (`pages::throttle_pages`), with a `Head` title and description.
+- [ ] Failing tests: the route answers 200 with the Inertia component `Funding` and props equal to the ledger file; the total and gap are computed, not stored; a received amount above the cost gives gap 0 (unit test on the pure function); the footer and README link to `/funding`.
+
+**Done when:** tests, `npm run types:check && npm run check && npm run build` pass.
+
+#### Task F3: the `/sponsors` page and the neutrality rule
+
+**Files:** Create `funding/sponsors.json`, `resources/js/pages/Sponsors.tsx`; Modify `src/funding.rs`, `src/routes/web.rs`, handlers, `Site.tsx` (footer link), `README.md`, `tests/funding.rs`.
+
+- Tiers, monthly: $5 thank you; $25 supporter, name listed; $100 backer, name and logo; $500 sponsor, name, logo and link. The page lists sponsors from the data file (a logo only at $100 and above, a link only at $500; a `url` must be `https`; a logo is a path under `public/sponsors/`, so the CSP needs no new origin), and says so plainly when there are none.
+- The neutrality rule, in plain words on the page: sponsorship buys acknowledgement only, never ranking, priority, limits or features. If money runs short, the service lowers its caps; it never charges.
+- [ ] Failing tests: the page's props carry tiers, sponsors and the rule; a logo or link below its tier is dropped; `ranking_code_reads_nothing_from_sponsor_data` (no `.rs` file under `src/` or `crates/` other than `src/funding.rs`, `src/lib.rs` and the two page handlers mentions `funding` or `sponsor`, case-insensitive; and the test fails if the scan visits no file under `src/retrieval/` or `crates/context9-core/`).
+
+**Done when:** tests and the npm checks pass.
+
+#### Task F4: public usage numbers
+
+**Files:** Modify `src/funding.rs` or the page handler, `Funding.tsx`, `tests/funding.rs`.
+
+- On `/funding`: libraries indexed (the active libraries with a served version, the same count the home page shows), queries a day (the mean over the last 7 complete days, from the existing `query_stats` table; a day with no row counts 0), and libraries requested (read the schema to pick the existing record of requests; say in the report which and why). Aggregates only: no per-user, per-network, per-library or per-query value. Cached with `cache::remember` for 1 hour.
+- [ ] Failing tests: the three numbers on seeded fixtures; today's partial day and days older than 7 are excluded; the props hold only the three integers; a second request within the TTL reads the cache.
+
+**Done when:** tests and the npm checks pass.
+
+#### Task F5: the pitch
+
+**Files:** Create `docs/funding/PITCH.md`; Test: `tests/funding.rs` (`the_pitch_leaves_the_real_numbers_to_the_owner`: contains `{{LIBRARIES}}`, `{{QUERIES_PER_DAY}}`, `{{MONTHLY_ASK_USD}}`; at most 40 lines).
+
+- Half a page, from the report's short pitch draft: free, MIT, MCP server and Context7-compatible API, no paid tier, the monthly cost, costs public at `/funding`, sponsorship buys a logo and thanks and never ranking or priority. State that Context7's free tier is 1,000 API calls a month (context7.com/plans, read 2026-12-25) and tell the owner to re-read it on the day of sending. A short comment block says where each placeholder comes from (`/funding` on production).
+
+**Done when:** the test passes.
+
 ### Task 27: Owner go lists and close-out
 
 **Files:**
@@ -552,6 +603,7 @@ This plan and the other tracked plans are in the scanned tree and name these pat
 
 **Interfaces:**
 - `docs/ops/LAUNCH.md` ("Performed by the owner only. Not done by the implementer."): the production steps for this milestone, in order, each with who/where/command/how to see it worked: 1 merge `m6-launch` to `main` and push (owner's go); 2 confirm the Cloud build log's first line reads Node 22 (else set Node in Cloud's environment settings); 3 deploy; `context9-server migrate --force` prints "1 migration ran."; 4 `context9-server library:adopt /django/django --sync` then ask a django question; 5 `library:reindex` for each library live today (titles, sections); 6 `context9-server seed:check` (read-only), fix stale entries by a commit; 7 **the cap decision** from Task 21 (260 seeds with `LIBRARY_CAP=300`, or `LIBRARY_CAP=340`), set and redeploy; 8 `library:seed --dry-run`, read it, then `library:seed` (it stops by itself and says how many wait; check `/admin/status` and OpenRouter's usage after the first hour; the low-balance alert is the stop signal); 9 `library:seed --report` and review thin libraries; 10 check HNSW's pgvector version in Cloud's database (`SELECT extversion FROM pg_extension WHERE extname='vector'`) against Task 6's finding; 11 optional: alerts webhook; 12 run `scripts/hostile.sh --remote …` again (check 1 now passes).
+- `docs/ops/GO-PUBLIC.md` also carries the funding TODOs from Task F1: enrol `riseno` in GitHub Sponsors with the four tiers of Task F3, and replace `replace-me@example.invalid` in `funding.json`.
 - `docs/ops/GO-PUBLIC.md` ("Performed by the owner only. Never executed by an agent."): 1 decide the author question (Task 25's three options); 2 re-run `scripts/history-scan.sh` and `scripts/public-scan.sh --tree` on a fresh clone: both clean; 3 read `SECURITY.md`, `CODE_OF_CONDUCT.md`, `LICENSE`; 4 repository settings **before** visibility changes: enable private vulnerability reporting, secret scanning and push protection, Dependabot alerts, branch protection on `main` (CI required), disable the wiki; 5 flip visibility (`gh repo edit riseno/context9 --visibility public --accept-visibility-change-consequences`, owner's hands); 6 first release by `docs/RELEASING.md`, dry run then real, owner presses Publish; 7 index the project's own docs (`context9-server library:add riseno/context9`); 8 announce (the owner's text, none drafted here); 9 what to watch for a week (the issue form, `/admin/queue`, OpenRouter, the Cloud bill) and what to do if a secret was found after all (rotate first, then history).
 - `docs/m6/REVIEW-LEDGER.md` and `tests/m6_ledger.rs`: the same shape and test as `tests/ledger.rs`: every item from the M5 deferred list and the first-boot findings (rustfmt CI, Node 26, hostile check 1, `/admin` verbs, `TRUSTED_PROXIES`, HNSW small share, django limit, HSTS not on: the owner's step 6 of GO-LIVE is repeated in LAUNCH.md) names the commit and test that closed it, or an accepted risk.
 - `docs/m6/SUMMARY.md`: what was built per task with evidence, the before/after eval table (all rows from `RESULTS.md`), the Task 5 and README quickstart transcripts, deviations from the brief (the cap reserve, the docs-site scope, the local release rehearsal), what is unverified until the owner acts, and what was deleted and kept in scratch.
