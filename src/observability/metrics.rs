@@ -271,6 +271,20 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
     );
     family(
         &mut out,
+        "context9_query_embed_tokens_today",
+        "gauge",
+        "Tokens query embeddings have spent today (UTC).",
+        one(snapshot.query_embed_tokens),
+    );
+    family(
+        &mut out,
+        "context9_query_embed_token_budget",
+        "gauge",
+        "QUERY_EMBED_TOKENS_PER_DAY, past which queries answer from full text; 0 sets no budget.",
+        one(snapshot.query_embed_token_budget),
+    );
+    family(
+        &mut out,
         "context9_trust_failures",
         "gauge",
         "Libraries the last daily trust recompute could not score.",

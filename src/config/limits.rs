@@ -14,7 +14,7 @@ pub struct Limits {
     #[env("ONDEMAND_PER_KEY_PER_HOUR", default = 30)]
     pub ondemand_key_per_hour: u32,
     /// On-demand lookups everyone together may start a day, besides `ONDEMAND_GLOBAL_PER_HOUR`.
-    #[env("ONDEMAND_GLOBAL_PER_DAY", default = 300)]
+    #[env("ONDEMAND_GLOBAL_PER_DAY", default = 30)]
     pub ondemand_daily_global: u32,
     /// Libraries one user may submit a day.
     #[env("LIMIT_SUBMISSIONS_PER_DAY", default = 5)]
@@ -40,6 +40,14 @@ pub struct Limits {
     /// or an approval that would add one more is turned away. 0 sets no cap.
     #[env("LIBRARY_CAP", default = 0)]
     pub library_cap: u64,
+    /// Of the libraries, those lookups and registry-named submissions added that no operator
+    /// approved: their own share, so they never fill `LIBRARY_CAP` against an approval. 0 sets none.
+    #[env("ONDEMAND_LIBRARY_CAP", default = 100)]
+    pub ondemand_library_cap: u64,
+    /// The tokens query embeddings may spend a day (UTC), after which queries are answered from full
+    /// text; index runs are not counted, so they never wait for it. 0 sets no budget.
+    #[env("QUERY_EMBED_TOKENS_PER_DAY", default = 2_000_000)]
+    pub query_embed_tokens_per_day: u64,
     /// Requests in flight past which an anonymous one is turned away with a 503; one with a key
     /// is let in up to twice this.
     #[env("SHED_MAX_INFLIGHT", default = 64)]

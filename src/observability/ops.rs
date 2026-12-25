@@ -7,6 +7,8 @@ use laravel::db;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use serde::Serialize;
 
+use crate::ai;
+use crate::config::limits::Limits;
 use crate::models::{Library, Submission, SubmissionState};
 use crate::observability::readiness::{self, Check};
 use crate::ondemand::status;
@@ -65,6 +67,9 @@ pub struct Snapshot {
     pub pending_reviews: u64,
     /// The libraries `LIBRARY_CAP` counts.
     pub libraries: u64,
+    /// Tokens query embeddings have spent today, and `QUERY_EMBED_TOKENS_PER_DAY` (0: none).
+    pub query_embed_tokens: u64,
+    pub query_embed_token_budget: u64,
     /// Libraries the last daily trust recompute could not score.
     pub trust_failures: u64,
     /// The `/ready` checks degraded or failing, the embedder's aside, whose state the queries give.
@@ -164,6 +169,8 @@ pub async fn snapshot() -> laravel::Result<Snapshot> {
             .count()
             .await?,
         libraries: Library::counted().await?,
+        query_embed_tokens: ai::query_tokens_today().await?,
+        query_embed_token_budget: Limits::current().query_embed_tokens_per_day,
         trust_failures: cache::get(TRUST_FAILURES).await?.unwrap_or(0),
         degraded_checks,
     })

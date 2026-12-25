@@ -1,5 +1,8 @@
+mod support;
+
 use std::net::{IpAddr, Ipv6Addr};
 
+use app::models::feedback::network_hash;
 use app::models::{Feedback, Library, LibraryOrigin, LibraryState, LibraryVersion, VersionState, feedback};
 use app::retrieval::trust;
 use laravel::db;
@@ -383,5 +386,43 @@ async fn feedback_list_prints_newest_first(app: Application) -> laravel::Result<
         .assert_successful()
         .assert_output_contains("The older note.")
         .assert_output_missing("rated");
+    Ok(())
+}
+
+/// Rows written before M5 hold the client's network as it was; the upgrade hashes them, so one
+/// client's old and new ratings count as one network and the table names none.
+#[laravel::test]
+async fn stored_client_networks_are_hashed_by_the_upgrade(_app: Application) -> laravel::Result<()> {
+    support::seed_demo().await?;
+    let library = Library::query().first_or_fail().await?;
+    let hashed = network_hash("198.51.100.4");
+    for network in ["203.0.113.7", "203.0.113.7", "2001:db8:1::/48", &hashed] {
+        create!(Feedback {
+            library_id: library.id,
+            score: 5,
+            comment: "",
+            client: "api",
+            network,
+        })
+        .await?;
+    }
+
+    db::transaction(async |tx| feedback::hash_stored_networks(tx).await).await?;
+
+    let mut kept: Vec<String> = Feedback::query()
+        .get()
+        .await?
+        .into_iter()
+        .map(|row| row.network)
+        .collect();
+    let mut expected = vec![
+        network_hash("203.0.113.7"),
+        network_hash("203.0.113.7"),
+        network_hash("2001:db8:1::/48"),
+        hashed,
+    ];
+    kept.sort();
+    expected.sort();
+    assert_eq!(kept, expected);
     Ok(())
 }

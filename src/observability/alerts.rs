@@ -22,6 +22,7 @@ pub enum Alert {
     QueriesLexical,
     ReadyDegraded,
     BackupFailed,
+    QueryBudgetLow,
 }
 
 impl Alert {
@@ -36,6 +37,7 @@ impl Alert {
             Self::QueriesLexical => "queries_lexical",
             Self::ReadyDegraded => "ready_degraded",
             Self::BackupFailed => "backup_failed",
+            Self::QueryBudgetLow => "query_budget_low",
         }
     }
 
@@ -52,6 +54,9 @@ impl Alert {
             }
             Self::ReadyDegraded => "/ready reports a check degraded or failing.",
             Self::BackupFailed => "the off-platform backup failed or timed out; the logs have its error.",
+            Self::QueryBudgetLow => {
+                "over 80% of the day's QUERY_EMBED_TOKENS_PER_DAY is spent; past it queries are answered from full text until midnight UTC."
+            }
         }
     }
 }
@@ -80,6 +85,11 @@ pub fn evaluate(snapshot: &Snapshot) -> Vec<Alert> {
             Alert::QueriesLexical,
         ),
         (!snapshot.degraded_checks.is_empty(), Alert::ReadyDegraded),
+        (
+            snapshot.query_embed_token_budget > 0
+                && snapshot.query_embed_tokens.saturating_mul(5) >= snapshot.query_embed_token_budget.saturating_mul(4),
+            Alert::QueryBudgetLow,
+        ),
     ]
     .into_iter()
     .filter_map(|(holds, alert)| holds.then_some(alert))

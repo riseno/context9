@@ -42,9 +42,9 @@ pub enum Mode {
 /// times out or its request goes away.
 pub type EmbedPermit = OwnedSemaphorePermit;
 
-/// A query left unembedded because the embedder is busy or slow.
+/// A query left unembedded because the embedder is busy or slow, or the day's token budget spent.
 #[derive(Debug, thiserror::Error)]
-#[error("the embedder is busy or slow")]
+#[error("the embedder is busy or slow, or the day's token budget is spent")]
 pub struct Shedding;
 
 /// A request the in-flight gate let in, counted until it is dropped.

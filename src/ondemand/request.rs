@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::limits::Limits;
 use crate::config::ondemand::OnDemand;
 use crate::http::guards::{KeyId, current_key};
-use crate::http::middleware::client_network::client_network;
+use crate::http::middleware::client_network::hashed_client_network;
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError};
@@ -220,7 +220,7 @@ async fn spend_quota(config: &OnDemand) -> laravel::Result<Option<Lookup>> {
             per_hour(limits.ondemand_key_per_hour.into()),
         ),
         None => (
-            format!("ondemand:ip:{}", client_network()),
+            format!("ondemand:ip:{}", hashed_client_network()),
             per_hour(config.per_ip_per_hour),
         ),
     };
@@ -263,10 +263,25 @@ async fn pending_cap_reached(config: &OnDemand) -> laravel::Result<bool> {
     Ok(u64::try_from(pending).unwrap_or(0) >= config.max_pending)
 }
 
-/// Whether `LIBRARY_CAP` libraries are held already; never with the cap at 0.
-pub(crate) async fn library_cap_reached() -> laravel::Result<bool> {
+/// Whether a lookup may add no library: `LIBRARY_CAP` are held, or `ONDEMAND_LIBRARY_CAP` of the
+/// lookups' own. A cap of 0 is none.
+async fn no_room_for_a_lookup() -> laravel::Result<bool> {
+    let limits = Limits::current();
+    let full = |cap: u64, held: u64| cap > 0 && held >= cap;
+    Ok(full(limits.library_cap, Library::counted().await?)
+        || full(limits.ondemand_library_cap, Library::counted_on_demand().await?))
+}
+
+/// Whether `LIBRARY_CAP` refuses an approval: the lookups' libraries, capped on their own, are not
+/// counted, so they never fill it against an operator. A cap of 0 is none.
+pub(crate) async fn no_room_for_an_approval() -> laravel::Result<bool> {
     let cap = Limits::current().library_cap;
-    Ok(cap > 0 && Library::counted().await? >= cap)
+    // Two reads, so a library withdrawn between them must not wrap the difference.
+    Ok(cap > 0
+        && Library::counted()
+            .await?
+            .saturating_sub(Library::counted_on_demand().await?)
+            >= cap)
 }
 
 /// The lookup for a library that has a row: its status, or a new run once a failed one is due
@@ -427,7 +442,7 @@ fn rejected(slug: &str, reason: &str) -> Lookup {
 
 async fn start(kind: LibraryKind, target: &str, found_via: FoundVia, config: &OnDemand) -> laravel::Result<Lookup> {
     with_room(config, || async {
-        if library_cap_reached().await? {
+        if no_room_for_a_lookup().await? {
             return Ok(Lookup::Busy);
         }
         let registered = match register::register_on_demand(kind, target, found_via).await {

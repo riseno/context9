@@ -252,7 +252,7 @@ async fn index(run: IndexLibraryVersion, library: &Library, sync: bool, console:
     register::ensure_started(start.await?, sync)?;
     if !sync {
         console.info(format!(
-            "Indexing is queued; run `laravel queue:work --queue=indexing,{ONDEMAND_QUEUE}` to process it."
+            "Indexing is queued; run `laravel queue:work --queue=indexing,default` (and one with `--queue={ONDEMAND_QUEUE}`) to process it."
         ));
         return Ok(());
     }

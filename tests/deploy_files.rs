@@ -331,7 +331,7 @@ fn caddy_reaches_the_server_on_c9_only_whose_subnet_is_trusted() {
 #[test]
 fn no_secret_is_in_the_compose_file_or_the_examples() {
     let assignment = Regex::new(r"^\s*#?\s*([A-Z][A-Z0-9_]*)\s*[=:]\s*(.*)$").unwrap();
-    let secret_name = Regex::new(r"PASSWORD|SECRET|TOKEN|_KEY$|DSN|WEBHOOK_URL").unwrap();
+    let secret_name = Regex::new(r"PASSWORD|SECRET|TOKEN($|_)|_KEY$|DSN|WEBHOOK_URL").unwrap();
     let credentials = Regex::new(r"://[^/@\s:]+:([^@\s]*)@").unwrap();
     let long_run = Regex::new(r"[A-Za-z0-9]{20,}").unwrap();
 
@@ -404,11 +404,15 @@ fn the_cloud_env_example_matches_config_check() {
         ("SESSION_ENCRYPT", "true"),
         ("QUEUE_CONNECTION", "database"),
         ("OPERATOR_GITHUB_IDS", ""),
+        // Off until the client-IP check passes (GO-LIVE).
+        ("ONDEMAND_ENABLED", "false"),
+        ("QUERY_EMBED_TOKENS_PER_DAY", "2000000"),
     ] {
         assert_eq!(cloud.variables.get(name).map(String::as_str), Some(value), "{name}");
     }
 
     assert_eq!(production::problems(cloud.app().config()), Vec::<String>::new());
+    assert_eq!(production::unfinished(cloud.app().config()), Vec::<String>::new());
 }
 
 #[test]

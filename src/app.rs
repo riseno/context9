@@ -1,5 +1,6 @@
 use laravel::auth::social::Provider;
 use laravel::config::ai::Ai;
+use laravel::db::{AssertSqlSafe, DatabaseError, SqlSafeStr};
 use laravel::foundation::ApplicationBuilder;
 use laravel::head::Head;
 use laravel::http::client::Client;
@@ -10,7 +11,7 @@ use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::config::production::Production;
-use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, RATE_LIMITED_TEXT, error_body};
+use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, QUERY_TIMEOUT_TEXT, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{
     HandleInertiaRequests, access_log, add_security_headers, example_middleware, inflight_gate, record_client_network,
     record_route,
@@ -20,6 +21,9 @@ use crate::routes;
 use crate::social::GitHub;
 
 laravel::db::migrations!(fn migrations = "database/migrations");
+
+/// Postgres' `query_canceled`.
+const QUERY_CANCELED: &str = "57014";
 
 pub fn configure() -> ApplicationBuilder {
     let app = application();
@@ -64,6 +68,17 @@ fn application() -> ApplicationBuilder {
         .with_errors(|errors, _| {
             errors.render(|error: &ApiError, _request, status| {
                 Some((status, error_body(error.code(), &error.to_string())))
+            });
+            // The web server's statement timeout: the query was too broad for now, not a fault.
+            errors.render(|error: &DatabaseError, request, _status| {
+                let cancelled = error
+                    .as_server_error()
+                    .is_some_and(|server| server.code.as_deref() == Some(QUERY_CANCELED));
+                (cancelled && request.path().starts_with("/api/")).then(|| {
+                    error_body("timeout", QUERY_TIMEOUT_TEXT)
+                        .with_status(StatusCode::SERVICE_UNAVAILABLE)
+                        .with_header("retry-after", "30")
+                })
             });
             errors.render(|limited: &TooManyAttempts, request, status| match request.path() {
                 "/mcp" => {
@@ -164,6 +179,23 @@ fn with_sentry(app: ApplicationBuilder) -> ApplicationBuilder {
         });
     })
     .booted(|app| async move { app.resolve::<Reporting>().await.map(drop) })
+}
+
+/// Has Postgres cancel any statement of this process past `DB_WEB_STATEMENT_TIMEOUT_MS`, so a
+/// broad query cannot hold the database after its caller gave up. For the web server alone
+/// (`production::serves_web`): migrations, backups and index runs take as long as they take.
+pub fn bound_statements(app: ApplicationBuilder) -> ApplicationBuilder {
+    app.with_config(|config, env| {
+        let milliseconds: u64 = env.get("DB_WEB_STATEMENT_TIMEOUT_MS").unwrap_or(8000);
+        let name = config.database.default.clone();
+        if milliseconds > 0
+            && let Some(connection) = config.database.connections.get_mut(&name)
+        {
+            connection
+                .init_sql
+                .push(AssertSqlSafe(format!("SET statement_timeout = {milliseconds}")).into_sql_str());
+        }
+    })
 }
 
 pub fn create() -> Application {

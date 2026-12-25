@@ -20,7 +20,7 @@ bin=${CONTEXT9_BIN:-context9-server}
 db_port=${DRILL_DB_PORT:-55471}
 http_port=${DRILL_HTTP_PORT:-18171}
 drill=context9-m5-drill-pg
-scratch=${DRILL_DIR:-/tmp/context9-m5-backup}
+scratch=${DRILL_DIR:-${TMPDIR:-/tmp}/context9-restore-drill}
 
 die() { echo "restore-drill: $*" >&2; exit 1; }
 sql() { docker exec "$drill" psql -U postgres -d context9_restore -Atc "$1"; }

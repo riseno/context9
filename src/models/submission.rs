@@ -16,6 +16,9 @@ pub enum SubmissionState {
     Rejected,
     Indexed,
     Failed,
+    /// Approval refused it for the server's policy, or a repository GitHub did not show: not the
+    /// repository's fault, so it may be submitted again.
+    Refused,
 }
 
 /// A repository a signed-in user asked to have indexed.

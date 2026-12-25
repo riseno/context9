@@ -381,6 +381,41 @@ async fn the_library_cap_stops_new_libraries(_app: Application) -> laravel::Resu
     Ok(())
 }
 
+fn sub_capped() -> Application {
+    app::testing::configure()
+        .with_envs([("ONDEMAND_ENABLED", "true"), ("ONDEMAND_LIBRARY_CAP", "1")])
+        .create()
+}
+
+/// Lookups stop at their own share of the libraries, which an operator's do not count against.
+#[laravel::test(app = sub_capped)]
+async fn on_demand_libraries_have_their_own_cap(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with(
+            "registry.npmjs.org/gadget/*",
+            json!({ "repository": "github:acme/gadget" }),
+        )
+        .with(
+            "api.github.com/repos/*",
+            json!({ "stargazers_count": 500, "archived": false, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("*", 404);
+    let _workflows = workflow::fake();
+    Library::factory().create().await?;
+
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    assert_eq!(ondemand::request_by_name("gadget").await?, Lookup::Busy);
+    assert_eq!(Library::counted().await?, 2);
+    Ok(())
+}
+
 async fn pending_on(queue_name: &str) -> laravel::Result<u64> {
     let manager = queue::manager();
     let sizes = manager.sizes(manager.default_connection(), queue_name).await?;

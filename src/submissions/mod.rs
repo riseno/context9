@@ -137,7 +137,7 @@ async fn answered(slug: &str) -> laravel::Result<Option<Submitted>> {
                 reason: latest.reason.unwrap_or_default(),
             })
         }
-        SubmissionState::Indexed | SubmissionState::Failed => None,
+        SubmissionState::Indexed | SubmissionState::Failed | SubmissionState::Refused => None,
     })
 }
 

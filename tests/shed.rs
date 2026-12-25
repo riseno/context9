@@ -2,14 +2,17 @@ mod support;
 
 use std::time::Duration;
 
+use app::ai::{self, Input};
 use app::config::limits::Limits;
 use app::models::{User, api_key};
+use app::observability::{alerts, ops};
 use app::retrieval::shed::{self, Admitted, EmbedPermit, Mode};
 use laravel::db::{self, col};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::json;
 use support::{fake_embeddings, seed_demo, stuck_server};
 
@@ -465,5 +468,82 @@ async fn shed_settings_are_documented(_app: Application) -> laravel::Result<()> 
             "no {mention} in CONTRACT.md's Load shedding"
         );
     }
+    Ok(())
+}
+
+fn budgeted() -> Application {
+    store()
+        .with_env("QUERY_EMBED_TOKENS_PER_DAY", "100")
+        .with_env("METRICS_TOKEN", "metrics-token-of-32-characters-00")
+        .create()
+}
+
+/// An embeddings server that says each request cost `tokens`.
+fn charging(tokens: u64) -> client::HttpFake {
+    client::fake().with("*/embeddings", move |_: &client::Request| {
+        json!({ "data": [{ "index": 0, "embedding": vec![0.1; 768] }],
+                "usage": { "prompt_tokens": tokens, "total_tokens": tokens } })
+    })
+}
+
+async fn budget_alerted() -> laravel::Result<bool> {
+    let alerts = alerts::evaluate(&ops::snapshot().await?);
+    Ok(alerts.iter().any(|alert| alert.rule() == "query_budget_low"))
+}
+
+#[laravel::test(app = budgeted)]
+async fn past_the_days_token_budget_queries_go_lexical_and_indexing_still_embeds(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_time();
+    let http = charging(120);
+    seed_demo().await?;
+
+    assert_eq!(seen(&app.get(query("routing")).await), "200");
+    assert_eq!(seen(&app.get(query("routes")).await), "200 lexical");
+    http.assert_sent_count(1);
+
+    ai::embed(&["a document".to_owned()], Input::Document).await?;
+    http.assert_sent_count(2);
+
+    app.get("/metrics")
+        .token("metrics-token-of-32-characters-00")
+        .await
+        .assert_ok()
+        .assert_see("context9_query_embed_tokens_today 120")
+        .assert_see("context9_query_embed_token_budget 100");
+
+    app.travel(1.day());
+    assert_eq!(seen(&app.get(query("routers")).await), "200", "a new day's budget");
+    Ok(())
+}
+
+#[laravel::test(app = budgeted)]
+async fn the_budget_alerts_at_80_percent(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    seed_demo().await?;
+    {
+        let _http = charging(79);
+        app.get(query("routing")).await.assert_ok();
+    }
+    assert!(!budget_alerted().await?, "79 of 100");
+
+    let _http = charging(1);
+    app.get(query("routes")).await.assert_ok();
+
+    assert!(budget_alerted().await?, "80 of 100");
+    Ok(())
+}
+
+/// A provider that reports no usage is charged an estimate, so the budget still holds.
+#[laravel::test(app = budgeted)]
+async fn unreported_usage_is_estimated(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let _http = fake_embeddings();
+    seed_demo().await?;
+
+    let long = "routing%20".repeat(60);
+    assert_eq!(seen(&app.get(query(&long)).await), "200");
+    assert_eq!(seen(&app.get(query("routes")).await), "200 lexical");
     Ok(())
 }

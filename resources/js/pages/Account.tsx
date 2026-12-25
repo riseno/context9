@@ -9,7 +9,7 @@ interface Key {
     revoked: boolean;
 }
 
-type SubmissionState = 'queued' | 'pending_review' | 'approved' | 'rejected' | 'indexed' | 'failed';
+type SubmissionState = 'queued' | 'pending_review' | 'approved' | 'rejected' | 'indexed' | 'failed' | 'refused';
 
 interface Submission {
     repoUrl: string;
@@ -36,6 +36,7 @@ const SUBMISSION_STATES: Record<SubmissionState, string> = {
     rejected: 'Rejected',
     indexed: 'Indexed',
     failed: 'Failed',
+    refused: 'Refused',
 };
 
 const input = 'rounded-md border border-muted bg-page px-3 py-2';

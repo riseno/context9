@@ -265,6 +265,21 @@ fn requested_dimensions_other_than_the_stored_ones_are_a_problem() {
     );
 }
 
+/// Sign-in needs both values; `config:check` says so, but no process refuses to start over it, as
+/// the OAuth app is made after the first deploy.
+#[laravel::test]
+async fn config_check_wants_the_oauth_values(app: Application) {
+    app.command("config:check")
+        .await
+        .assert_failed()
+        .assert_output_contains("`GITHUB_CLIENT_ID`");
+    assert!(production::refusal(production_app(&[]).config(), &["serve"]).is_empty());
+
+    let both = [("GITHUB_CLIENT_ID", "id"), ("GITHUB_CLIENT_SECRET", "secret")];
+    assert!(production::unfinished(production_app(&both).config()).is_empty());
+    assert_eq!(production::unfinished(production_app(&both[..1]).config()).len(), 1);
+}
+
 #[test]
 fn development_is_never_blocked() {
     for environment in ["local", "testing"] {

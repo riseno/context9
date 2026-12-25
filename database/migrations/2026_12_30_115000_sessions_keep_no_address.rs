@@ -4,12 +4,10 @@ use laravel::db::Transaction;
 /// is "Full client IPs appear in no log line and no table." This clears existing rows and adds a
 /// trigger so the framework's writes keep working and nothing is stored.
 pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
-    // Clear existing data
     tx.query("UPDATE sessions SET ip_address = NULL, user_agent = NULL")
         .statement()
         .await?;
 
-    // Create a function that always returns NULL for these columns
     tx.query(
         "CREATE OR REPLACE FUNCTION sessions_keep_no_address() RETURNS TRIGGER AS $$
          BEGIN
@@ -22,7 +20,6 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     .statement()
     .await?;
 
-    // Drop the trigger if it exists and create it
     tx.query("DROP TRIGGER IF EXISTS sessions_keep_no_address_trigger ON sessions")
         .statement()
         .await?;

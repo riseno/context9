@@ -14,7 +14,8 @@ pub struct Retrieval {
     /// The snippets each ranking, vector and full-text, contributes.
     #[env("RETRIEVAL_CANDIDATES", default = 100)]
     pub candidates: i64,
-    /// Multiplies the score of a snippet in the requested language; 1, and 0 or less, are off.
+    /// Multiplies the score of a snippet in the requested language; 1 or less is off, so the 0.02
+    /// that was added to the score before milestone 5 does not sink those snippets.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 1.15)]
     pub language_boost: f64,
     /// Added, times the share of a snippet's title words the query holds, to its score.
@@ -71,7 +72,7 @@ impl Retrieval {
     }
 }
 
-/// `boost`, or 1 (off) when it is 0 or less, NaN or infinite.
+/// `boost`, or 1 (off) when it is under 1, NaN or infinite.
 fn boost_or_off(boost: f64) -> f64 {
-    if boost.is_finite() && boost > 0.0 { boost } else { 1.0 }
+    if boost.is_finite() && boost > 1.0 { boost } else { 1.0 }
 }

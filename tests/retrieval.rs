@@ -477,17 +477,15 @@ async fn bench_100k(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// `bench_100k`, then again with an HNSW index on the embeddings and pgvector's iterative scan
-/// (pgvector 1.0: `hnsw.iterative_scan` is off, relaxed_order or strict_order, the default), and
-/// the top-50 recall of the index against the exact scan.
+/// The recipe of `docs/COSTS.md`, "HNSW at one million rows", on `bench_100k`'s rows: an index on
+/// the typed expression (the column itself has no dimensions), pgvector's iterative scan, and the
+/// top-50 recall of the index against the exact scan. `query_context` does not order by the
+/// expression, so the vector half alone is timed.
 #[laravel::test]
 #[ignore = "seeds 100k snippets and builds an HNSW index; run with --ignored --nocapture"]
 async fn bench_100k_hnsw(_app: Application) -> laravel::Result<()> {
-    let _http = fake_query_embeddings();
     let version_id = seed_bench().await?;
     let exact = nearest_50(version_id).await?;
-    let (p50, p95, max) = time_bench_queries().await?;
-    println!("bench_100k_hnsw: exact scan p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms over 200 queries");
 
     // A small build memory, in this backend: a 1 GB build ran the 8 GB Docker VM out of memory,
     // and parallel workers need more shared memory than Docker's 64 MB /dev/shm.
@@ -496,30 +494,57 @@ async fn bench_100k_hnsw(_app: Application) -> laravel::Result<()> {
         .statement()
         .await?;
     let started = std::time::Instant::now();
-    db::query!("CREATE INDEX snippets_embedding_hnsw ON snippets USING hnsw (embedding vector_cosine_ops)")
-        .statement()
-        .await?;
+    db::query!(
+        "CREATE INDEX snippets_embedding_hnsw ON snippets
+         USING hnsw ((embedding::vector(768)) vector_cosine_ops) WHERE vector_dims(embedding) = 768"
+    )
+    .statement()
+    .await?;
     let built = started.elapsed().as_secs_f64();
     db::query!("ANALYZE snippets").statement().await?;
     db::query!("SET hnsw.iterative_scan = strict_order").statement().await?;
+    db::query!("SET hnsw.ef_search = 100").statement().await?;
 
-    let approximate = nearest_50(version_id).await?;
+    let query = Vector::from(axis(0));
+    let plan = db::query!(
+        "EXPLAIN SELECT id FROM snippets WHERE library_version_id = {version_id} AND vector_dims(embedding) = 768
+         ORDER BY embedding::vector(768) <=> {query} LIMIT 50"
+    )
+    .select_as::<String>()
+    .await?
+    .join("\n");
+    assert!(plan.contains("snippets_embedding_hnsw"), "{plan}");
+
+    let mut millis = Vec::new();
+    let mut approximate = Vec::new();
+    for index in 0..200 {
+        let query = Vector::from(axis(index % 5));
+        let started = std::time::Instant::now();
+        let ids = db::query!(
+            "SELECT id FROM snippets
+             WHERE library_version_id = {version_id} AND generation = 1 AND vector_dims(embedding) = 768
+             ORDER BY embedding::vector(768) <=> {query} LIMIT 50"
+        )
+        .select_as::<i64>()
+        .await?;
+        millis.push(started.elapsed().as_secs_f64() * 1000.0);
+        if index < 5 {
+            approximate.push(ids);
+        }
+    }
+    millis.sort_by(f64::total_cmp);
     let found: usize = exact
         .iter()
         .zip(&approximate)
         .map(|(exact, approximate)| exact.iter().filter(|id| approximate.contains(id)).count())
         .sum();
-    let (p50, p95, max) = time_bench_queries().await?;
     println!(
-        "bench_100k_hnsw: index built in {built:.1} s; p50 {p50:.1} ms, p95 {p95:.1} ms, max {max:.1} ms over 200 queries; top-50 recall {:.3} over 5 queries",
+        "bench_100k_hnsw: index built in {built:.1} s; vector half p50 {:.1} ms, p95 {:.1} ms, max {:.1} ms over 200 queries; top-50 recall {:.3} over 5 queries",
+        millis[99],
+        millis[189],
+        millis[199],
         found as f64 / 250.0
     );
-
-    db::query!("LOAD 'auto_explain'").statement().await?;
-    db::query!("SET auto_explain.log_min_duration = 0").statement().await?;
-    db::query!("SET auto_explain.log_analyze = on").statement().await?;
-    retrieval::query_context(&request("/acme/bench", "routing middleware"), DEFAULT_TOKEN_BUDGET).await?;
-    db::query!("RESET auto_explain.log_min_duration").statement().await?;
     Ok(())
 }
 

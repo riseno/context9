@@ -1,12 +1,13 @@
 use context9_core::LibraryId;
 use hmac::{Hmac, KeyInit, Mac};
+use laravel::db::Transaction;
 use laravel::model::{create, model};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::Timestamp;
 use sha2::Sha256;
 
 use crate::config::feedback::Feedback as Limits;
-use crate::http::middleware::client_network::client_network;
+use crate::http::middleware::client_network::hashed_client_network;
 use crate::retrieval;
 
 /// An agent's rating of the documentation a library served. Anonymous, and without the query.
@@ -60,8 +61,8 @@ pub enum Recorded {
     },
 }
 
-/// Stores a validated rating of a served library from `client`, within the daily limits of each of
-/// the client's [`networks`]. Control characters in the comment are stored as spaces.
+/// Stores a validated rating of a served library from `client`, within the daily limits of
+/// the client's network. Control characters in the comment are stored as spaces.
 pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
     let Ok(id) = rating.library_id.trim().parse::<LibraryId>() else {
         return Ok(Recorded::NotFound);
@@ -70,23 +71,20 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
         return Ok(Recorded::NotFound);
     };
     let limits = Limits::current();
-    let mut networks = networks();
-    for network in &networks {
-        for (key, per_day) in [
-            (
-                format!("feedback:{network}:{}", library.id),
-                limits.per_library_per_network_per_day,
-            ),
-            (format!("feedback:{network}"), limits.per_network_per_day),
-        ] {
-            if let Err(limited) = rate_limit::attempt(&key, Limit::per_day(per_day.max(1))).await? {
-                return Ok(Recorded::Limited {
-                    retry_after_seconds: limited.retry_after().as_secs().max(1),
-                });
-            }
+    let network = hashed_client_network();
+    for (key, per_day) in [
+        (
+            format!("feedback:{network}:{}", library.id),
+            limits.per_library_per_network_per_day,
+        ),
+        (format!("feedback:{network}"), limits.per_network_per_day),
+    ] {
+        if let Err(limited) = rate_limit::attempt(&key, Limit::per_day(per_day.max(1))).await? {
+            return Ok(Recorded::Limited {
+                retry_after_seconds: limited.retry_after().as_secs().max(1),
+            });
         }
     }
-    let network = network_hash(&networks.pop().unwrap_or_default());
     let comment: String = rating
         .comment
         .chars()
@@ -105,11 +103,6 @@ pub async fn record(rating: Rating, client: &str) -> laravel::Result<Recorded> {
     Ok(Recorded::Yes)
 }
 
-/// The network the client's ratings are limited by: its IPv4 address or IPv6 /48.
-fn networks() -> Vec<String> {
-    vec![client_network()]
-}
-
 /// A network as the table keeps it: its HMAC-SHA256 under `APP_KEY`, hex, so one network's ratings
 /// still group while the table names none, and without the key a guess cannot be checked.
 pub fn network_hash(network: &str) -> String {
@@ -117,4 +110,22 @@ pub fn network_hash(network: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes a key of any length");
     mac.update(network.as_bytes());
     hex::encode(mac.finalize().into_bytes())
+}
+
+/// Replaces each network stored as it was (before milestone 5) by its [`network_hash`], so it
+/// groups with the client's ratings since. A hash is 64 hex digits, which no address is.
+pub async fn hash_stored_networks(tx: &mut Transaction<'_>) -> laravel::Result<()> {
+    let plain = tx
+        .query("SELECT DISTINCT network FROM feedback WHERE network !~ '^[0-9a-f]{64}$'")
+        .select_as::<String>()
+        .await?;
+    for network in plain {
+        let hashed = network_hash(&network);
+        tx.query("UPDATE feedback SET network = $1 WHERE network = $2")
+            .bind(hashed)
+            .bind(network)
+            .statement()
+            .await?;
+    }
+    Ok(())
 }

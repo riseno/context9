@@ -2,7 +2,7 @@ use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit, Quota};
 
-use super::client_network::client_network;
+use super::client_network::hashed_client_network;
 use crate::config::limits::Limits;
 use crate::http::guards::KeyId;
 
@@ -27,7 +27,7 @@ pub async fn throttle_api(request: Request, next: Next) -> laravel::Result<Respo
 pub async fn spend_as_network(request: &Request) -> laravel::Result<Quota> {
     spend(
         request,
-        &format!("net:{}", client_network()),
+        &format!("net:{}", hashed_client_network()),
         Limits::current().anon_per_minute,
     )
     .await

@@ -10,11 +10,14 @@ use crate::config::ondemand::OnDemand;
 use crate::ingest::pipeline;
 use crate::ingest::register::{self, RegisterError, Repo};
 use crate::models::{
-    FoundVia, Library, LibraryKind, LibraryOrigin, LibraryVersion, Submission, SubmissionState, Takedown, User,
-    VersionState, takedown,
+    FoundVia, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, Takedown,
+    User, VersionState, takedown,
 };
 use crate::ondemand::request::{self, Lookup, NOT_ALLOWED};
 use crate::workflows::IndexLibraryVersion;
+
+/// Why approval refuses a repository whose library an operator or a check withdrew.
+const DISALLOWED: &str = "the library is disallowed on this server, so nothing was queued";
 
 /// Why an operator's action changed nothing, or (`Checks`) only rejected the submission.
 #[derive(Debug, thiserror::Error, Status)]
@@ -32,7 +35,8 @@ pub enum Refused {
     #[error("{0}")]
     #[status(422)]
     Checks(String),
-    /// `LIBRARY_CAP` libraries are held, so a new one is not registered; the submission stays waiting.
+    /// `LIBRARY_CAP` libraries are held, lookups' own aside, so a new one is not registered; the
+    /// submission stays waiting.
     #[error("The server holds as many libraries as LIBRARY_CAP allows: raise it, or take one down, first.")]
     #[status(409)]
     Full,
@@ -47,7 +51,9 @@ pub enum Refused {
 /// licence it names that is not OSI-approved). A licence GitHub names none for is the clone's to
 /// show, as for every on-demand library, so the first run refuses a repository without one; a
 /// repository off GitHub is asked nothing before its clone. A refusal rejects the submission with
-/// its reason. `reason` is kept on the submission, which its submitter sees. Returns the library ID.
+/// its reason, or marks it `refused` when the reason is not the repository's own
+/// ([`validate::lasting`]), so it can be submitted again. `reason` is kept on the submission, which
+/// its submitter sees. Returns the library ID.
 pub async fn approve(operator: &User, submission_id: u64, reason: &str) -> laravel::Result<String> {
     let mut submission = waiting(submission_id).await?;
     let repo = register::parse_repo(&submission.repo_url).map_err(|error| Refused::Checks(error.to_string()))?;
@@ -71,7 +77,11 @@ pub async fn approve(operator: &User, submission_id: u64, reason: &str) -> larav
             Ok(submission.slug)
         }
         Err(refusal) => {
-            review(&mut submission, operator, SubmissionState::Rejected, &refusal, None).await?;
+            let state = match validate::lasting(&refusal) {
+                true => SubmissionState::Rejected,
+                false => SubmissionState::Refused,
+            };
+            review(&mut submission, operator, state, &refusal, None).await?;
             audit(operator, "approve_refused", &subject, reason);
             Err(Refused::Checks(refusal).into())
         }
@@ -98,7 +108,8 @@ async fn refusal(repo: &Repo) -> laravel::Result<Option<String>> {
 /// The repository as an on-demand library found by a search, its first run queued on `ondemand`,
 /// or why it cannot be registered.
 async fn registered(repo: &Repo) -> laravel::Result<Result<Library, String>> {
-    if request::library_cap_reached().await? && Library::first_where(Library::slug.eq(&repo.slug)).await?.is_none() {
+    if request::no_room_for_an_approval().await? && Library::first_where(Library::slug.eq(&repo.slug)).await?.is_none()
+    {
         return Err(Refused::Full.into());
     }
     match register::register_on_demand(LibraryKind::Git, &repo.url, FoundVia::Search).await {
@@ -108,11 +119,15 @@ async fn registered(repo: &Repo) -> laravel::Result<Result<Library, String>> {
                 .await?;
             Ok(Ok(registered.library))
         }
-        // Added meanwhile, by a lookup or an operator: the submission follows that library.
-        Err(RegisterError::Exists(slug)) => Ok(Ok(Library::query()
-            .filter(Library::slug.eq(&slug))
-            .first_or_fail()
-            .await?)),
+        // Added meanwhile, by a lookup or an operator: the submission follows that library, unless
+        // it is disallowed, when nothing would index it.
+        Err(RegisterError::Exists(slug)) => {
+            let library = Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await?;
+            Ok(match library.state {
+                LibraryState::Disallowed => Err(DISALLOWED.to_owned()),
+                _ => Ok(library),
+            })
+        }
         Err(RegisterError::Invalid(refusal)) => Ok(Err(refusal)),
         Err(RegisterError::Other(error)) => Err(error),
     }
@@ -185,6 +200,9 @@ async fn review(
 /// which its status answers. The owner's `disallow` is dropped from the config, so the library is
 /// [`withdrawn`](pipeline::withdrawn) and no run indexes it, whatever the owner's config says next.
 async fn withdraw(slug: &str, reason: &str) -> laravel::Result<Library> {
+    // Deleting a large library's snippets, or waiting on a run that holds its row, may outlast the
+    // web server's statement timeout.
+    db::query!("SET LOCAL statement_timeout = 0").statement().await?;
     // Locked first, as `pipeline::finalize` locks it.
     let mut library = Library::query()
         .filter(Library::slug.eq(slug))

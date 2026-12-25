@@ -1,6 +1,7 @@
 //! Embeddings through the framework's AI providers. What stays ours: the task prefixes (the
 //! framework's document and query hints only reach Gemini and Nova), the dimension check, the wall
-//! time of every call, and a short cache of query vectors. The framework client does not retry:
+//! time of every call, the day's token budget for queries, and a short cache of query vectors. The
+//! framework client does not retry:
 //! indexing relies on the workflow step's retries, and a failed query embedding leaves the query
 //! to full text.
 
@@ -9,6 +10,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use laravel::ai::ProviderError;
+use laravel::cache;
 use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
 use laravel::container::singleton;
@@ -19,6 +21,7 @@ use laravel::time::{SignedDuration, Timestamp, ToSpan};
 use sha2::{Digest, Sha256};
 
 use crate::config::embeddings::Embeddings;
+use crate::config::limits::Limits;
 use crate::observability::metrics::{DOCUMENT_EMBEDS, QUERY_EMBEDS};
 use crate::retrieval::shed::{self, Mode, Shedding};
 
@@ -79,22 +82,49 @@ pub fn lift_request_timeout(request: PendingRequest) -> PendingRequest {
 /// One vector per text, in order, requested `EMBEDDINGS_BATCH_SIZE` texts at a time. Prefixes
 /// each text by `input`; errors when a vector is not `EMBEDDINGS_DIMENSIONS` long. Every call's
 /// wall time and failure is counted in `observability::metrics`, by `input`, and a query's wall
-/// time also in the shed's p95.
+/// time also in the shed's p95 and its tokens against the day's budget.
 pub async fn embed(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
     let started = Instant::now();
-    let embedded = send(texts, input).await;
+    let sent = send(texts, input).await;
     let elapsed = started.elapsed();
     match input {
-        Input::Document => DOCUMENT_EMBEDS.record(elapsed, embedded.is_err()),
+        Input::Document => DOCUMENT_EMBEDS.record(elapsed, sent.is_err()),
         Input::Query => {
-            QUERY_EMBEDS.record(elapsed, embedded.is_err());
+            QUERY_EMBEDS.record(elapsed, sent.is_err());
             shed::record_embed(elapsed).await?;
+            charge_query(texts, sent.as_ref().map_or(0, |(_, tokens)| *tokens)).await?;
         }
     }
-    embedded
+    sent.map(|(vectors, _)| vectors)
 }
 
-async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
+/// The tokens query embeddings have spent today, in the cache every server shares.
+pub async fn query_tokens_today() -> laravel::Result<u64> {
+    Ok(cache::get(&spent_key()).await?.unwrap_or(0))
+}
+
+fn spent_key() -> String {
+    format!("embed:query_tokens:{}", laravel::time::today())
+}
+
+/// Adds what a query embedding cost to the day's count: what the provider reports, else (none
+/// reported, or a failed call that may still be billed) a token for every 3 bytes sent.
+async fn charge_query(texts: &[String], reported: u64) -> laravel::Result<()> {
+    let tokens = match reported {
+        0 => texts.iter().map(|text| text.len().div_ceil(3) as u64).sum(),
+        tokens => tokens,
+    };
+    let tokens = i64::try_from(tokens).unwrap_or(i64::MAX);
+    cache::increment_or_add(&spent_key(), tokens, 2.days()).await?;
+    Ok(())
+}
+
+async fn budget_spent() -> laravel::Result<bool> {
+    let budget = Limits::current().query_embed_tokens_per_day;
+    Ok(budget > 0 && query_tokens_today().await? >= budget)
+}
+
+async fn send(texts: &[String], input: Input) -> laravel::Result<(Vec<Vector>, u64)> {
     let config = Embeddings::current();
     let prefix = match input {
         Input::Document => &config.document_prefix,
@@ -120,7 +150,8 @@ async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
         input_tokens = response.usage.input_tokens,
         "embedded"
     );
-    response
+    let tokens = response.usage.input_tokens;
+    let vectors = response
         .embeddings
         .into_iter()
         .map(|embedding| match embedding.dimensions() {
@@ -130,13 +161,15 @@ async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
                 config.dimensions, config.model
             ))),
         })
-        .collect()
+        .collect::<laravel::Result<_>>()?;
+    Ok((vectors, tokens))
 }
 
 /// The query's vector, the one embedded for the same query in the last
 /// `EMBEDDINGS_QUERY_CACHE_SECONDS` if any: agents ask the same question again, and a hosted
 /// embedding costs a network round trip. A new one needs one of the shed's permits for the call,
-/// and none is asked for while queries are shed: the error is then [`shed::Shedding`]. Either way
+/// and none is asked for while queries are shed or past `QUERY_EMBED_TOKENS_PER_DAY`: the error is
+/// then [`shed::Shedding`]. Either way
 /// the query is counted (`shed::count_query`).
 pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
     let vector = query_vector(query).await;
@@ -154,7 +187,7 @@ async fn query_vector(query: &str) -> laravel::Result<Vector> {
     if let Some(vector) = cache.get(&key, ttl) {
         return Ok(vector);
     }
-    if shed::mode().await? == Mode::Lexical {
+    if shed::mode().await? == Mode::Lexical || budget_spent().await? {
         return Err(Shedding.into());
     }
     let permit = shed::embed_permit().await?.ok_or(Shedding)?;

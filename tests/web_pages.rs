@@ -132,7 +132,7 @@ async fn shared_props_hide_everything_but_the_login(app: Application) -> laravel
 /// Every web response sets the session and XSRF cookies, so no shared cache may keep one, and a
 /// guest's browser asks again before each reuse, so a notice or a login shows at once.
 #[laravel::test]
-async fn a_guests_home_is_private_and_revalidated(app: Application) -> laravel::Result<()> {
+async fn home_is_private_and_revalidated(app: Application) -> laravel::Result<()> {
     app.get("/")
         .await
         .assert_ok()
@@ -144,7 +144,7 @@ async fn a_guests_home_is_private_and_revalidated(app: Application) -> laravel::
         .acting_as(&user)
         .await
         .assert_ok()
-        .assert_header_missing("cache-control");
+        .assert_header("cache-control", "private, no-cache");
     Ok(())
 }
 

@@ -168,7 +168,8 @@ async fn a_language_boost_of_zero_is_off(_app: Application) -> laravel::Result<(
         tuned(&request("routes", Some("Rust")), &tuning).await?,
         tuned(&request("routes", None), &tuning).await?
     );
-    for value in ["0", "-1"] {
+    // Nor is 0.02, the value an environment kept from when the boost was added to the score.
+    for value in ["0", "-1", "0.02"] {
         tuning.set("language_boost", value).expect("language_boost");
         assert_eq!(tuning.language_boost, 1.0, "{value}");
     }

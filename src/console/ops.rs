@@ -6,7 +6,9 @@ use crate::observability::{alerts, backup, ops};
 /// List what makes the environment unsafe to host; exits 1 while anything is listed.
 #[command("config:check")]
 pub async fn check(console: &mut Console) -> u8 {
-    let problems = production::problems(&laravel::config());
+    let config = laravel::config();
+    let mut problems = production::problems(&config);
+    problems.extend(production::unfinished(&config));
     for problem in &problems {
         console.line(problem);
     }

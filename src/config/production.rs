@@ -3,6 +3,7 @@ use std::net::IpAddr;
 
 use laravel::config::database::Source;
 use laravel::config::session::Driver;
+use laravel::config::social::Social;
 use laravel::config::{Config, Section};
 use laravel::cookie::SameSite;
 
@@ -196,12 +197,8 @@ pub fn problems(config: &Config) -> Vec<String> {
 /// The problems that stop this process from starting: the server, the queue worker or the
 /// scheduler in production. Every other command, `config:check` and `migrate` among them, runs.
 pub fn refusal(config: &Config, arguments: &[impl AsRef<str>]) -> Vec<String> {
-    let command = arguments
-        .iter()
-        .map(AsRef::as_ref)
-        .find(|argument| !argument.starts_with('-'));
-    let keeps_running =
-        command.is_none_or(|command| matches!(command, "serve" | "queue:work" | "schedule:work" | "schedule:run"));
+    let keeps_running = command(arguments)
+        .is_none_or(|command| matches!(command, "serve" | "queue:work" | "schedule:work" | "schedule:run"));
     if config.app.env.is_production() && keeps_running {
         problems(config)
     } else {
@@ -234,5 +231,30 @@ fn is_address_or_network(proxy: &str) -> bool {
         (Ok(IpAddr::V4(_)), Ok(bits)) => bits <= 32,
         (Ok(IpAddr::V6(_)), Ok(bits)) => bits <= 128,
         _ => false,
+    }
+}
+
+/// Whether the arguments run the web server, the one process with a statement timeout.
+pub fn serves_web(arguments: &[impl AsRef<str>]) -> bool {
+    command(arguments).is_none_or(|command| command == "serve")
+}
+
+fn command(arguments: &[impl AsRef<str>]) -> Option<&str> {
+    arguments
+        .iter()
+        .map(AsRef::as_ref)
+        .find(|argument| !argument.starts_with('-'))
+}
+
+/// What a hosted server still lacks without being unsafe: `config:check` lists it, and no process
+/// refuses to start over it, as the GitHub OAuth app is made once the server has a domain.
+pub fn unfinished(config: &Config) -> Vec<String> {
+    match config.section::<Social>().client("github") {
+        Some(github) if !github.client_id.trim().is_empty() && !github.client_secret.trim().is_empty() => Vec::new(),
+        _ => vec![
+            "`GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are not both set: nobody can sign in, so there are no API \
+             keys, submissions or operator pages; set both from the GitHub OAuth app."
+                .to_owned(),
+        ],
     }
 }

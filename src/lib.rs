@@ -21,4 +21,4 @@ pub mod submissions;
 pub mod testing;
 pub mod workflows;
 
-pub use app::{configure, create};
+pub use app::{bound_statements, configure, create};

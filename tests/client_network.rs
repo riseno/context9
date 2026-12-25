@@ -72,6 +72,18 @@ async fn the_cloudflare_fallback_skips_an_edge_hop(app: Application) {
     response.assert_ok().assert_see_text("198.51.100.7");
 }
 
+/// Workers' subrequests come from `2a06:98c0::/29`: trusted, a Worker could name any client.
+#[laravel::test(app = on_cloud_with_the_fallback)]
+async fn the_fallback_does_not_believe_a_workers_address(app: Application) {
+    let response = app
+        .get("/test-network")
+        .with_ip([10, 0, 3, 7])
+        .header("x-forwarded-for", "9.9.9.9, 2a06:98c0:3600::103")
+        .await;
+
+    response.assert_ok().assert_see_text("2a06:98c0:3600::/48");
+}
+
 #[laravel::test(app = app_with_test_route)]
 async fn forwarded_for_is_ignored_when_no_proxy_is_trusted(app: Application) {
     let response = app

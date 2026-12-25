@@ -3,11 +3,14 @@ use std::net::Ipv6Addr;
 use app::config::limits::Limits;
 use app::config::ondemand::OnDemand;
 use app::http::handlers::RATE_LIMITED_TEXT;
+use app::models::feedback::network_hash;
 use app::models::{User, api_key};
+use laravel::db;
 use laravel::http::client;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 const SEARCH: &str = "/api/v2/libs/search?libraryName=demo&query=routing";
 const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
@@ -33,8 +36,12 @@ async fn keys(count: usize) -> laravel::Result<Vec<String>> {
     Ok(keys)
 }
 
+/// The day's cap at 300, above the per-key and hourly counts these tests meet.
 fn on_demand() -> Application {
-    app::testing::configure().with_env("ONDEMAND_ENABLED", "true").create()
+    app::testing::configure()
+        .with_env("ONDEMAND_ENABLED", "true")
+        .with_env("ONDEMAND_GLOBAL_PER_DAY", "300")
+        .create()
 }
 
 /// A search for a name nobody has looked up, which is one on-demand lookup.
@@ -236,6 +243,7 @@ fn on_demand_without_the_hourly_cap() -> Application {
     app::testing::configure()
         .with_env("ONDEMAND_ENABLED", "true")
         .with_env("ONDEMAND_GLOBAL_PER_HOUR", "1000")
+        .with_env("ONDEMAND_GLOBAL_PER_DAY", "300")
         .create()
 }
 
@@ -277,6 +285,41 @@ async fn a_key_spends_its_own_ondemand_quota_not_its_networks(app: Application) 
         look_up(&app, &format!("anonymous-{i}"), None).await.assert_ok();
     }
     look_up(&app, "anonymous-10", None).await.assert_too_many_requests();
+    Ok(())
+}
+
+/// The launch defaults: what a hostile day of lookups can register.
+#[laravel::test]
+async fn on_demand_is_narrow_by_default(_app: Application) {
+    let limits = Limits::current();
+    assert_eq!((limits.ondemand_daily_global, limits.ondemand_library_cap), (30, 100));
+}
+
+fn on_the_database_store() -> Application {
+    app::testing::configure().with_env("CACHE_STORE", "database").create()
+}
+
+/// Where the framework's rate limiter keeps `key`'s count: an unkeyed hash, which for an IPv4
+/// address alone a database copy could search.
+fn bucket(key: &str) -> String {
+    format!("rate_limit:{}", hex::encode(&Sha256::digest(key)[..16]))
+}
+
+#[laravel::test(app = on_the_database_store)]
+async fn rate_limit_buckets_are_keyed_with_a_secret(app: Application) -> laravel::Result<()> {
+    app.get(SEARCH).with_ip(HOME).await.assert_ok();
+    app.get("/about").with_ip(HOME).await.assert_ok();
+    app.get("/auth/github/redirect").with_ip(HOME).await;
+
+    let kept = db::query!("SELECT key FROM cache").select_as::<String>().await?;
+    let held = |key: String| kept.iter().any(|stored| stored.ends_with(&bucket(&key)));
+    let hashed = network_hash("203.0.113.7");
+    assert!(held(format!("api:search|net:{hashed}")), "{kept:?}");
+    assert!(!held("api:search|net:203.0.113.7".to_owned()));
+    assert!(kept.iter().filter(|key| key.contains("rate_limit:")).count() >= 3);
+    for plain in ["pages|net:203.0.113.7", "auth|net:203.0.113.7"] {
+        assert!(!held(plain.to_owned()), "{plain}");
+    }
     Ok(())
 }
 

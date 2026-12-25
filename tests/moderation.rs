@@ -158,6 +158,97 @@ async fn the_library_cap_stops_an_approval(app: Application) -> laravel::Result<
     Ok(())
 }
 
+fn moderated_with_a_full_on_demand_share() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("OPERATOR_GITHUB_IDS", "4242"),
+            ("ONDEMAND_ENABLED", "true"),
+            ("QUEUE_CONNECTION", "database"),
+            ("LIBRARY_CAP", "2"),
+            ("ONDEMAND_LIBRARY_CAP", "1"),
+        ])
+        .create()
+}
+
+/// Lookups' libraries never fill the cap against an approval, and an approved one leaves their share.
+#[laravel::test(app = moderated_with_a_full_on_demand_share)]
+async fn on_demand_libraries_never_refuse_an_approval(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(5, Some("MIT"))), ("gadget", github(5, Some("MIT")))]);
+    let (_, key) = member().await?;
+    let operator = operator().await?;
+    for name in ["widget", "gadget"] {
+        submit(&app, &key, &format!("https://github.com/acme/{name}")).await;
+    }
+    create!(Library::factory() { origin: LibraryOrigin::OnDemand }).await?;
+    create!(Library::factory() { origin: LibraryOrigin::OnDemand }).await?;
+
+    approve(&app, &operator, "/acme/widget").await?.assert_ok();
+    approve(&app, &operator, "/acme/gadget").await?.assert_ok();
+
+    assert_eq!(Library::counted().await?, 4);
+    assert_eq!(Library::counted_on_demand().await?, 2);
+    Ok(())
+}
+
+fn moderated_denying() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("OPERATOR_GITHUB_IDS", "4242"),
+            ("QUEUE_CONNECTION", "database"),
+            ("ONDEMAND_DENY", "/acme/*"),
+        ])
+        .create()
+}
+
+/// A refusal that is the server's policy, or a repository GitHub may show later, is not the
+/// repository's: it is not kept as a rejection, so the repository can be submitted again.
+#[laravel::test(app = moderated_denying)]
+async fn a_policy_or_not_found_refusal_is_not_a_rejection(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[]);
+    let (user, key) = member().await?;
+    let operator = operator().await?;
+    let submission = create!(Submission {
+        user_id: user.id,
+        repo_url: "https://github.com/acme/widget",
+        slug: "/acme/widget",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+
+    approve(&app, &operator, "/acme/widget").await?.assert_status(422);
+
+    let refused = Submission::find(submission.id).await?.expect("kept");
+    assert_eq!(refused.state, SubmissionState::Refused);
+    let again = submit(&app, &key, "https://github.com/acme/widget").await;
+    assert_eq!(
+        again.json()["message"],
+        "it is not allowed on this server",
+        "checked anew"
+    );
+    Ok(())
+}
+
+#[laravel::test(app = moderated)]
+async fn approving_a_disallowed_library_says_so(app: Application) -> laravel::Result<()> {
+    let _http = on_github(&[("widget", github(5, Some("MIT")))]);
+    let (_, key) = member().await?;
+    let operator = operator().await?;
+    submit(&app, &key, "https://github.com/acme/widget").await;
+    create!(Library::factory() {
+        slug: "/acme/widget",
+        repo_url: "https://github.com/acme/widget",
+        state: LibraryState::Disallowed,
+    })
+    .await?;
+
+    let response = approve(&app, &operator, "/acme/widget").await?;
+
+    response.assert_status(422).assert_see("disallowed");
+    assert_eq!(pending("/acme/widget").await?.state, SubmissionState::Rejected);
+    assert_eq!(queued_on().await?, Vec::<String>::new());
+    Ok(())
+}
+
 /// A 5-star repository waits for review; approval indexes it, a repository with no licence is
 /// still refused by its first run, and one whose licence GitHub now names as non-OSI is refused
 /// at approval: only the star floor is waived.

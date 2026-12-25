@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use super::PRIVATE_NO_CACHE;
 use crate::config::limits::Limits;
-use crate::http::middleware::client_network::client_network;
-use crate::models::{User, api_key};
+use crate::http::middleware::client_network::hashed_client_network;
+use crate::models::api_key;
 
 const POLICY: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/TAKEDOWN.md"));
 
@@ -19,7 +19,7 @@ const POLICY: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/TAK
 pub async fn throttle_pages(request: Request, next: Next) -> laravel::Result<Response> {
     Throttle::per_minute(120)
         .bucket("pages")
-        .by(format!("net:{}", client_network()))
+        .by(format!("net:{}", hashed_client_network()))
         .handle(request, next)
         .await
 }
@@ -40,16 +40,13 @@ struct Client {
 }
 
 /// `GET /`: what is served, a search, and how to connect each client. Every web response sets the
-/// session and XSRF cookies, so only a guest's own browser may keep it, and only to revalidate: a
-/// kept copy would hide a notice flashed for this page and the login a guest has since made.
-pub async fn home(user: Option<Authenticated<User>>) -> laravel::Result<Page> {
+/// session and XSRF cookies, so only the visitor's own browser may keep it, and only to revalidate:
+/// a kept copy would hide a notice flashed for this page and a login or logout since.
+pub async fn home() -> laravel::Result<Page> {
     let stats = cache::remember("pages:stats", 5.minutes(), served).await?;
     let page = inertia::render("Home", props! { stats, clients => clients() });
 
-    Ok(match user {
-        None => page.with_header("cache-control", PRIVATE_NO_CACHE),
-        Some(_) => page,
-    })
+    Ok(page.with_header("cache-control", PRIVATE_NO_CACHE))
 }
 
 /// `GET /about`, with the per-minute limits this server counts.

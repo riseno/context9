@@ -8,7 +8,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use super::account;
-use crate::http::middleware::client_network::client_network;
+use crate::http::middleware::client_network::hashed_client_network;
 use crate::models::User;
 
 /// 10 a minute per client network, as every other limit counts, so the /64s of one IPv6 /48
@@ -17,7 +17,7 @@ use crate::models::User;
 pub async fn throttle_logins(request: Request, next: Next) -> laravel::Result<Response> {
     Throttle::per_minute(10)
         .bucket("auth")
-        .by(format!("net:{}", client_network()))
+        .by(format!("net:{}", hashed_client_network()))
         .handle(request, next)
         .await
 }

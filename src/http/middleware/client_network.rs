@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use serde_json::Value;
 
 use crate::http::guards::KEY_ID;
+use crate::models::feedback::network_hash;
 
 /// Puts the caller's network (an IPv4 address or an IPv6 /48) in the context for the limits,
 /// hidden from log lines. Reads no body, so `/mcp` still parses its own.
@@ -31,6 +32,12 @@ const CLIENT_NET: &str = "client_net";
 /// The caller's network, as `record_client_network` stored it.
 pub fn client_network() -> String {
     context::get_hidden::<String>(CLIENT_NET).unwrap_or_else(|| "unknown".to_owned())
+}
+
+/// The caller's network as anything kept names it, a rate limit's count among them: its keyed
+/// hash, as the framework's own hash of a key would let an IPv4 address be searched for.
+pub fn hashed_client_network() -> String {
+    network_hash(&client_network())
 }
 
 /// Runs `work` with the caller's network and key out of the context, and puts them back after:

@@ -1061,7 +1061,7 @@ async fn alerts_yml_is_valid_yaml_and_names_only_exported_metrics(app: Applicati
     let rules: Vec<Rule> = rules.groups.into_iter().flat_map(|group| group.rules).collect();
     assert_eq!(
         rules.len(),
-        6,
+        7,
         "{:?}",
         rules.iter().map(|rule| &rule.alert).collect::<Vec<_>>()
     );

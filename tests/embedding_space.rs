@@ -33,7 +33,7 @@ mod config {
 #[allow(dead_code, reason = "the test runs the backfill alone")]
 mod embedding_space;
 
-/// The hosted profile: OpenRouter's qwen3-embedding-8b shortened to 1024 dimensions, with the prefixes unset.
+/// The hosted profile: OpenRouter's qwen3-embedding-8b shortened to 1024 dimensions.
 const QWEN: [(&str, &str); 5] = [
     ("EMBEDDINGS_MODEL", "qwen/qwen3-embedding-8b"),
     ("EMBEDDINGS_DIMENSIONS", "1024"),

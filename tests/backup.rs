@@ -153,3 +153,57 @@ fn the_scripts_parse_and_never_trace() {
         );
     }
 }
+
+/// Runs the real script with stand-ins for `pg_dump`, `gpg` and `curl`: the database password
+/// reaches `pg_dump` in its environment, decoded, and never on the command line.
+#[test]
+fn the_database_password_stays_off_pg_dumps_command_line() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = std::env::temp_dir().join(format!("context9-backup-argv-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let seen = dir.join("seen");
+    for (tool, script) in [
+        (
+            "pg_dump",
+            "printf 'argv %s\\nPGPASSWORD %s\\n' \"$*\" \"$PGPASSWORD\" > \"$SEEN\"; \
+             for last; do [ \"$previous\" = --file ] && : > \"$last\"; previous=$last; done",
+        ),
+        (
+            "gpg",
+            "case \"$*\" in *--list-keys*) echo fpr:::::::::ABC:;; *--encrypt*) \
+             for last; do [ \"$previous\" = --output ] && out=$last; previous=$last; done; cat \"$last\" > \"$out\";; esac",
+        ),
+        ("curl", ":"),
+    ] {
+        let path = dir.join(tool);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect(tool);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect(tool);
+    }
+    let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
+
+    let ran = std::process::Command::new("sh")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/deploy/backup.sh"))
+        .env_clear()
+        .env("PATH", path)
+        .env("TMPDIR", &dir)
+        .env("SEEN", &seen)
+        .env(
+            "DATABASE_URL",
+            "postgres://app:s%40cr%2Ft%25@db.internal:5432/context9?sslmode=require",
+        )
+        .envs(["BACKUP_S3_ENDPOINT", "BACKUP_S3_BUCKET", "BACKUP_S3_ACCESS_KEY_ID"].map(|name| (name, "x")))
+        .envs(["BACKUP_S3_SECRET_ACCESS_KEY", "BACKUP_GPG_PUBLIC_KEY"].map(|name| (name, "x")))
+        .output()
+        .expect("sh");
+
+    let seen = std::fs::read_to_string(&seen).unwrap_or_default();
+    std::fs::remove_dir_all(&dir).expect("removed");
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    assert!(
+        seen.contains("postgres://app@db.internal:5432/context9?sslmode=require\n"),
+        "{seen}"
+    );
+    assert!(seen.contains("PGPASSWORD s@cr/t%\n"), "{seen}");
+    assert!(!seen.contains("s%40cr"), "{seen}");
+}

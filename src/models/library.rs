@@ -119,6 +119,19 @@ impl Library {
                 .unwrap_or(0),
         )
     }
+
+    /// The [`counted`](Self::counted) ones that `ONDEMAND_LIBRARY_CAP` counts: added by a lookup,
+    /// or a submission queued as one, and never approved by an operator.
+    pub async fn counted_on_demand() -> laravel::Result<u64> {
+        Ok(db::query!(
+            "SELECT count(*) FROM libraries l
+             WHERE l.origin = 'on_demand' AND l.state NOT IN ('disallowed', 'redirect')
+               AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.library_id = l.id AND s.reviewed_at IS NOT NULL)"
+        )
+        .scalar::<u64>()
+        .await?
+        .unwrap_or(0))
+    }
 }
 
 #[factory(Library)]
