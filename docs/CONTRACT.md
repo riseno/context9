@@ -202,6 +202,26 @@ X-RateLimit-Remaining: 599
 
 Past the limit the answer is `429` with `Retry-After`, the body of [Errors](#errors) (`rate_limited`), or for `/mcp` the JSON-RPC error `-32004` with the same message.
 
+## Caching
+
+`GET /v2/context` and `GET /v2/libs/search` keep their answers in the cache store (`CACHE_STORE`: the database on Laravel Cloud and in the self-hosted profile, shared by every instance) and answer the same question again from it, embedding nothing. A call answered from the cache is still counted against its caller's [limits](#limits) first.
+
+- A context answer is kept for `CACHE_RESPONSE_SECONDS` (3600; 0 keeps none) by the library ID asked for, the version served and its generation, the query (lowercased, its whitespace collapsed), `language`, the version asked for, `type` and the token budget. A re-index serves a new generation, whose first answer is made afresh. The library is resolved before the cache is read, so a library taken down, disallowed or moved is never answered from it.
+- A search answer is kept for 60 seconds by `libraryName` and `query`, and no longer than until a library changes (added, moved, taken down, scored again).
+- Only `200` answers are kept: never a `202`, `429`, `503` or `404`, nothing about a library that has nothing served, no context answer ranked by full text alone because the query embedding failed (the next call may rank better), and a search answer only when no on-demand lookup took part in it.
+- At most `CACHE_RESPONSE_MAX_ENTRIES` (5000) answers are kept, whatever the store; a new one may take the place of an older one. The store prunes expired ones (the database store about once an hour, or at once with `cache:prune`).
+
+A kept answer carries `ETag`, the SHA-256 of its body, and `Cache-Control: private, max-age=300`: the client may reuse it for 5 minutes, and no shared cache may keep it, as a takedown or a re-index could not reach that copy. A request whose `If-None-Match` names the ETag (or `*`) is answered `304 Not Modified`, without a body. An answer that is not kept carries neither header.
+
+```
+GET /api/v2/context?libraryId=/pinojs/pino&query=redact
+
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=utf-8
+ETag: "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"
+Cache-Control: private, max-age=300
+```
+
 ## Unknown libraries (on-demand)
 
 With `ONDEMAND_ENABLED=true`, a lookup of a library context9 has never seen queues it instead of answering not found ([QUICKSTART](QUICKSTART.md#on-demand-libraries) lists the settings and gates). Nothing is cloned during the call: the answer says the library is being indexed, and later lookups report its state without starting anything or spending quota.

@@ -38,6 +38,8 @@ pub struct ContextAnswer {
     pub served: String,
     pub status: VersionStatus,
     pub indexed_at: Option<Timestamp>,
+    /// Ranked by full text alone because the query embedding failed: a later call may rank better.
+    pub degraded: bool,
 }
 
 /// How the served version relates to the requested one.
@@ -72,12 +74,8 @@ pub async fn query_or_request(request: &ContextRequest, token_budget: u32) -> la
     })
 }
 
-/// The served generation's snippets that best answer the query, fused from vector and full-text
-/// rankings (full text alone without a query vector, or for a version embedded in another space),
-/// within `token_budget`. The requested version is resolved among the finalized ones
-/// (see [`version::resolve`]), with a note naming the version served unless it matched exactly;
-/// the newest one answers while the default has never finalized. A served version with no
-/// snippets is not found.
+/// The served generation's snippets that best answer the query, from the version
+/// [`served_version`] picks: see [`query_served`].
 pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
     query_context_tuned(request, token_budget, &Retrieval::current()).await
 }
@@ -88,15 +86,34 @@ pub async fn query_context_tuned(
     token_budget: u32,
     tuning: &Retrieval,
 ) -> laravel::Result<ContextOutcome> {
-    let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
-    if query.is_empty() {
-        return Err(laravel::Error::msg("query must not be empty"));
+    match served_version(request).await? {
+        Some(served) => query_served(served, request, token_budget, tuning).await,
+        None => Ok(ContextOutcome::NotFound),
     }
+}
+
+/// The version a query is answered from, picked before anything is embedded, so a cached answer
+/// is found by its ID and generation (`retrieval::cache`).
+#[derive(Debug, Clone)]
+pub struct Served {
+    pub version: LibraryVersion,
+    /// The version the request asked for, as the answer repeats it.
+    requested: Option<String>,
+    library_id: u64,
+    note: Option<String>,
+    status: VersionStatus,
+}
+
+/// The version of the library `request` names that answers it, if the library is served: the
+/// requested version resolved among the finalized ones (see [`version::resolve`]), with a note
+/// naming the version served unless it matched exactly; the newest one answers while the default
+/// has never finalized.
+pub async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Served>> {
     let Some((library, moved)) = served_library(&request.library_id.slug()).await? else {
-        return Ok(ContextOutcome::NotFound);
+        return Ok(None);
     };
     // Generation 0 has never finalized; a failed re-index keeps serving its last generation.
-    let versions = LibraryVersion::query()
+    let mut versions = LibraryVersion::query()
         .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::generation.gt(0))
         .order_by(LibraryVersion::id)
         .get()
@@ -123,7 +140,7 @@ pub async fn query_context_tuned(
     // Until the default version is served, the newest one answers.
     .or_else(|| version::newest(&candidates).map(Resolution::Fallback));
     let Some(resolution) = resolution else {
-        return Ok(ContextOutcome::NotFound);
+        return Ok(None);
     };
     let shown = requested.map(shown);
     let (index, status) = match resolution {
@@ -131,7 +148,7 @@ pub async fn query_context_tuned(
         Resolution::Resolved(index) => (index, VersionStatus::Resolved),
         Resolution::Fallback(index) => (index, VersionStatus::Fallback),
     };
-    let served = &versions[index];
+    let served = versions.swap_remove(index);
     let version_note = match (&shown, status) {
         (Some(requested), VersionStatus::Resolved) => Some(format!("version {requested} resolved to {}", served.label)),
         (Some(requested), VersionStatus::Fallback) => {
@@ -144,6 +161,34 @@ pub async fn query_context_tuned(
         .into_iter()
         .flatten()
         .reduce(|moved, version| format!("{moved}; {version}"));
+    Ok(Some(Served {
+        version: served,
+        requested: shown,
+        library_id: library.id,
+        note,
+        status,
+    }))
+}
+
+/// The snippets of `served`'s generation that best answer the query, fused from vector and
+/// full-text rankings (full text alone without a query vector, or for a version embedded in
+/// another space), within `token_budget`. A served version with no snippets is not found.
+pub async fn query_served(
+    Served {
+        version: served,
+        requested,
+        library_id,
+        note,
+        status,
+    }: Served,
+    request: &ContextRequest,
+    token_budget: u32,
+    tuning: &Retrieval,
+) -> laravel::Result<ContextOutcome> {
+    let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
+    if query.is_empty() {
+        return Err(laravel::Error::msg("query must not be empty"));
+    }
 
     // Vectors of another space than the query's can't be compared, so a version not re-embedded
     // since the embedding config changed answers from full text, as it does when an embeddings
@@ -231,16 +276,17 @@ pub async fn query_context_tuned(
         .take(PACKED_FROM)
         .map(|ranked| ranked.snippet)
         .collect();
-    if let Err(error) = count_query(library.id).await {
+    if let Err(error) = count_query(library_id).await {
         laravel::report(error);
     }
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget),
         note,
-        requested: shown,
-        served: served.label.clone(),
+        requested,
+        served: served.label,
         status,
         indexed_at: served.indexed_at,
+        degraded: matches!(embedded, Some(Err(_))),
     }))
 }
 

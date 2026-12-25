@@ -24,6 +24,7 @@ use sha2::{Digest, Sha256};
 use crate::config::ingest::Ingest;
 use crate::config::ondemand::OnDemand;
 use crate::ondemand::status;
+use crate::retrieval::cache::Cached;
 
 pub const RATE_LIMITED_TEXT: &str = "Too many requests. Wait the Retry-After seconds, then try again.";
 pub const KEY_REQUIRED_TEXT: &str =
@@ -32,6 +33,9 @@ pub const KEY_REQUIRED_TEXT: &str =
 /// response sets the session and XSRF cookies, so a kept copy would hide a notice or a login, and a
 /// library page must not outlive a takedown or a re-index.
 pub const PRIVATE_NO_CACHE: &str = "private, no-cache";
+/// A cached API answer is the client's to keep for 5 minutes, and no shared cache's: Laravel
+/// Cloud's edge honours this header, and a takedown or a re-index could not reach its copy.
+const PRIVATE_SHORT: &str = "private, max-age=300";
 
 /// An `/api/v2` error, rendered as `{"error": code, "message": text}` (see `src/app.rs`).
 #[derive(Debug, thiserror::Error, Status)]
@@ -115,6 +119,31 @@ pub async fn web_not_found(request: Request) -> laravel::Result<Response> {
 fn notice(text: impl Into<String>) -> laravel::Result<Response> {
     inertia::flash("status", text.into())?;
     Ok(Redirect::back().into_response())
+}
+
+/// `answer` with its ETag, or a 304 without its body when the client holds it (`If-None-Match`).
+fn with_etag(answer: Cached, request: &Request) -> Response {
+    let held = request.header("if-none-match").is_some_and(|tags| {
+        tags.split(',')
+            .map(str::trim)
+            .any(|tag| tag == "*" || tag.trim_start_matches("W/") == answer.etag)
+    });
+    let etag = answer.etag.clone();
+    let response = match held {
+        true => StatusCode::NOT_MODIFIED.into_response(),
+        false => sent(answer),
+    };
+    response
+        .with_header("etag", etag)
+        .with_header("cache-control", PRIVATE_SHORT)
+}
+
+/// `answer`'s body alone, for an answer nobody may keep.
+fn sent(answer: Cached) -> Response {
+    answer
+        .body
+        .into_response()
+        .with_header("content-type", answer.content_type)
 }
 
 /// The 429 the API's throttle answers, for the on-demand quota.

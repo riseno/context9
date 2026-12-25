@@ -22,6 +22,12 @@ pub struct Limits {
     /// Reports one user may send a day.
     #[env("LIMIT_REPORTS_PER_DAY", default = 5)]
     pub reports_per_day: u32,
+    /// How long the response cache keeps an answer of `/v2/context`; 0 keeps none.
+    #[env("CACHE_RESPONSE_SECONDS", default = 3600)]
+    pub cache_response_seconds: u64,
+    /// The most answers the response cache holds, whatever the cache store.
+    #[env("CACHE_RESPONSE_MAX_ENTRIES", default = 5000)]
+    pub cache_response_max_entries: u64,
 }
 
 impl Limits {

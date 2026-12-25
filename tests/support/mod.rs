@@ -45,8 +45,13 @@ pub fn every_snippet() -> Application {
 
 /// An active `/acme/demo` serving one code and one info snippet about routing.
 pub async fn seed_demo() -> laravel::Result<()> {
+    seed_library("/acme/demo").await
+}
+
+/// An active library serving one code and one info snippet about routing, titled `Demo`.
+pub async fn seed_library(slug: &str) -> laravel::Result<()> {
     let library = create!(Library::factory() {
-        slug: "/acme/demo",
+        slug,
         title: "Demo",
         default_branch: "main",
         stars: 120,

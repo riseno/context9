@@ -2,9 +2,11 @@ use context9_core::{LibraryId, format_context};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use super::{ApiError, busy, rate_limited, required};
-use crate::ondemand::{Lookup, status};
-use crate::retrieval::{self, Answer, ContextAnswer, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
+use super::{ApiError, busy, rate_limited, required, sent, with_etag};
+use crate::config::retrieval::Retrieval;
+use crate::ondemand::{self, Lookup, status};
+use crate::retrieval::cache::{self, Cached};
+use crate::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 
 #[laravel::query]
 #[serde(rename_all = "camelCase")]
@@ -18,8 +20,9 @@ pub struct ContextParams {
     format: Option<String>,
 }
 
-/// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json]`
-pub async fn show(Query(params): Query<ContextParams>) -> laravel::Result<Response> {
+/// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json]`: from the response
+/// cache when the served version answered the same before, embedding nothing.
+pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel::Result<Response> {
     let library_id: LibraryId = required("libraryId", params.library_id.as_deref())?
         .parse()
         .map_err(ApiError::from)?;
@@ -30,21 +33,42 @@ pub async fn show(Query(params): Query<ContextParams>) -> laravel::Result<Respon
         version: params.version,
     };
     let json = params.format.as_deref() == Some("json");
-    let answer = match retrieval::query_or_request(&request, DEFAULT_TOKEN_BUDGET).await? {
-        Answer::Context(answer) => answer,
-        Answer::Unavailable(lookup) => return unavailable(&lookup, json),
+    let Some(served) = retrieval::served_version(&request).await? else {
+        return unavailable(&request, json).await;
     };
-    if json {
-        return Ok(Json(context_json(&request.library_id.slug(), &answer)).into_response());
+    let key = cache::key(
+        &request,
+        &served,
+        if json { "json" } else { "txt" },
+        DEFAULT_TOKEN_BUDGET,
+    );
+    if let Some(hit) = cache::lookup(&key).await? {
+        return Ok(with_etag(hit, &http));
     }
-    Ok(format_context(&answer.snippets, answer.note.as_deref()).into_response())
+    let ContextOutcome::Found(answer) =
+        retrieval::query_served(served, &request, DEFAULT_TOKEN_BUDGET, &Retrieval::current()).await?
+    else {
+        return unavailable(&request, json).await;
+    };
+    let degraded = answer.degraded;
+    let answer = match json {
+        true => Cached::json(&context_json(&request.library_id.slug(), &answer))?,
+        false => Cached::text(format_context(&answer.snippets, answer.note.as_deref())),
+    };
+    if degraded {
+        return Ok(sent(answer));
+    }
+    cache::store(&key, &answer, cache::context_ttl()).await;
+    Ok(with_etag(answer, &http))
 }
 
-/// A library being indexed, or whose first run failed and will be retried, is a 202 saying when
-/// to ask again (upstream's client shows a 202's body as a normal answer); a full queue a 503 with
-/// the same; the rest are errors.
-fn unavailable(lookup: &Lookup, json: bool) -> laravel::Result<Response> {
-    let (state, slug, wait, message) = match lookup {
+/// What the on-demand lookup of a library with nothing to answer from says. One being indexed, or
+/// whose first run failed and will be retried, is a 202 saying when to ask again (upstream's
+/// client shows a 202's body as a normal answer); a full queue a 503 with the same; the rest are
+/// errors. None of them is cached.
+async fn unavailable(request: &ContextRequest, json: bool) -> laravel::Result<Response> {
+    let lookup = ondemand::request_by_id(&request.library_id).await?;
+    let (state, slug, wait, message) = match &lookup {
         Lookup::Pending { slug, eta_seconds } => {
             ("indexing", slug, *eta_seconds, status::pending_text(slug, *eta_seconds))
         }

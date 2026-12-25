@@ -78,3 +78,7 @@ impl Histogram {
         }
     }
 }
+
+/// Response cache lookups that found an answer, and those that did not.
+pub static CACHE_HIT: AtomicU64 = AtomicU64::new(0);
+pub static CACHE_MISS: AtomicU64 = AtomicU64::new(0);
