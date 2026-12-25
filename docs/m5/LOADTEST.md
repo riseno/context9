@@ -20,7 +20,7 @@ A miss also costs what an uncached answer costs: the query embedding and the ran
 
 - Entries: an answer is kept in one of `CACHE_RESPONSE_MAX_ENTRIES` (5000) slots, chosen by the hash of its key, so the table never holds more than 5000 answers, whatever the traffic; a new answer replaces the one in its slot. The cost is hit rate, not memory: 5000 distinct answers fill about 63% of the slots, and two hot answers that share a slot replace each other (the `ponytail:` note in `src/retrieval/cache.rs`).
 - Time: a context answer is kept `CACHE_RESPONSE_SECONDS` (3600), a search answer 60 seconds. The database store prunes expired rows about once an hour on its own, in batches of 1000, and `cache:prune` prunes them at once.
-- Size: an answer is at most its 5000-token budget, about 20 to 30 KB of text or JSON, so a full cache is up to about 150 MB before Postgres compresses the values (TOAST). Measured on the rehearsal stack in Task 23 (`pg_total_relation_size('cache')`): TODO(task 23).
+- Size: an answer is at most its 5000-token budget, about 20 to 30 KB of text or JSON, so a full cache is up to about 150 MB before Postgres compresses the values (TOAST). Measured on the rehearsal stack in Task 23 (`pg_total_relation_size('cache')`): 55 distinct `/django/django` queries left 55 cache rows of 24.9 KB of text each (1,372,011 bytes), and `pg_total_relation_size('cache')` went from 672 kB (empty) to 1,302,528 bytes: about 23.7 KB a row, so the 150 MB estimate holds for about 6,000 distinct cached answers.
 
 **Counters.** `metrics::CACHE_HIT` and `CACHE_MISS` count lookups in each process; Task 19 exports them.
 
