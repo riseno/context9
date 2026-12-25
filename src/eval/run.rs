@@ -1,7 +1,9 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
+use context9_core::format_context;
+use context9_parser::count_tokens;
 use laravel::db;
 use laravel::model::update;
 use serde::{Deserialize, Serialize};
@@ -75,12 +77,12 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
             version: question.version.clone(),
         };
         let started = Instant::now();
-        let answer = match retrieval::query_context_tuned(&request, budget, tuning).await {
-            Ok(ContextOutcome::Found(answer)) => answer.snippets,
-            Ok(ContextOutcome::NotFound) => Vec::new(),
+        let (answer, note) = match retrieval::query_context_tuned(&request, budget, tuning).await {
+            Ok(ContextOutcome::Found(answer)) => (answer.snippets, answer.note),
+            Ok(ContextOutcome::NotFound) => Default::default(),
             Err(error) => {
                 report.failed.push(format!("{}: {error}", question.id));
-                Vec::new()
+                Default::default()
             }
         };
         let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -93,7 +95,10 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
             library: question.library.clone(),
             kind: question.kind,
             split: question::split(&question.id),
-            judged: metrics::judge(&scored, &answer, latency_ms),
+            judged: Judged {
+                answer_tokens: count_tokens(&format_context(&answer, note.as_deref())).into(),
+                ..metrics::judge(&scored, &answer, latency_ms)
+            },
             returned: answer
                 .iter()
                 .map(|snippet| Returned {
@@ -109,7 +114,8 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
 }
 
 impl Report {
-    fn summarize(&mut self) {
+    /// Fills the summaries from the questions.
+    pub fn summarize(&mut self) {
         let all: Vec<Judged> = self.questions.iter().map(|result| result.judged.clone()).collect();
         self.summary = Summary::from(&all[..]);
         self.by_library = self.summaries(|result| result.library.clone());
@@ -128,12 +134,37 @@ impl Report {
             .collect()
     }
 
+    /// The ids of the questions scored here and not in `other`.
+    pub fn only_here(&self, other: &Report) -> Vec<&str> {
+        let there: HashSet<&str> = other.questions.iter().map(|result| result.id.as_str()).collect();
+        self.questions
+            .iter()
+            .map(|result| result.id.as_str())
+            .filter(|id| !there.contains(id))
+            .collect()
+    }
+
+    /// This report over the questions `other` scored too.
+    fn shared_with(&self, other: &Report) -> Report {
+        let only_here: HashSet<&str> = self.only_here(other).into_iter().collect();
+        let mut shared = Report {
+            questions: self
+                .questions
+                .iter()
+                .filter(|result| !only_here.contains(result.id.as_str()))
+                .cloned()
+                .collect(),
+            ..Report::default()
+        };
+        shared.summarize();
+        shared
+    }
+
     /// The overall, per-split, per-kind and per-library rows, as a Markdown table.
     pub fn markdown(&self) -> String {
         let mut lines = vec![
-            "| group | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms |"
-                .to_owned(),
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |".to_owned(),
+            format!("| group | {COLUMNS} |"),
+            format!("| --- |{}", " --- |".repeat(COLUMNS.split('|').count())),
         ];
         let rows = [("all".to_owned(), &self.summary)]
             .into_iter()
@@ -148,23 +179,8 @@ impl Report {
                     .map(|(name, summary)| (format!("kind {name}"), summary)),
             )
             .chain(self.by_library.iter().map(|(name, summary)| (name.clone(), summary)));
-        for (name, s) in rows {
-            lines.push(format!(
-                "| {name} | {} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.0} | {:.0} |",
-                s.questions,
-                s.hit_at_1,
-                s.hit_at_3,
-                s.hit_at_5,
-                s.hit_at_10,
-                s.recall_at_5,
-                s.mrr,
-                s.code_at_10,
-                s.token_waste,
-                s.duplicate_token_share,
-                s.history_token_share,
-                s.p50_ms,
-                s.p95_ms
-            ));
+        for (name, summary) in rows {
+            lines.push(format!("| {name} | {} |", cells(summary)));
         }
         if !self.unindexed.is_empty() {
             lines.push(String::new());
@@ -179,6 +195,98 @@ impl Report {
         }
         lines.join("\n")
     }
+}
+
+const COLUMNS: &str = "n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms | answer tok | answer tok p95";
+
+/// `summary` under [`COLUMNS`].
+fn cells(s: &Summary) -> String {
+    format!(
+        "{} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.3} | {:.0} | {:.0} | {:.0} | {:.0}",
+        s.questions,
+        s.hit_at_1,
+        s.hit_at_3,
+        s.hit_at_5,
+        s.hit_at_10,
+        s.recall_at_5,
+        s.mrr,
+        s.code_at_10,
+        s.token_waste,
+        s.duplicate_token_share,
+        s.history_token_share,
+        s.p50_ms,
+        s.p95_ms,
+        s.answer_tokens,
+        s.answer_tokens_p95
+    )
+}
+
+/// The `before` and `after` rows of `RESULTS.md`, over the questions both reports scored.
+pub fn before_after(baseline: &Report, report: &Report) -> String {
+    let mut lines = vec![
+        format!("| run | split | {COLUMNS} |"),
+        format!("| --- | --- |{}", " --- |".repeat(COLUMNS.split('|').count())),
+    ];
+    for (run, shared) in [
+        ("before", baseline.shared_with(report)),
+        ("after", report.shared_with(baseline)),
+    ] {
+        lines.push(format!("| {run} | all | {} |", cells(&shared.summary)));
+        for split in [Split::Tune, Split::Holdout] {
+            if let Some(summary) = shared.by_split.get(split.as_str()) {
+                lines.push(format!("| {run} | {} | {} |", split.as_str(), cells(summary)));
+            }
+        }
+    }
+    lines.join("\n")
+}
+
+/// Every metric that is worse than in `baseline`, over the questions both reports scored: overall,
+/// per split and per library, however small the difference or the library. `answer_tokens` is not
+/// compared with a baseline that did not measure it.
+pub fn strict_regressions(report: &Report, baseline: &Report) -> Vec<String> {
+    /// Name, value, whether higher is better.
+    type Metric = (&'static str, fn(&Summary) -> f64, bool);
+    const METRICS: [Metric; 11] = [
+        ("hit@1", |s| s.hit_at_1, true),
+        ("hit@3", |s| s.hit_at_3, true),
+        ("hit@5", |s| s.hit_at_5, true),
+        ("hit@10", |s| s.hit_at_10, true),
+        ("recall@5", |s| s.recall_at_5, true),
+        ("MRR", |s| s.mrr, true),
+        ("code@10", |s| s.code_at_10, true),
+        ("token waste", |s| s.token_waste, false),
+        ("duplicate token share", |s| s.duplicate_token_share, false),
+        ("history token share", |s| s.history_token_share, false),
+        ("answer_tokens", |s| s.answer_tokens, false),
+    ];
+    let (now, then) = (report.shared_with(baseline), baseline.shared_with(report));
+    let mut found = Vec::new();
+    let mut compare = |group: &str, now: &Summary, then: &Summary| {
+        for (metric, value, higher_is_better) in METRICS {
+            let (now, then) = (value(now), value(then));
+            if metric == "answer_tokens" && then == 0.0 {
+                continue;
+            }
+            let loss = if higher_is_better { then - now } else { now - then };
+            // Above what summing the same numbers in another order moves a mean.
+            if loss > 1e-9 {
+                found.push(format!("{group}: {metric} worse, {then:.4} before, {now:.4} now"));
+            }
+        }
+    };
+    compare("all", &now.summary, &then.summary);
+    for (split, summary) in &now.by_split {
+        if let Some(then) = then.by_split.get(split) {
+            compare(&format!("split {split}"), summary, then);
+        }
+    }
+    for (library, summary) in &now.by_library {
+        if let Some(then) = then.by_library.get(library) {
+            compare(library, summary, then);
+        }
+    }
+    found
 }
 
 /// A library asked fewer questions has no score of its own: one question moves it too far.

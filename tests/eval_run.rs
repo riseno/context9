@@ -1,7 +1,11 @@
 use app::config::retrieval::Retrieval;
+use app::eval::metrics::Summary;
 use app::eval::question;
 use app::eval::run::{self, Report};
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use app::retrieval::{self, ContextOutcome, ContextRequest};
+use context9_core::format_context;
+use context9_parser::count_tokens;
 use laravel::db::Vector;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
@@ -64,6 +68,96 @@ fn question_dir(name: &str, questions: Value) -> std::path::PathBuf {
     dir
 }
 
+/// Two questions of one library, both a first hit, with 100 answer tokens each.
+fn scored() -> Report {
+    let questions = ["demo-a-1", "demo-b-1"].map(|id| {
+        json!({
+            "id": id, "library": "/acme/demo", "kind": "howto", "split": "tune", "returned": [],
+            "judged": { "rank_of_first_hit": 1, "found": 1, "expected": 1, "tokens": 10, "relevant_tokens": 10,
+                        "duplicate_tokens": 0, "history_tokens": 0, "asks_version": false, "latency_ms": 1,
+                        "answer_tokens": 100 },
+        })
+    });
+    let mut report: Report = serde_json::from_value(json!({
+        "summary": Summary::default(), "by_library": {}, "by_kind": {}, "by_split": {},
+        "unindexed": [], "questions": questions,
+    }))
+    .unwrap();
+    report.summarize();
+    report
+}
+
+#[test]
+fn strict_passes_equal_reports() {
+    assert_eq!(run::strict_regressions(&scored(), &scored()), Vec::<String>::new());
+}
+
+#[test]
+fn strict_flags_a_lower_hit_at_1() {
+    let mut worse = scored();
+    worse.questions[0].judged.rank_of_first_hit = Some(2);
+
+    let lines = run::strict_regressions(&worse, &scored());
+
+    let hit: Vec<&String> = lines.iter().filter(|line| line.starts_with("all: hit@1 ")).collect();
+    assert_eq!(hit, ["all: hit@1 worse, 1.0000 before, 0.5000 now"]);
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.contains("hit@1 ") || line.contains("MRR ")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with("split tune: hit@1 ")),
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.starts_with("/acme/demo: hit@1 ")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn strict_flags_more_answer_tokens() {
+    let mut longer = scored();
+    longer.questions[0].judged.answer_tokens += 1;
+
+    let lines = run::strict_regressions(&longer, &scored());
+
+    assert_eq!(lines[0], "all: answer_tokens worse, 100.0000 before, 100.5000 now");
+    assert!(lines.iter().all(|line| line.contains("answer_tokens ")), "{lines:?}");
+}
+
+#[test]
+fn strict_ignores_questions_in_one_report_only() {
+    let mut more = scored();
+    let mut added = more.questions[0].clone();
+    added.id = "demo-new-1".into();
+    added.judged.rank_of_first_hit = None;
+    added.judged.answer_tokens = 9000;
+    more.questions.push(added);
+
+    assert_eq!(run::strict_regressions(&more, &scored()), Vec::<String>::new());
+    assert_eq!(more.only_here(&scored()), ["demo-new-1"]);
+    assert!(scored().only_here(&more).is_empty());
+    let rows = run::before_after(&scored(), &more);
+    assert!(rows.contains("| before | all | 2 |"), "{rows}");
+    assert!(rows.contains("| after | all | 2 |"), "{rows}");
+}
+
+#[test]
+fn an_old_baseline_without_answer_tokens_still_loads() {
+    let old: Report = serde_json::from_str(include_str!("../eval/baseline.json")).unwrap();
+    assert_eq!((old.summary.answer_tokens, old.summary.answer_tokens_p95), (0.0, 0.0));
+
+    let mut now = old.clone();
+    for result in &mut now.questions {
+        result.judged.answer_tokens = 100;
+    }
+
+    assert_eq!(run::strict_regressions(&now, &old), Vec::<String>::new());
+}
+
 #[laravel::test]
 async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application) -> laravel::Result<()> {
     let _http = fake_query_embeddings();
@@ -85,6 +179,17 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     assert_eq!(report.summary.hit_at_1, 1.0);
     assert_eq!(report.unindexed, ["demo-typo-1"]);
     assert_eq!(report.questions[0].returned[0].title, "The Salt");
+    let request = ContextRequest {
+        library_id: "/acme/demo".parse()?,
+        query: "How do I keep two signers apart?".into(),
+        language: None,
+        version: None,
+    };
+    let ContextOutcome::Found(answer) = retrieval::query_context(&request, 5000).await? else {
+        panic!("the library is served");
+    };
+    let rendered = count_tokens(&format_context(&answer.snippets, answer.note.as_deref()));
+    assert_eq!(report.summary.answer_tokens, f64::from(rendered));
 
     let failures = run::check(&questions).await?;
     assert_eq!(failures.len(), 1, "{failures:?}");
@@ -152,7 +257,7 @@ async fn the_benchmark_score_is_mrr_out_of_100(_app: Application) -> laravel::Re
     let mut report = Report::default();
     report.by_library.insert(
         "/acme/demo".to_owned(),
-        app::eval::metrics::Summary {
+        Summary {
             questions: 8,
             mrr: 0.7374,
             ..Default::default()

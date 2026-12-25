@@ -46,6 +46,16 @@ What these numbers do not show (the M4 review, M5):
 - **The enrichment arm (Task 14) was judged by heading match**, so a rewritten title is a miss by construction (31 questions unscored, part of its 0.885 → 0.688). Its removal rests on its cost, 77 times the re-index time, which fails the gate on its own.
 - **One expectation was edited after B0:** django-release-1 expects "Background Tasks", words of its own query, instead of "What's new", which no snippet carries. It is first in B1 and in every run since, so no delta depends on it.
 
+## M6
+
+`answer tok` is the rendered text answer's tokens (mean and p95), measured since M6; no earlier row has it. B1 (before) is M5's ranking, unmodified, on the M6 eval stack (`eval/runs/m6-before.json`, `scripts/eval-m6.sh`): every metric but latency equals `eval/baseline.json`'s, question by question.
+
+| run | split | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms | answer tok | answer tok p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| M6 B1 (before) | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.916 | 0.192 | 0.042 | 36 | 62 | 4811 | 6311 |
+| M6 B1 (before) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.914 | 0.194 | 0.039 | 36 | 63 | 4832 | 6322 |
+| M6 B1 (before) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.928 | 0.185 | 0.055 | 37 | 42 | 4705 | 6229 |
+
 ## Changes
 
 | date | task | corpus | split | metric | before | after | command |

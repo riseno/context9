@@ -21,6 +21,10 @@ pub async fn eval_run(
     #[arg(long)]
     baseline: Option<PathBuf>,
     #[arg(long, default_value_t = 0.02)] max_drop: f64,
+    /// Against --baseline, print before and after rows and exit 1 when any metric but latency is
+    /// worse at all, over the questions both runs scored; --max-drop does not apply.
+    #[arg(long, requires = "baseline")]
+    strict: bool,
     /// Only this library's questions.
     #[arg(long)]
     library: Option<String>,
@@ -80,7 +84,20 @@ pub async fn eval_run(
         return Ok(0);
     };
     let baseline: Report = serde_json::from_slice(&std::fs::read(&baseline)?)?;
-    let fell = run::regressions(&report, &baseline, max_drop);
+    let fell = if strict {
+        console.line(run::before_after(&baseline, &report));
+        for (name, ids) in [
+            ("only_in_new", report.only_here(&baseline)),
+            ("only_in_baseline", baseline.only_here(&report)),
+        ] {
+            if !ids.is_empty() {
+                console.line(format!("{name}: {}", ids.join(", ")));
+            }
+        }
+        run::strict_regressions(&report, &baseline)
+    } else {
+        run::regressions(&report, &baseline, max_drop)
+    };
     for regression in &fell {
         console.error(regression);
     }

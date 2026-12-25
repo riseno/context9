@@ -35,6 +35,9 @@ pub struct Judged {
     /// The question asks about versions, so history is what it wants.
     pub asks_version: bool,
     pub latency_ms: u64,
+    /// The tokens of the whole text answer as rendered, headings and fences included.
+    #[serde(default)]
+    pub answer_tokens: u64,
 }
 
 pub fn judge(question: &Question, answer: &[ContextSnippet], latency_ms: u64) -> Judged {
@@ -102,6 +105,10 @@ pub struct Summary {
     pub history_token_share: f64,
     pub p50_ms: f64,
     pub p95_ms: f64,
+    #[serde(default)]
+    pub answer_tokens: f64,
+    #[serde(default)]
+    pub answer_tokens_p95: f64,
 }
 
 impl From<&[Judged]> for Summary {
@@ -124,6 +131,8 @@ impl From<&[Judged]> for Summary {
             .filter(|one| one.rank_of_first_code.is_some_and(|rank| rank <= CODE_DEPTH));
         let mut latencies: Vec<u64> = judged.iter().map(|one| one.latency_ms).collect();
         latencies.sort_unstable();
+        let mut answers: Vec<u64> = judged.iter().map(|one| one.answer_tokens).collect();
+        answers.sort_unstable();
         Summary {
             questions: judged.len(),
             hit_at_1: hit_at(1),
@@ -151,6 +160,8 @@ impl From<&[Judged]> for Summary {
             history_token_share: ratio(history as f64, ordinary_tokens as f64),
             p50_ms: percentile(&latencies, 50),
             p95_ms: percentile(&latencies, 95),
+            answer_tokens: ratio(answers.iter().sum::<u64>() as f64, count),
+            answer_tokens_p95: percentile(&answers, 95),
         }
     }
 }

@@ -10,14 +10,17 @@
 #
 # Data lives under EVAL_DATA_DIR (default /tmp/context9-eval-data). The Ollama container
 # gets EVAL_OLLAMA_CPUS CPUs (default 6), so indexing leaves the machine usable.
+# A second stack takes EVAL_PROJECT (the containers' prefix, default context9-eval), EVAL_PG_PORT,
+# EVAL_OLLAMA_PORT and an EVAL_DATA_DIR of its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 data=${EVAL_DATA_DIR:-/tmp/context9-eval-data}
-pg=context9-eval-pg
-ollama=context9-eval-ollama
-pg_port=55461
-ollama_port=55462
+project=${EVAL_PROJECT:-context9-eval}
+pg=$project-pg
+ollama=$project-ollama
+pg_port=${EVAL_PG_PORT:-55461}
+ollama_port=${EVAL_OLLAMA_PORT:-55462}
 model=nomic-embed-text
 cpus=${EVAL_OLLAMA_CPUS:-6}
 

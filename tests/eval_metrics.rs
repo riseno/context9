@@ -176,3 +176,17 @@ fn code_coverage_is_expected_code_in_the_first_ten_of_api_and_howto_answers() {
     assert_eq!(summary.code_at_10, 0.25, "one of the four howto answers");
     assert_eq!(Summary::from(&[concept][..]).code_at_10, 0.0);
 }
+
+#[test]
+fn answer_tokens_are_a_mean_and_a_nearest_rank_p95() {
+    let judged: Vec<Judged> = (1..=20)
+        .map(|tokens| Judged {
+            answer_tokens: tokens * 10,
+            ..Judged::default()
+        })
+        .collect();
+
+    let summary = Summary::from(&judged[..]);
+
+    assert_eq!((summary.answer_tokens, summary.answer_tokens_p95), (105.0, 190.0));
+}
