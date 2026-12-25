@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::config::ingest::Ingest;
 use crate::config::ondemand::OnDemand;
 use crate::ingest::{license, net};
+use crate::observability::ops;
 
 const MAX_BYTES: u64 = 1_000_000;
 
@@ -141,7 +142,8 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
 /// A GitHub API answer, `None` for a 404, refused past 1 MB as `net` refuses one. With
 /// `GITHUB_TOKEN` set the request carries it as a bearer token: through the HTTP client directly,
 /// as `net` sends no headers, to api.github.com only, following no redirect, and within
-/// `INGEST_HTTP_TIMEOUT_SECONDS` in all. Without one, through `net` like any other request.
+/// `INGEST_HTTP_TIMEOUT_SECONDS` in all; the calls GitHub says the token has left this hour are
+/// kept for the operator (`ops::snapshot`). Without one, through `net` like any other request.
 pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
     let token = OnDemand::current().github_token;
     if token.is_empty() {
@@ -162,6 +164,14 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
             .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
             .stream()
             .await?;
+        // The search API has a limit of its own, of 30 a minute.
+        if response.header("x-ratelimit-resource") == Some("core")
+            && let Some(left) = response
+                .header("x-ratelimit-remaining")
+                .and_then(|left| left.parse().ok())
+        {
+            ops::note_github_remaining(left).await;
+        }
         match response.status().as_u16() {
             404 => Ok(None),
             status if status >= 300 => Err(laravel::Error::msg(format!("request failed with status {status}"))),

@@ -17,16 +17,27 @@ use crate::http::guards::current_key;
 use crate::http::handlers::{BUSY_TEXT, error_body};
 use crate::models::api_key;
 use crate::models::feedback::network_hash;
-use crate::observability;
+use crate::observability::{self, metrics};
 use crate::retrieval::shed;
 
 /// What a turned-away caller waits, in seconds.
 const BUSY_RETRY_AFTER: &str = "5";
 
+/// Notes the matched route's template for the request's count in `/metrics` (`access_log` counts
+/// it): first in the web and API groups, on `/mcp` and on `src/routes/ops.rs`' routes.
+#[middleware]
+pub async fn record_route(request: Request, next: Next) -> Response {
+    if let Some(route) = request.current_route() {
+        observability::note_route(route.uri());
+    }
+    next.run(request).await
+}
+
 /// Turns a request away with a `503` while too many are in flight: an anonymous one past
-/// `SHED_MAX_INFLIGHT`, one with a key past twice that. First in the web and API groups and on
-/// `/mcp`, so a request turned away reads no session, key or quota, and spends none; `/up` and
-/// `/ready` (`src/routes/ops.rs`) are outside them, so health checks always get through. A key
+/// `SHED_MAX_INFLIGHT`, one with a key past twice that. First after `record_route` in the web and
+/// API groups and on `/mcp`, so a request turned away reads no session, key or quota, and spends
+/// none; `/up`, `/ready` and `/metrics` (`src/routes/ops.rs`) are outside them, so health checks
+/// and scrapes always get through. A key
 /// is told by its prefix here, so a forged key buys the keyed headroom, though only a 401 from the
 /// guard after: `docs/m5/LOADTEST.md` says why that is accepted. Marks an answer made by full
 /// text alone, for the API and MCP alike.
@@ -60,7 +71,7 @@ fn busy(path: &str) -> Response {
 /// hex digits of its network's keyed hash, so one network's lines correlate while none names it.
 /// The id, method, path and route template come with the request the line is written in; nothing
 /// else the caller sent is logged. First of the global middleware, so a request turned away, or
-/// matching no route, has its line too.
+/// matching no route, has its line, and its count in `/metrics`, too.
 // ponytail: a request whose client leaves before its response is ready has no line; the
 // framework's `laravel::request` line, debug outside local, records it as a 499.
 #[middleware]
@@ -68,11 +79,13 @@ pub async fn access_log(request: Request, next: Next) -> Response {
     let client = network_hash(&client_network::network_of(request.ip()));
     let started = Instant::now();
     let response = next.run(request).await;
+    let (status, keyed) = (response.status().as_u16(), current_key().is_some());
+    metrics::count_request(observability::route(), keyed, status);
     tracing::info!(
         target: "access",
-        status = response.status().as_u16(),
+        status,
         duration_ms = started.elapsed().as_micros() as f64 / 1000.0,
-        key = current_key().is_some(),
+        key = keyed,
         cache = observability::cache_outcome(),
         degraded = shed::answered_lexically(),
         client = &client[..16],

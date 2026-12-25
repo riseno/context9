@@ -24,6 +24,9 @@ pub struct Production {
     /// Where operator alerts are posted; empty turns them off.
     #[env("ALERT_WEBHOOK_URL", default = "")]
     pub alert_webhook_url: String,
+    /// The jobs a queue may hold before `alerts:check` says so.
+    #[env("ALERT_QUEUE_DEPTH", default = 50)]
+    pub alert_queue_depth: u64,
 }
 
 /// Every field but the metrics token and the webhook URL, whose path is often its secret.
@@ -34,6 +37,7 @@ impl fmt::Debug for Production {
             .field("operator_github_ids", &self.operator_github_ids)
             .field("metrics_token", &"[redacted]")
             .field("alert_webhook_url", &"[redacted]")
+            .field("alert_queue_depth", &self.alert_queue_depth)
             .finish()
     }
 }

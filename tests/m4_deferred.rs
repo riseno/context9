@@ -6,6 +6,7 @@ use app::config::retrieval::Retrieval;
 use app::ingest::register;
 use app::ingest::source;
 use app::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, VersionState};
+use app::observability::ops;
 use app::retrieval::rank::{self, Ranked};
 use app::retrieval::trust;
 use app::workflows::{self, IndexLibraryVersion};
@@ -41,6 +42,11 @@ async fn recompute_all_continues_past_a_failing_library(_app: Application) -> la
         let library = Library::first_where(Library::slug.eq(slug)).await?.expect(slug);
         assert!(library.trust_score.is_some(), "{slug} is scored");
     }
+    assert_eq!(
+        ops::snapshot().await?.trust_failures,
+        1,
+        "the operator sees the one it skipped"
+    );
     Ok(())
 }
 

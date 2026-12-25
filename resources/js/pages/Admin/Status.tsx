@@ -5,13 +5,25 @@ interface Snapshot {
     queueDepth: { indexing: number; ondemand: number; default: number };
     /** Library versions by where their run stands. */
     runs: { queued: number; indexing: number; error: number };
+    /** How long the oldest job ready to run has waited. */
     oldestQueuedSeconds: number;
-    /** Each with its reason, shortened to one line without paths. */
-    failedLast24h: { slug: string; reason: string }[];
-    /** GitHub API calls left this hour; null before one answered. */
+    /** Workflow runs whose wake-up is over 15 minutes past. */
+    overdueRuns: number;
+    /**
+     * The newest 50, each with its reason shortened to one line without paths; `retried` for an
+     * on-demand library's first run, which its next lookup tries again.
+     */
+    failedLast24h: { slug: string; version: string; reason: string; retried: boolean }[];
+    /** GitHub API calls left this hour; null when GitHub has not answered this hour. */
     githubRemaining: number | null;
-    /** `lexical` while embedding is shed. */
+    /** `lexical` while queries are answered from full text alone, for `shedSeconds`. */
     shed: 'normal' | 'lexical';
+    shedSeconds: number;
+    pendingReviews: number;
+    /** Libraries the last daily trust recompute could not score. */
+    trustFailures: number;
+    /** `/ready`'s checks degraded or failing, the embedder's aside. */
+    degradedChecks: string[];
 }
 
 const count = new Intl.NumberFormat('en');
@@ -59,6 +71,7 @@ export default function Status({ snapshot }: { snapshot: Snapshot }) {
                     ['On demand', count.format(queueDepth.ondemand)],
                     ['Default', count.format(queueDepth.default)],
                     ['Oldest queued', age(snapshot.oldestQueuedSeconds)],
+                    ['Waiting for review', count.format(snapshot.pendingReviews)],
                 ]}
             />
             <Figures
@@ -67,6 +80,8 @@ export default function Status({ snapshot }: { snapshot: Snapshot }) {
                     ['Queued', count.format(runs.queued)],
                     ['Indexing', count.format(runs.indexing)],
                     ['Failed', count.format(runs.error)],
+                    ['Overdue by 15 min', count.format(snapshot.overdueRuns)],
+                    ['Trust scores not recomputed', count.format(snapshot.trustFailures)],
                 ]}
             />
             <Figures
@@ -76,7 +91,16 @@ export default function Status({ snapshot }: { snapshot: Snapshot }) {
                         'GitHub calls left',
                         snapshot.githubRemaining === null ? 'Unknown' : count.format(snapshot.githubRemaining),
                     ],
-                    ['Search', snapshot.shed === 'lexical' ? 'Keywords only: embedding is shed' : 'Normal'],
+                    [
+                        'Search',
+                        snapshot.shed === 'lexical' ? `Keywords only, for ${age(snapshot.shedSeconds)}` : 'Normal',
+                    ],
+                    [
+                        'Readiness',
+                        snapshot.degradedChecks.length === 0
+                            ? 'Ready'
+                            : `Degraded or failing: ${snapshot.degradedChecks.join(', ')}`,
+                    ],
                 ]}
             />
 
@@ -89,11 +113,14 @@ export default function Status({ snapshot }: { snapshot: Snapshot }) {
                 ) : (
                     <ul className="flex flex-col divide-y divide-line text-sm">
                         {snapshot.failedLast24h.map((failed) => (
-                            <li key={failed.slug} className="flex flex-col py-2">
+                            <li key={`${failed.slug} ${failed.version}`} className="flex flex-col py-2">
                                 <Link href={`/libraries${failed.slug}`}>
-                                    <code className="break-all">{failed.slug}</code>
+                                    <code className="break-all">{failed.slug}</code> {failed.version}
                                 </Link>
-                                <span className="break-words text-muted">{failed.reason}</span>
+                                <span className="break-words text-muted">
+                                    {failed.reason}
+                                    {failed.retried && '. Its next lookup tries it again.'}
+                                </span>
                             </li>
                         ))}
                     </ul>

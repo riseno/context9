@@ -1,7 +1,12 @@
-//! In-process counters, kept since the process started.
+//! In-process counters, kept since the process started, and `/metrics`' text of them.
 
+use std::collections::BTreeMap;
+use std::fmt::{Display, Write};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use super::ops;
 
 /// The upper bounds, in seconds, of the embed latency buckets: a local server answers in tens of
 /// milliseconds, a hosted one in about a second, a CPU batch in up to `EMBEDDINGS_TIMEOUT_SECONDS`.
@@ -82,3 +87,214 @@ impl Histogram {
 /// Response cache lookups that found an answer, and those that did not.
 pub static CACHE_HIT: AtomicU64 = AtomicU64::new(0);
 pub static CACHE_MISS: AtomicU64 = AtomicU64::new(0);
+
+/// Queries answered with their vector (`normal`), and from full text alone as they were shed or
+/// their embedding failed (`lexical`).
+pub static SHED_NORMAL: AtomicU64 = AtomicU64::new(0);
+pub static SHED_LEXICAL: AtomicU64 = AtomicU64::new(0);
+
+/// Requests answered, by route template, caller class and status class: as many entries as the
+/// routes have templates, times 2, times 5.
+// ponytail: one lock taken by every request, held for a map update; an atomic per route and
+// class, built from the route table, if a profile ever shows it.
+static REQUESTS: Mutex<BTreeMap<(String, &'static str, &'static str), u64>> = Mutex::new(BTreeMap::new());
+
+/// Counts a request answered `status` on `route`, a route's template or `unmatched`.
+pub fn count_request(route: String, keyed: bool, status: u16) {
+    let class = if keyed { "keyed" } else { "anonymous" };
+    let status = match status {
+        ..200 => "1xx",
+        200..300 => "2xx",
+        300..400 => "3xx",
+        400..500 => "4xx",
+        _ => "5xx",
+    };
+    *REQUESTS
+        .lock()
+        .expect("the request counts")
+        .entry((route, class, status))
+        .or_default() += 1;
+}
+
+/// Every counter, and with the database's `snapshot` every gauge, in Prometheus' text format
+/// (`docs/ops/RUNBOOK.md`, "Metrics and alerts"). Labels are route templates and fixed words.
+pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
+    let mut out = String::new();
+    let requests: Vec<_> = REQUESTS
+        .lock()
+        .expect("the request counts")
+        .iter()
+        .map(|((route, class, status), count)| {
+            (
+                format!("route=\"{route}\",class=\"{class}\",status=\"{status}\""),
+                *count,
+            )
+        })
+        .collect();
+    let load = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
+    let kinds = [("query", &QUERY_EMBEDS), ("document", &DOCUMENT_EMBEDS)];
+    family(
+        &mut out,
+        "context9_http_requests_total",
+        "counter",
+        "Requests answered, by route template (unmatched when none matched), caller class and status class.",
+        requests,
+    );
+    family(
+        &mut out,
+        "context9_cache_total",
+        "counter",
+        "Response cache lookups, by whether they found an answer.",
+        labelled("result", [("hit", load(&CACHE_HIT)), ("miss", load(&CACHE_MISS))]),
+    );
+    family(
+        &mut out,
+        "context9_shed_total",
+        "counter",
+        "Queries answered with their vector (normal), and from full text alone as they were shed or their embedding failed (lexical).",
+        labelled(
+            "mode",
+            [("normal", load(&SHED_NORMAL)), ("lexical", load(&SHED_LEXICAL))],
+        ),
+    );
+    family::<u64>(
+        &mut out,
+        "context9_embed_seconds",
+        "histogram",
+        "The wall time of embedding calls, by kind; /ready's probes are queries.",
+        [],
+    );
+    for (kind, embeds) in kinds {
+        let seconds = embeds.seconds.snapshot();
+        let bounds = EMBED_BUCKETS.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
+        for (bound, count) in bounds.zip(seconds.buckets.into_iter().chain([seconds.count])) {
+            let _ = writeln!(
+                out,
+                "context9_embed_seconds_bucket{{kind=\"{kind}\",le=\"{bound}\"}} {count}"
+            );
+        }
+        let _ = writeln!(
+            out,
+            "context9_embed_seconds_sum{{kind=\"{kind}\"}} {}",
+            seconds.sum_seconds
+        );
+        let _ = writeln!(out, "context9_embed_seconds_count{{kind=\"{kind}\"}} {}", seconds.count);
+    }
+    family(
+        &mut out,
+        "context9_embed_failures_total",
+        "counter",
+        "Embedding calls that failed, by kind.",
+        labelled("kind", kinds.map(|(kind, embeds)| (kind, load(&embeds.failures)))),
+    );
+    family(
+        &mut out,
+        "context9_db_up",
+        "gauge",
+        "Whether the database answered this scrape's queries within 2 seconds; the gauges below need it.",
+        one(u8::from(snapshot.is_some())),
+    );
+    let Some(snapshot) = snapshot else {
+        return out;
+    };
+    let (depth, runs) = (&snapshot.queue_depth, &snapshot.runs);
+    let failed = snapshot.failed_last_24h.iter().filter(|run| !run.retried).count();
+    family(
+        &mut out,
+        "context9_queue_depth",
+        "gauge",
+        "Jobs waiting, by queue.",
+        labelled(
+            "queue",
+            [
+                ("indexing", depth.indexing),
+                ("ondemand", depth.ondemand),
+                ("default", depth.default),
+            ],
+        ),
+    );
+    family(
+        &mut out,
+        "context9_oldest_queued_seconds",
+        "gauge",
+        "How long the oldest job ready to run has waited.",
+        one(snapshot.oldest_queued_seconds),
+    );
+    family(
+        &mut out,
+        "context9_runs",
+        "gauge",
+        "Library versions by where their run stands.",
+        labelled(
+            "state",
+            [
+                ("queued", runs.queued),
+                ("indexing", runs.indexing),
+                ("error", runs.error),
+            ],
+        ),
+    );
+    family(
+        &mut out,
+        "context9_runs_failed_24h",
+        "gauge",
+        "Runs failed in the last 24 hours, but an on-demand library's first, which its next lookup tries again.",
+        one(failed),
+    );
+    family(
+        &mut out,
+        "context9_runs_overdue",
+        "gauge",
+        "Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past.",
+        one(snapshot.overdue_runs),
+    );
+    family(
+        &mut out,
+        "context9_github_rate_remaining",
+        "gauge",
+        "GitHub API calls left this hour, as GitHub last said; none before it answered.",
+        snapshot.github_remaining.map(|left| (String::new(), left)),
+    );
+    family(
+        &mut out,
+        "context9_pending_reviews",
+        "gauge",
+        "Submissions waiting for an operator's review.",
+        one(snapshot.pending_reviews),
+    );
+    family(
+        &mut out,
+        "context9_trust_failures",
+        "gauge",
+        "Libraries the last daily trust recompute could not score.",
+        one(snapshot.trust_failures),
+    );
+    out
+}
+
+/// A metric's `HELP` and `TYPE` lines, then a line per sample: its labels, and its value.
+fn family<V: Display>(
+    out: &mut String,
+    name: &str,
+    kind: &str,
+    help: &str,
+    samples: impl IntoIterator<Item = (String, V)>,
+) {
+    let _ = writeln!(out, "# HELP {name} {help}\n# TYPE {name} {kind}");
+    for (labels, value) in samples {
+        let _ = match labels.as_str() {
+            "" => writeln!(out, "{name} {value}"),
+            labels => writeln!(out, "{name}{{{labels}}} {value}"),
+        };
+    }
+}
+
+/// One sample per value, labelled `label="{its name}"`.
+fn labelled<V, const N: usize>(label: &str, values: [(&str, V); N]) -> [(String, V); N] {
+    values.map(|(value, sample)| (format!("{label}=\"{value}\""), sample))
+}
+
+/// A sample without labels.
+fn one<V>(value: V) -> [(String, V); 1] {
+    [(String::new(), value)]
+}

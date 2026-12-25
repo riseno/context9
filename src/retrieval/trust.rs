@@ -7,6 +7,7 @@ use laravel::prelude::*;
 use laravel::time::ToSpan;
 
 use crate::models::{FoundVia, Library, LibraryVersion};
+use crate::observability::ops;
 
 /// What a library's trust score is made of.
 #[derive(Debug, Clone, Copy)]
@@ -106,8 +107,8 @@ pub async fn recompute(library_id: u64) -> laravel::Result<f64> {
 }
 
 /// [`recompute`] for every library, as freshness decays without a new index. Returns how many it
-/// scored; a library that fails, such as one removed mid-run, is logged and skipped, so it leaves
-/// the others scored.
+/// scored; a library that fails, such as one removed mid-run, is logged, skipped and counted for
+/// the operator (`ops::snapshot`), so it leaves the others scored.
 // ponytail: one query per library; batch the version read if the daily run grows slow.
 pub async fn recompute_all() -> laravel::Result<u64> {
     let libraries = Library::query().order_by(Library::id).get().await?;
@@ -122,5 +123,6 @@ pub async fn recompute_all() -> laravel::Result<u64> {
     if failed > 0 {
         tracing::warn!(failed, scored, "some trust scores were not recomputed");
     }
+    ops::note_trust_failures(failed).await;
     Ok(scored)
 }

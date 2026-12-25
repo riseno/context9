@@ -49,3 +49,46 @@ Where they go, and for how long:
 No line holds a query string, a body, an `Authorization` header, a cookie, an API key or a client address. A server error or a panic also writes an `error` line with the target `laravel::errors`, the request's id, and the error's type and location. `/up` is answered before any middleware, so Cloud's health checks write no line, and a request whose caller leaves before the response is ready writes none either: the framework's own `laravel::request` line records it as a `499`, at `debug` outside local development (`LOG_LEVEL=info,laravel::request=debug` turns it on). With `APP_ENV=local`, that framework line is at `info`, so each request shows twice.
 
 A caller's own `X-Request-Id`, when it is 1 to 128 letters, digits and `-_.:`, is kept as the request's id, and a `Cloud-Request-ID` header is logged as sent. Behind a proxy of your own, have it drop both from incoming requests.
+
+## Metrics and alerts
+
+Three things tell the operator how the server is doing: the status page, a Prometheus endpoint, and alerts posted to a webhook.
+
+**`GET /admin/status`**, signed in as an operator, shows the queues (jobs waiting, the oldest one ready to run, submissions waiting for review), the runs (queued, indexing, failed, overdue by 15 minutes, and the libraries the daily trust recompute could not score), GitHub's calls left this hour, whether queries are answered from full text alone and for how long, the readiness checks, and the runs failed in the last 24 hours by library ID and version.
+
+**`GET /metrics`** answers `404` while `METRICS_TOKEN` is unset: leave it unset on Laravel Cloud, which has metrics of its own and no proxy in front that could keep `/metrics` private. Set, it needs `Authorization: Bearer <METRICS_TOKEN>` (`401` otherwise) and answers Prometheus' text format, `no-store`. It is outside the web and API groups, so it starts no session and is answered while the in-flight gate turns callers away. Its labels are route templates and fixed words only: no library ID, query, key or address.
+
+| Metric | Type | What it counts |
+| --- | --- | --- |
+| `context9_http_requests_total{route,class,status}` | counter | Requests answered, by route template, `anonymous` or `keyed`, and `2xx`…`5xx`. |
+| `context9_cache_total{result}` | counter | Response cache lookups, `hit` or `miss`. |
+| `context9_shed_total{mode}` | counter | Queries answered with their vector (`normal`), and from full text alone, as they were shed or their embedding failed (`lexical`). |
+| `context9_embed_seconds{kind}` | histogram | Embedding calls' wall time, `query` or `document`, in buckets from 25 ms to 120 s. `/ready`'s probes count as queries. |
+| `context9_embed_failures_total{kind}` | counter | Embedding calls that failed. |
+| `context9_db_up` | gauge | `1` when the database answered this scrape's queries within 2 seconds; the gauges below are only there then. |
+| `context9_queue_depth{queue}` | gauge | Jobs waiting on `indexing`, `ondemand` and `default`. |
+| `context9_oldest_queued_seconds` | gauge | How long the oldest job ready to run has waited. |
+| `context9_runs{state}` | gauge | Library versions `queued`, `indexing` or in `error`. |
+| `context9_runs_failed_24h` | gauge | Runs failed in the last 24 hours, but an on-demand library's first, which its next lookup tries again. |
+| `context9_runs_overdue` | gauge | Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past (accepted risk R6). |
+| `context9_github_rate_remaining` | gauge | GitHub's calls left this hour for `GITHUB_TOKEN`, as GitHub last said; absent when it has not answered this hour. |
+| `context9_pending_reviews` | gauge | Submissions waiting for an operator. |
+| `context9_trust_failures` | gauge | Libraries the last daily trust recompute could not score. |
+
+Counters are each process's since it started: a scrape reaches one server, and each replica keeps its own.
+
+**`alerts:check`** runs every 5 minutes from the scheduler, on one server (Laravel Cloud's scheduler toggle, or the self-host compose `scheduler`). Each rule that holds is printed, and posted to `ALERT_WEBHOOK_URL` unless it was posted in the last 6 hours (the framework cache keeps that); a failed post is tried again at the next run, and the command then exits 1. Unset, nothing is posted. A post is JSON with the rule's name and a fixed sentence, as `text` (Slack) and `content` (Discord), which ntfy shows whole; it never names a library, a host or a secret, so look at `/admin/status` for the rest. Each post waits at most 5 seconds.
+
+| Rule | Holds when |
+| --- | --- |
+| `queued_run_old` | The oldest job ready to run has waited over 30 minutes. |
+| `queue_deep` | A queue holds more than `ALERT_QUEUE_DEPTH` (50) jobs. |
+| `run_failed` | A run failed in the last 24 hours, but an on-demand library's first. |
+| `runs_overdue` | A workflow run has been overdue for over 15 minutes. |
+| `github_rate_low` | GitHub said fewer than 200 calls are left this hour. |
+| `queries_lexical` | Queries have been answered from full text alone for over 10 minutes on any server, each such query within 1 to 2 minutes of the one before. |
+| `ready_degraded` | A `/ready` check but the embedder's is degraded or failing: a pending migration, the queue's table, or on-demand on without `GITHUB_TOKEN`. |
+
+The scheduler's process has neither the server's queries nor its `/ready` probe, so what only a process knows reaches it through the cache: each server renews `shed:lexical_since` at most once a minute while its queries go lexical, which is how `queries_lexical` sees the embedder, and GitHub's last rate headers and the trust recompute's count are kept there too. `docs/ops/alerts.yml` holds the same rules, but `ready_degraded`, for a Prometheus of the operator's; probe `/ready` for that one.
+
+**Sentry** is not in the release image. A build with `cargo build --release --features sentry` and a `SENTRY_DSN` sends each `error` line (server errors, panics) to Sentry, without the request (body, headers, cookies, query string) or personal data; without the DSN nothing starts.

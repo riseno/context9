@@ -136,8 +136,15 @@ async fn send(texts: &[String], input: Input) -> laravel::Result<Vec<Vector>> {
 /// The query's vector, the one embedded for the same query in the last
 /// `EMBEDDINGS_QUERY_CACHE_SECONDS` if any: agents ask the same question again, and a hosted
 /// embedding costs a network round trip. A new one needs one of the shed's permits for the call,
-/// and none is asked for while queries are shed: the error is then [`shed::Shedding`].
+/// and none is asked for while queries are shed: the error is then [`shed::Shedding`]. Either way
+/// the query is counted (`shed::count_query`).
 pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
+    let vector = query_vector(query).await;
+    shed::count_query(vector.is_ok()).await?;
+    vector
+}
+
+async fn query_vector(query: &str) -> laravel::Result<Vector> {
     let config = Embeddings::current();
     let (key, ttl) = (
         query_key(&config, query),

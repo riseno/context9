@@ -13,6 +13,7 @@ use crate::config::production::Production;
 use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{
     HandleInertiaRequests, access_log, add_security_headers, example_middleware, inflight_gate, record_client_network,
+    record_route,
 };
 use crate::models::User;
 use crate::routes;
@@ -21,6 +22,14 @@ use crate::social::GitHub;
 laravel::db::migrations!(fn migrations = "database/migrations");
 
 pub fn configure() -> ApplicationBuilder {
+    let app = application();
+    #[cfg(feature = "sentry")]
+    let app = with_sentry(app);
+    app
+}
+
+/// The application, but the optional error reporting.
+fn application() -> ApplicationBuilder {
     Application::configure()
         .with_config(|config, env| {
             let mut ai = Ai::from_env(env);
@@ -101,7 +110,7 @@ pub fn configure() -> ApplicationBuilder {
             }
 
             middleware.web(|web| {
-                web.prepend(inflight_gate)
+                web.prepend((record_route, inflight_gate))
                     .append(record_client_network)
                     .append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware)
@@ -109,9 +118,52 @@ pub fn configure() -> ApplicationBuilder {
             });
 
             middleware.api(|api| {
-                api.prepend(inflight_gate).append(record_client_network);
+                api.prepend((record_route, inflight_gate)).append(record_client_network);
             });
         })
+}
+
+/// Error lines, and nothing else, sent to Sentry while `SENTRY_DSN` is set; without it nothing
+/// starts. No event carries the request (its body, headers, cookies and query string) or any
+/// personal data, and the guard in the container sends what is left as the process exits.
+#[cfg(feature = "sentry")]
+fn with_sentry(app: ApplicationBuilder) -> ApplicationBuilder {
+    use laravel::config::Config;
+    use sentry::integrations::tracing::ErrorLayer;
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::filter::LevelFilter;
+
+    use crate::config::services::Sentry;
+
+    struct Reporting(#[expect(dead_code, reason = "held for its drop")] Option<sentry::ClientInitGuard>);
+
+    fn dsn(config: &Config) -> Option<sentry::types::Dsn> {
+        let dsn = config.section::<Sentry>().dsn.clone().filter(|dsn| !dsn.is_empty())?;
+        dsn.parse()
+            .inspect_err(|_| tracing::warn!("SENTRY_DSN is not a DSN: no error is sent to Sentry"))
+            .ok()
+    }
+
+    app.with_logging(|logging, config| {
+        if dsn(config).is_some() {
+            logging.layer(ErrorLayer::new().with_filter(LevelFilter::ERROR));
+        }
+    })
+    .with_services(|app| {
+        app.singleton(|_| async {
+            Ok(Reporting(dsn(&laravel::config()).map(|dsn| {
+                let options = sentry::ClientOptions::new()
+                    .maybe_release(sentry::release_name!())
+                    .send_default_pii(false)
+                    .before_send(|mut event| {
+                        event.request = None;
+                        Some(event)
+                    });
+                sentry::init((dsn, options))
+            })))
+        });
+    })
+    .booted(|app| async move { app.resolve::<Reporting>().await.map(drop) })
 }
 
 pub fn create() -> Application {

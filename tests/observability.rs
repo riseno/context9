@@ -6,21 +6,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
+use app::ingest::host;
 use app::models::feedback::network_hash;
-use app::models::{User, api_key};
-use app::retrieval::shed::{self, EmbedPermit};
+use app::models::{Library, LibraryOrigin, LibraryVersion, User, VersionState, api_key};
+use app::observability::alerts::{self, Alert};
+use app::observability::ops;
+use app::retrieval::shed::{self, EmbedPermit, Mode};
 use laravel::config::Env;
 use laravel::config::logging::LogFormat;
 use laravel::db;
 use laravel::foundation::ApplicationBuilder;
-use laravel::http::client::{self, Request};
+use laravel::http::client::{self, HttpFake, Request};
+use laravel::model::create;
 use laravel::task;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
+use laravel::time::Dates;
 use serde_json::{Value, json};
 use support::{fake_embeddings, seed_demo, slow_embeddings, stuck_server};
 
 const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
+const METRICS_TOKEN: &str = "metrics-token-of-the-tests";
+const WEBHOOK: &str = "https://alerts.example/hooks/webhook-secret-path";
+const OPERATOR: i64 = 4242;
 
 /// Every line Laravel Cloud's socket has received, in order.
 static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -701,5 +709,363 @@ async fn a_caller_that_hangs_up_starts_no_second_database_check(app: Application
     next.assert_status(503);
     assert_eq!(next.json()["failing"], json!(["queue"]), "{}", next.text());
     holder.await??;
+    Ok(())
+}
+
+/// `/metrics` open to the bearer of `METRICS_TOKEN`, and a GitHub token for the API calls.
+fn metered() -> Application {
+    app::testing::configure()
+        .with_envs([("METRICS_TOKEN", METRICS_TOKEN), ("GITHUB_TOKEN", "ghp_test-token")])
+        .create()
+}
+
+fn unmetered() -> Application {
+    app::testing::configure().with_env("METRICS_TOKEN", "").create()
+}
+
+/// Alerts posted to the test's webhook, `/metrics` open, and one operator.
+fn alerting() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("ALERT_WEBHOOK_URL", WEBHOOK),
+            ("METRICS_TOKEN", METRICS_TOKEN),
+            ("OPERATOR_GITHUB_IDS", "4242"),
+        ])
+        .create()
+}
+
+fn unalerted() -> Application {
+    app::testing::configure().with_env("ALERT_WEBHOOK_URL", "").create()
+}
+
+async fn scrape(app: &Application) -> String {
+    let response = app.get("/metrics").token(METRICS_TOKEN).await;
+    response.assert_ok();
+    response.text()
+}
+
+/// A job on `queue`, ready to run since `waited` ago, or held by a worker.
+async fn job(queue: &str, waited: laravel::time::Span, reserved: bool) -> laravel::Result<()> {
+    let at = laravel::now().minus(waited).timestamp();
+    let reserved_at = reserved.then_some(at);
+    let payload = "{}";
+    db::query!(
+        "INSERT INTO jobs (queue, payload, attempts, reserved_at, available_at, created_at)
+         VALUES ({queue}, {payload}, 0, {reserved_at}, {at}, {at})"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+/// A version of a new library, in `state`.
+async fn version(origin: LibraryOrigin, label: &str, state: VersionState) -> laravel::Result<LibraryVersion> {
+    let library = create!(Library::factory() { origin }).await?;
+    create!(LibraryVersion::factory() {
+        library: &library,
+        label,
+        state,
+        error: "the clone failed",
+    })
+    .await
+}
+
+/// What the webhook was sent, in order.
+fn posts(http: &HttpFake) -> Vec<Value> {
+    http.sent()
+        .iter()
+        .filter(|request| request.url() == WEBHOOK)
+        .map(Request::data)
+        .collect()
+}
+
+#[laravel::test(app = metered)]
+async fn metrics_need_the_token(app: Application) -> laravel::Result<()> {
+    app.get("/metrics").await.assert_unauthorized();
+    app.get("/metrics")
+        .token("metrics-token-of-the-testz")
+        .await
+        .assert_unauthorized();
+    app.get("/metrics")
+        .token(METRICS_TOKEN)
+        .await
+        .assert_ok()
+        .assert_header("content-type", "text/plain; version=0.0.4; charset=utf-8")
+        .assert_header("cache-control", "no-store");
+    Ok(())
+}
+
+#[laravel::test(app = unmetered)]
+async fn metrics_are_off_without_a_token(app: Application) -> laravel::Result<()> {
+    app.get("/metrics").await.assert_status(404);
+    app.get("/metrics").token(METRICS_TOKEN).await.assert_status(404);
+    Ok(())
+}
+
+#[laravel::test(app = metered)]
+async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    job("indexing", 10.minutes(), false).await?;
+    job("indexing", 1.minutes(), false).await?;
+    job("indexing", 20.minutes(), true).await?;
+    job("ondemand", 0.minutes(), false).await?;
+    version(LibraryOrigin::Operator, "latest", VersionState::Queued).await?;
+    version(LibraryOrigin::Operator, "latest", VersionState::Indexing).await?;
+    version(LibraryOrigin::Operator, "latest", VersionState::Error).await?;
+    let _github = client::fake().with(
+        "api.github.com/*",
+        client::response()
+            .header("x-ratelimit-resource", "core")
+            .header("x-ratelimit-remaining", "4321")
+            .json(json!({ "stargazers_count": 7 })),
+    );
+    host::github_api("https://api.github.com/repos/acme/demo").await?;
+
+    let scraped = scrape(&app).await;
+
+    for line in [
+        "context9_db_up 1",
+        "context9_queue_depth{queue=\"indexing\"} 2",
+        "context9_queue_depth{queue=\"ondemand\"} 1",
+        "context9_queue_depth{queue=\"default\"} 0",
+        "context9_oldest_queued_seconds 600",
+        "context9_runs{state=\"queued\"} 1",
+        "context9_runs{state=\"indexing\"} 1",
+        "context9_runs{state=\"error\"} 1",
+        "context9_runs_failed_24h 1",
+        "context9_runs_overdue 0",
+        "context9_github_rate_remaining 4321",
+        "context9_pending_reviews 0",
+        "context9_trust_failures 0",
+    ] {
+        assert!(
+            scraped.lines().any(|scraped| scraped == line),
+            "no {line:?} in\n{scraped}"
+        );
+    }
+    for name in [
+        "context9_http_requests_total",
+        "context9_cache_total{result=\"hit\"}",
+        "context9_shed_total{mode=\"lexical\"}",
+        "context9_embed_seconds_bucket{kind=\"query\",le=\"+Inf\"}",
+        "context9_embed_seconds_count{kind=\"document\"}",
+        "context9_embed_failures_total{kind=\"query\"}",
+    ] {
+        assert!(scraped.contains(name), "no {name} in\n{scraped}");
+    }
+    Ok(())
+}
+
+#[laravel::test(app = metered)]
+async fn metric_labels_never_contain_request_data(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    let key = key().await?;
+
+    app.get("/api/v2/context?libraryId=/a/b&query=zzz").token(&key).await;
+    app.get("/libraries/acme/demo").await.assert_ok();
+    app.get("/no-such-page-zzz").await.assert_status(404);
+
+    let scraped = scrape(&app).await;
+    assert!(
+        scraped.contains("context9_http_requests_total{route=\"/api/v2/context\",class=\"keyed\","),
+        "{scraped}"
+    );
+    assert!(
+        scraped.contains("context9_http_requests_total{route=\"/libraries/{*slug}\",class=\"anonymous\","),
+        "{scraped}"
+    );
+    assert!(
+        scraped.contains("context9_http_requests_total{route=\"/{fallback}\",class=\"anonymous\",status=\"4xx\"}"),
+        "the fallback's template for a page that is not there: {scraped}"
+    );
+    for request_data in ["zzz", "/a/b", "acme", "ctx9sk", &key[..16]] {
+        assert!(
+            !scraped.contains(request_data),
+            "the scrape holds {request_data:?}:\n{scraped}"
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test(app = metered)]
+async fn metrics_answer_while_the_gate_is_full(app: Application) -> laravel::Result<()> {
+    let mut held = Vec::new();
+    while let Some(admitted) = shed::admit(true).await? {
+        held.push(admitted);
+    }
+
+    app.get("/libraries").await.assert_status(503);
+    scrape(&app).await;
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn an_old_queued_run_raises_the_alert(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    job("indexing", 29.minutes(), false).await?;
+
+    assert_eq!(alerts::evaluate(&ops::snapshot().await?), []);
+    app.command("alerts:check").await.assert_successful();
+    assert_eq!(posts(&http), Vec::<Value>::new());
+
+    job("ondemand", 31.minutes(), false).await?;
+
+    assert_eq!(alerts::evaluate(&ops::snapshot().await?), [Alert::QueuedRunOld]);
+    app.command("alerts:check").await.assert_successful();
+    assert_eq!(
+        posts(&http),
+        [json!({
+            "alert": "queued_run_old",
+            "text": "context9: a job has waited in a queue for over 30 minutes.",
+            "content": "context9: a job has waited in a queue for over 30 minutes.",
+        })]
+    );
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn a_failed_run_raises_it_once_per_six_hours(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let failed = version(LibraryOrigin::Operator, "v2", VersionState::Error).await?;
+    // An on-demand library's first run, which its next lookup tries again, raises nothing.
+    version(LibraryOrigin::OnDemand, "latest", VersionState::Error).await?;
+
+    app.command("alerts:check").await.assert_successful();
+    app.command("alerts:check").await.assert_successful();
+
+    let sent = posts(&http);
+    assert_eq!(sent.len(), 1, "one post for two checks: {sent:?}");
+    assert_eq!(sent[0]["alert"], "run_failed");
+    let body = sent[0].to_string();
+    let library = Library::find_or_fail(failed.library_id).await?;
+    for named in [library.slug.as_str(), "alerts.example", "localhost", "the clone failed"] {
+        assert!(!body.contains(named), "the post names {named:?}: {body}");
+    }
+
+    app.travel(361.minutes());
+    app.command("alerts:check").await.assert_successful();
+    assert_eq!(posts(&http).len(), 2, "posted again after six hours");
+    Ok(())
+}
+
+#[laravel::test(app = unalerted)]
+async fn no_webhook_url_sends_nothing(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    job("indexing", 2.hours(), false).await?;
+    version(LibraryOrigin::Operator, "latest", VersionState::Error).await?;
+
+    assert_eq!(
+        alerts::evaluate(&ops::snapshot().await?),
+        [Alert::QueuedRunOld, Alert::RunFailed]
+    );
+    app.command("alerts:check").await.assert_successful();
+    assert!(!alerts::notify(Alert::RunFailed).await?);
+
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn queries_answered_by_full_text_for_ten_minutes_raise_the_alert(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    let _held = hold_permits().await?;
+
+    for minute in 0..=10 {
+        let query = format!("{CONTEXT}+{minute}");
+        app.get(&query)
+            .await
+            .assert_ok()
+            .assert_header("x-context9-degraded", "lexical");
+        let snapshot = ops::snapshot().await?;
+        assert_eq!(snapshot.shed, Mode::Lexical, "minute {minute}");
+        let raised = alerts::evaluate(&snapshot).contains(&Alert::QueriesLexical);
+        assert_eq!(raised, minute == 10, "minute {minute}: {}", snapshot.shed_seconds);
+        app.travel(61.seconds());
+    }
+
+    app.travel(3.minutes());
+    let snapshot = ops::snapshot().await?;
+    assert_eq!(snapshot.shed, Mode::Normal, "nothing was shed for three minutes");
+    assert!(!alerts::evaluate(&snapshot).contains(&Alert::QueriesLexical));
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn the_status_page_matches_the_snapshot(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    job("indexing", 5.minutes(), false).await?;
+    let failed = version(LibraryOrigin::Operator, "v1", VersionState::Error).await?;
+    create!(LibraryVersion::factory() {
+        library_id: failed.library_id,
+        label: "v2",
+        is_default: false,
+        state: VersionState::Error,
+        error: "the clone failed",
+    })
+    .await?;
+    let operator = create!(User::factory() { github_id: OPERATOR }).await?;
+
+    let page = app.get("/admin/status").acting_as(&operator).await;
+
+    page.assert_ok();
+    let snapshot = serde_json::to_value(ops::snapshot().await?)?;
+    page.assert_inertia()
+        .component("Admin/Status")
+        .equals("snapshot", snapshot.clone());
+    assert_eq!(snapshot["queueDepth"]["indexing"], 1, "{snapshot}");
+    assert_eq!(snapshot["oldestQueuedSeconds"], 300, "{snapshot}");
+    assert_eq!(snapshot["runs"]["error"], 2, "{snapshot}");
+    let failed: Vec<Value> = snapshot["failedLast24h"]
+        .as_array()
+        .expect("the failed runs")
+        .iter()
+        .map(|run| json!([run["version"], run["reason"], run["retried"]]))
+        .collect();
+    assert_eq!(failed.len(), 2, "{snapshot}");
+    assert!(failed.contains(&json!(["v1", "the clone failed", false])), "{snapshot}");
+    assert!(failed.contains(&json!(["v2", "the clone failed", false])), "{snapshot}");
+    Ok(())
+}
+
+#[laravel::test(app = metered)]
+async fn alerts_yml_is_valid_yaml_and_names_only_exported_metrics(app: Application) -> laravel::Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Rules {
+        groups: Vec<Group>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Group {
+        rules: Vec<Rule>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Rule {
+        alert: String,
+        expr: String,
+    }
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/ops/alerts.yml");
+    let rules: Rules = serde_yaml::from_str(&std::fs::read_to_string(path)?)?;
+    let scraped = scrape(&app).await;
+
+    let rules: Vec<Rule> = rules.groups.into_iter().flat_map(|group| group.rules).collect();
+    assert_eq!(
+        rules.len(),
+        6,
+        "{:?}",
+        rules.iter().map(|rule| &rule.alert).collect::<Vec<_>>()
+    );
+    let metric = regex::Regex::new(r"\bcontext9_[a-z0-9_]+").expect("a pattern");
+    for rule in &rules {
+        let named: Vec<&str> = metric.find_iter(&rule.expr).map(|name| name.as_str()).collect();
+        assert!(!named.is_empty(), "{} names no metric: {}", rule.alert, rule.expr);
+        for name in named {
+            assert!(
+                scraped.contains(&format!("# TYPE {name} ")),
+                "{} names {name}, which /metrics does not export",
+                rule.alert
+            );
+        }
+    }
     Ok(())
 }

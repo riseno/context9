@@ -1,0 +1,32 @@
+# Prometheus alerting rules for context9's GET /metrics, for an operator who runs a Prometheus
+# (docs/ops/RUNBOOK.md, "Metrics and alerts"). `alerts:check` posts the same conditions to
+# ALERT_WEBHOOK_URL without one, and also that /ready reports a check degraded or failing, which
+# Prometheus sees from a blackbox probe of /ready rather than from a metric.
+groups:
+  - name: context9
+    rules:
+      - alert: Context9QueuedRunOld
+        expr: context9_oldest_queued_seconds > 1800
+        annotations:
+          summary: A job has waited in a queue for over 30 minutes.
+      - alert: Context9QueueDeep
+        expr: max(context9_queue_depth) > 50
+        annotations:
+          summary: A queue holds more than 50 jobs (ALERT_QUEUE_DEPTH for alerts:check).
+      - alert: Context9RunFailed
+        expr: context9_runs_failed_24h > 0
+        annotations:
+          summary: A run failed in the last 24 hours; /admin/status lists it.
+      - alert: Context9RunsOverdue
+        expr: context9_runs_overdue > 0
+        annotations:
+          summary: A workflow run has been overdue for over 15 minutes.
+      - alert: Context9GitHubRateLow
+        expr: context9_github_rate_remaining < 200
+        annotations:
+          summary: Fewer than 200 GitHub API calls are left this hour.
+      - alert: Context9QueriesLexical
+        expr: sum(increase(context9_shed_total{mode="lexical"}[2m])) > 0
+        for: 10m
+        annotations:
+          summary: Queries have been answered from full text alone for over 10 minutes.

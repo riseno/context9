@@ -54,6 +54,20 @@ pub async fn check() -> laravel::Result<[(&'static str, Check); 5]> {
     ])
 }
 
+/// [`check`] without the embedder's, which needs a probe: `alerts:check` runs in the scheduler's
+/// process, which has neither the server's queries nor its kept probe, and the queries tell it
+/// how the embedder does instead (`shed::lexical_since`).
+pub async fn check_without_embedder() -> laravel::Result<[(&'static str, Check); 4]> {
+    let kept = laravel::resolve::<Kept>().await?;
+    let [database, migrations, queue] = kept.database.get_or(DATABASE_KEPT, database()).await?;
+    Ok([
+        ("database", database),
+        ("migrations", migrations),
+        ("queue", queue),
+        ("github_token", github_token()),
+    ])
+}
+
 /// The database, its migrations and the queue's table: one query each, within a second each.
 async fn database() -> [Check; 3] {
     if answered(db::query!("SELECT 1").statement()).await.is_none() {

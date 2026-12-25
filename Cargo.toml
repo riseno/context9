@@ -30,12 +30,26 @@ laravel-mcp = { path = "crates/laravel-mcp" }
 laravel-rust = { version = "0.5", features = ["database-postgres", "ai"] }
 mimalloc = "0.1"
 regex = "1"
+# Error reports to Sentry, only in a build with `--features sentry` (src/app.rs).
+sentry = { version = "0.49", default-features = false, features = [
+    "backtrace",
+    "reqwest",
+    "rustls-no-provider",
+    "tracing",
+], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "sync"] }
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", optional = true }
+
+[features]
+sentry = ["dep:sentry", "dep:tracing-subscriber"]
+
+[dev-dependencies]
+serde_yaml = "0.9"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

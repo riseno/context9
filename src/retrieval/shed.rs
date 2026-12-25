@@ -10,19 +10,28 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use laravel::container::singleton;
-use laravel::context;
-use laravel::time::{SignedDuration, Timestamp};
+use laravel::time::{SignedDuration, Timestamp, ToSpan};
+use laravel::{cache, context};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::limits::Limits;
+use crate::observability::metrics::{SHED_LEXICAL, SHED_NORMAL};
 
 /// How long queries stay lexical after the embedder was last seen slow.
 const RECOVERY: SignedDuration = SignedDuration::from_secs(30);
 /// The query embeddings the p95 is taken over, the latest ones.
 const RECENT: usize = 20;
 const ANSWERED_LEXICALLY: &str = "answered_lexically";
+/// Since when some server has answered queries from full text alone, in the cache all processes
+/// share: `alerts:check` runs in the scheduler's. It lapses 1 to 2 minutes after the last such
+/// query, as a process renews it for 2 minutes at most once a minute.
+const LEXICAL_SINCE: &str = "shed:lexical_since";
+const LEXICAL_KEPT_SECONDS: i64 = 120;
+/// How often a process renews [`LEXICAL_SINCE`] while its queries go lexical.
+const RENEWED_EVERY: SignedDuration = SignedDuration::from_secs(60);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Mode {
     Normal,
     /// Queries are answered from full text alone, without embedding them.
@@ -53,6 +62,8 @@ pub struct Shed {
     max_inflight: usize,
     inflight: Arc<AtomicUsize>,
     recent: Mutex<Recent>,
+    /// When this process last renewed [`LEXICAL_SINCE`], on the app's clock.
+    renewed_at: Mutex<Option<Timestamp>>,
 }
 
 #[derive(Default)]
@@ -71,6 +82,7 @@ async fn from_limits() -> laravel::Result<Shed> {
         max_inflight: limits.shed_max_inflight,
         inflight: Arc::default(),
         recent: Mutex::default(),
+        renewed_at: Mutex::default(),
     })
 }
 
@@ -115,6 +127,36 @@ pub async fn mode() -> laravel::Result<Mode> {
         true => Mode::Lexical,
         false => Mode::Normal,
     })
+}
+
+/// Counts a query answered with its vector, or from full text alone, as it was shed or its
+/// embedding failed. While queries go lexical, renews [`lexical_since`]'s record at most once a
+/// minute, so a shed query costs the cache nothing more.
+pub async fn count_query(embedded: bool) -> laravel::Result<()> {
+    if embedded {
+        SHED_NORMAL.fetch_add(1, Ordering::Relaxed);
+        return Ok(());
+    }
+    SHED_LEXICAL.fetch_add(1, Ordering::Relaxed);
+    let shed = laravel::resolve::<Shed>().await?;
+    let now = laravel::now().timestamp();
+    {
+        let mut renewed_at = shed.renewed_at.lock().expect("the shed");
+        if renewed_at.is_some_and(|at| now.duration_since(at) < RENEWED_EVERY) {
+            return Ok(());
+        }
+        *renewed_at = Some(now);
+    }
+    if !cache::add(LEXICAL_SINCE, now, LEXICAL_KEPT_SECONDS.seconds()).await? {
+        cache::touch(LEXICAL_SINCE, LEXICAL_KEPT_SECONDS.seconds()).await?;
+    }
+    Ok(())
+}
+
+/// Since when some server has answered queries from full text alone, each such query within 1 to
+/// 2 minutes of the one before; `None` while none does.
+pub async fn lexical_since() -> laravel::Result<Option<Timestamp>> {
+    cache::get(LEXICAL_SINCE).await
 }
 
 /// Lets a request in unless `SHED_MAX_INFLIGHT` are in flight, or twice that for one with a key.

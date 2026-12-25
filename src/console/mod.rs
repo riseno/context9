@@ -34,6 +34,11 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping_for(10.minutes())
         .on_one_runner();
     schedule
+        .command("alerts:check")
+        .every_five_minutes()
+        .without_overlapping_for(10.minutes())
+        .on_one_runner();
+    schedule
         .command("workflow:recover")
         .every_five_minutes()
         .on_one_runner()
