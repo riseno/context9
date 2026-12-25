@@ -1,10 +1,15 @@
 mod support;
 
+use app::config::ingest::Ingest;
+use app::ingest::license;
 use app::ingest::register::{self, RegisterError};
-use app::models::{Library, LibraryKind, LibraryVersion, VersionState};
-use laravel::model::create;
+use app::models::{
+    Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState, takedown,
+};
+use app::workflows::IndexLibraryVersion;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::workflow::{RunId, Started};
+use laravel::workflow::{self, RunId, Started};
 use support::fake_embeddings;
 use support::git::Repo;
 
@@ -269,4 +274,103 @@ async fn reserved_github_owners_are_reslugged(_app: Application) -> laravel::Res
     let moved = Library::find_or_fail(moved.id).await?;
     assert_eq!(moved.redirect_to.as_deref(), Some("/github.com/websites~docs"));
     Ok(())
+}
+
+/// An on-demand library under `license`, with its default version.
+async fn on_demand(license: Option<&str>, state: LibraryState) -> laravel::Result<(Library, LibraryVersion)> {
+    let library = create!(Library::factory() {
+        slug: "/django/django",
+        repo_url: "https://github.com/django/django",
+        origin: LibraryOrigin::OnDemand,
+        license: license.map(str::to_owned),
+        state,
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library_id: library.id,
+        label: "latest",
+        is_default: true,
+        error: "licence sspl-1.0 is not an OSI-approved licence we index.",
+    })
+    .await?;
+    Ok((library, version))
+}
+
+/// `library:adopt` fails with `message`, leaving the library on demand and nothing started.
+async fn adopt_refused(app: &Application, library: &Library, message: &str) -> laravel::Result<()> {
+    let workflows = workflow::fake();
+    app.command("library:adopt /django/django")
+        .await
+        .assert_failed()
+        .assert_error_output_contains(message);
+    assert_eq!(Library::find_or_fail(library.id).await?.origin, LibraryOrigin::OnDemand);
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+#[laravel::test]
+async fn adopt_makes_an_on_demand_library_the_operators(app: Application) -> laravel::Result<()> {
+    let (library, version) = on_demand(Some("bsd-3-clause"), LibraryState::Active).await?;
+    let workflows = workflow::fake();
+
+    app.command("library:adopt Django/Django").await.assert_successful();
+
+    let library = Library::find_or_fail(library.id).await?;
+    assert_eq!(library.origin, LibraryOrigin::Operator);
+    assert_eq!(Ingest::for_library(&library).max_files, Ingest::current().max_files);
+    workflows.assert_started_where::<IndexLibraryVersion>(|run| run.library_version_id == version.id && run.force);
+    Ok(())
+}
+
+#[laravel::test]
+async fn adopt_refuses_an_operator_library(app: Application) -> laravel::Result<()> {
+    let (mut library, _) = on_demand(Some("mit"), LibraryState::Active).await?;
+    update!(library {
+        origin: LibraryOrigin::Operator
+    })
+    .await?;
+    let workflows = workflow::fake();
+
+    app.command("library:adopt /django/django")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("/django/django is already the operator's");
+    workflows.assert_nothing_started();
+    Ok(())
+}
+
+#[laravel::test]
+async fn adopt_refuses_a_disallowed_or_taken_down_library(app: Application) -> laravel::Result<()> {
+    let (mut library, _) = on_demand(Some("mit"), LibraryState::Disallowed).await?;
+    adopt_refused(
+        &app,
+        &library,
+        "licence sspl-1.0 is not an OSI-approved licence we index",
+    )
+    .await?;
+
+    update!(library {
+        state: LibraryState::Active
+    })
+    .await?;
+    create!(Takedown {
+        slug: "/django/old-name",
+        repo_url: "https://github.com/django/django",
+        reason: "asked",
+        requested_by: "an issue",
+    })
+    .await?;
+    adopt_refused(&app, &library, takedown::REASON).await
+}
+
+#[laravel::test]
+async fn adopt_checks_the_licence_first(app: Application) -> laravel::Result<()> {
+    let (mut library, _) = on_demand(Some("sspl-1.0"), LibraryState::Active).await?;
+    adopt_refused(&app, &library, &license::not_indexed(Some("sspl-1.0"))).await?;
+
+    update!(library {
+        license: None::<String>
+    })
+    .await?;
+    adopt_refused(&app, &library, &license::not_indexed(None)).await
 }

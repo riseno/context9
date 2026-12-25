@@ -2,12 +2,17 @@ use std::collections::HashMap;
 
 use context9_core::reputation;
 use laravel::console::{Console, command};
+use laravel::model::update;
 use laravel::workflow::Started;
 
 use crate::config::embeddings::Embeddings;
+use crate::ingest::license;
 use crate::ingest::register::{self, RegisterError, Registered};
 use crate::ingest::versions::{self, VersionError};
-use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, VersionSource, VersionState};
+use crate::models::{
+    Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionSource, VersionState, takedown,
+};
+use crate::ondemand::status;
 use crate::retrieval::trust;
 use crate::workflows::{IndexLibraryVersion, ONDEMAND_QUEUE};
 
@@ -57,10 +62,43 @@ pub async fn reindex(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let library = find(&slug).await?;
-    let version = LibraryVersion::query()
-        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
-        .first_or_fail()
-        .await?;
+    let version = default_version(&library).await?;
+    index(IndexLibraryVersion::forced(version.id), &library, sync, console).await
+}
+
+/// Take over an on-demand library, so that it gets the operator's limits, and index it again.
+#[command("library:adopt")]
+pub async fn adopt(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// Index in this process instead of queueing the run.
+    #[arg(long)]
+    sync: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let mut library = find(&slug).await?;
+    if library.origin == LibraryOrigin::Operator {
+        return Err(laravel::Error::msg(format!(
+            "{} is already the operator's",
+            library.slug
+        )));
+    }
+    if Takedown::covers(&library.slug, &library.repo_url).await? {
+        return Err(laravel::Error::msg(takedown::REASON));
+    }
+    let version = default_version(&library).await?;
+    if library.state == LibraryState::Disallowed {
+        return Err(laravel::Error::msg(status::reason(version.error.as_deref())));
+    }
+    // The pipeline checks the licence of on-demand libraries only.
+    if library.license.as_deref().and_then(license::known).is_none() {
+        return Err(laravel::Error::msg(license::not_indexed(library.license.as_deref())));
+    }
+    update!(library {
+        origin: LibraryOrigin::Operator
+    })
+    .await?;
+    console.info(format!("Adopted {}.", library.slug));
     index(IndexLibraryVersion::forced(version.id), &library, sync, console).await
 }
 
@@ -243,6 +281,13 @@ fn version_error(error: VersionError) -> laravel::Error {
 async fn find(slug: &str) -> laravel::Result<Library> {
     let slug = register::normalize_slug(slug).map_err(|error| laravel::Error::msg(error.to_string()))?;
     Library::query().filter(Library::slug.eq(&slug)).first_or_fail().await
+}
+
+async fn default_version(library: &Library) -> laravel::Result<LibraryVersion> {
+    LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+        .first_or_fail()
+        .await
 }
 
 async fn index(run: IndexLibraryVersion, library: &Library, sync: bool, console: &mut Console) -> laravel::Result<()> {
