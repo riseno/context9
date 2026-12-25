@@ -1,6 +1,37 @@
 # context9 runbook
 
-TODO(task 23): the rest of this runbook is written from the rehearsal run, for Laravel Cloud operations, with a short self-host section.
+This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md)), written from the rehearsal in Cloud-like containers ([REHEARSAL.md](../m5/REHEARSAL.md)): what is here as a command was run there. Where Cloud's own console is the tool (the deploy button, a database restore), the rehearsal could only stand in for what it does, and the text says so. A short self-host section ends the file.
+
+## Operating on Laravel Cloud
+
+**Deploy.** Push to the connected branch (or press Deploy). Cloud builds with `npm ci --audit false`, `npm run build`, `cargo build --release` (2 to 4 minutes cold, [BUILD.md](BUILD.md)), runs the deploy command `context9-server migrate --force` once, and only then moves traffic to the new version; a failing migration cancels the rollout and leaves the old version serving (a failed migration exits non-zero: `scripts/check-deploy-step.sh`). The rehearsal's deploy step ran it against the eval database as it was before this milestone and applied 7 migrations; a second run answers `No pending migrations found.` Then check `/up`, `/ready` (`ready: true`) and the status page, and in the Commands tab `context9-server config:check`, which prints nothing wrong with the environment, or what is.
+
+**Roll back.** Redeploy an earlier commit from Cloud's Deployments page. Migrations only go forward, so a rollback changes the code and never the schema: it works while the older code runs on the newer schema, which holds for a migration that only adds. Every migration of this milestone adds (a table, a column, a trigger); read `database/migrations` for the ones since the commit you return to before you rely on it, and expect to restore from a backup (below) for one that does not. Not rehearsed: the rehearsal has one build.
+
+**Back up.** Cloud keeps 7 days of point-in-time history. The daily dump outside Cloud is `backup:run`, scheduled at 03:15 UTC; run it by hand from the Commands tab, or in the rehearsal:
+
+```
+$ context9-server backup:run
+backup: context9-20261225T115724Z.dump.gpg, 52727206 bytes, 5 s
+```
+
+It exits non-zero and raises `backup_failed` when it fails ([RESTORE-DRILL.md](RESTORE-DRILL.md) has the keys, the retention and the sizes).
+
+**Restore from point-in-time history** (a bad migration, deleted rows): [RESTORE-DRILL.md](RESTORE-DRILL.md), "Cloud point-in-time restore": restore to a new cluster before the damage, attach it, redeploy.
+
+**Restore from the dump outside Cloud** (the account is lost): on a machine with docker, gpg and curl, `deploy/restore-drill.sh <object-or-file> <private-key-file>` restores into a throwaway Postgres and proves it serves; the rehearsal restored its 52.7 MB dump in 7 seconds (13 libraries, 22 versions, 12,698 snippets, one `query-docs` answered). For a real recovery, `pg_restore --no-owner` it into a Postgres 17 with pgvector, point `DATABASE_URL` at it, run `context9-server migrate --force`, and start the server and workers.
+
+**Rotate a secret.** Set the new value (Secrets Manager or the environment), redeploy (Cloud restarts every process), then revoke the old one at its source. Rehearsed:
+- `INGEST_ADMIN_TOKEN` (and `INGEST_WEBHOOK_SECRET`): after the redeploy the old token answers `401` and the new one is accepted.
+- `APP_KEY`: signs everyone out and nothing else. The old session cookie still gets `200` and a new session; API keys are stored as SHA-256 hashes and do not depend on it; encrypted session rows from before are unreadable and expire on their own. Cloud generates the key for the environment: rotate it only through Cloud, and never put a local key in.
+- `EMBEDDINGS_API_KEY`: make the new OpenRouter key (with its credit limit) first, set it, redeploy, then delete the old key. Queries embedded during the swap fall back to full text, never to an error.
+- `GITHUB_TOKEN`, `GITHUB_CLIENT_SECRET`, `ALERT_WEBHOOK_URL`, the bucket's keys: the same order. A GitHub OAuth secret change signs nobody out.
+
+**Handle a takedown.** [TAKEDOWN.md](../TAKEDOWN.md) is what the owner is told. As an operator, signed in with GitHub, find the library in `/admin/queue` or its page and use "Take down", with the reason and who asked. It withdraws the library at once (its documents are deleted, its versions answer the takedown reason) and records its ID and repository URL so no lookup, submission or run adds it again. In the rehearsal, with a cached answer for a library, the next request after the takedown was a `404`, not the cached answer, and answers carry `Cache-Control: private, max-age=300`, which no shared cache keeps (the rehearsal applied the takedown's rows by SQL, as its page needs a GitHub session: the route itself is tested in `tests/moderation.rs`). Reports from `POST /api/v2/reports` wait in the same queue.
+
+**Read the status page.** `/admin/status` (operators only) is the first stop: queue depth by queue, the oldest waiting job, runs queued, indexing, failed and overdue, the failed runs of the last 24 hours with their reasons, GitHub's calls left this hour, whether queries are being answered from full text, submissions waiting for review, and the `/ready` checks that are not ok. [Metrics and alerts](#metrics-and-alerts) says what each means. Cloud's own pages cover CPU, memory and logs (1 day kept on Starter, 7 on Growth).
+
+**Alerts.** Each rule `alerts:check` posts to `ALERT_WEBHOOK_URL`, and `backup_failed`, is in the table under [Metrics and alerts](#metrics-and-alerts), with what to look at.
 
 ## Health
 
@@ -73,6 +104,7 @@ Three things tell the operator how the server is doing: the status page, a Prome
 | `context9_runs_overdue` | gauge | Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past, and running ones that never took a lease, which `workflow:recover` also wakes (accepted risk R6). |
 | `context9_github_rate_remaining` | gauge | GitHub's calls left this hour for `GITHUB_TOKEN`, as GitHub last said; absent once its `x-ratelimit-reset` has passed, or when it has not answered this hour. |
 | `context9_pending_reviews` | gauge | Submissions waiting for an operator. |
+| `context9_libraries` | gauge | Libraries held, every one but those disallowed or moved: what `LIBRARY_CAP` counts. |
 | `context9_trust_failures` | gauge | Libraries the last daily trust recompute could not score. |
 
 Counters are each process's since it started: a scrape reaches one server, and each replica keeps its own.
@@ -95,3 +127,7 @@ The scheduler's process has neither the server's queries nor its `/ready` probe,
 A database outage raises no webhook alert: `alerts:check` reads its figures from the database, and the scheduler keeps its `on_one_runner` and overlap locks in the database cache, so the check fails before it posts anything (and its error goes to the logs). Point an uptime monitor at `/ready`, which answers `503` naming `database` then, and let it page you; on Laravel Cloud, whose own checks use `/up`, that monitor is the only alert for it.
 
 **Sentry** is not in the release image. A build with `cargo build --release --features sentry` and a `SENTRY_DSN` sends each `error` line (server errors, panics) to Sentry, without the request (body, headers, cookies, query string) or personal data; without the DSN nothing starts.
+
+## Self-host
+
+On the one machine of `deploy/compose.prod.yaml` (project `context9-selfhost`; QUICKSTART, "Hosting"): `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production ps` shows it, `logs -f server` follows the server, and a deploy is `build` then `up -d`: the one-shot `migrate` service runs `migrate --force` before the server starts. `backup:run` runs from the compose `scheduler` and needs the `BACKUP_*` settings in `deploy/.env.production`; the restore drill and point-in-time history do not apply the same way: the dump is the only backup. Caddy keeps its certificates in the `caddy-data` volume (back it up, or it asks Let's Encrypt again). A secret is rotated by editing `deploy/.env.production` and `up -d`.

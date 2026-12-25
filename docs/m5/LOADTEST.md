@@ -61,12 +61,21 @@ Only through the proxy does `flood-many` see many networks. Against a local serv
 
 ## Results
 
-Measured on Task 23's rehearsal stack: TODO(task 23).
+Measured on 2026-12-25 on Task 23's rehearsal stack (`docs/m5/REHEARSAL.md`): the app on 1 CPU and 1 GB behind the nginx edge, Postgres 17 on 1 CPU and 2.5 GB, Ollama's `nomic-embed-text` on 1.5 CPUs standing in for the embedding provider, 12,698 snippets in 13 libraries, the library `/chalk/chalk` (35 snippets), 32 connections for `warm`, `cold` and `embedder-stalled`. The first three ran with `LIMIT_ANON_PER_MINUTE` lifted to 1,000,000 (`deploy/rehearse.sh up --loadtest`), as anonymous callers would otherwise meet their 60 a minute before the answers these rows measure; the floods ran with the shipped 60. The numbers are those of one run each on a Mac shared with other work, so read them to their order of magnitude.
 
 | Scenario | Requests/s | Hit rate | p50 ms | p95 ms | p99 ms | Statuses | Degraded (sampled) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| warm | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) |
-| cold | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) |
-| embedder-stalled | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) |
-| flood-one | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) |
-| flood-many | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) | TODO(task 23) |
+| warm | 549 | 55% | 7 | 283 | 597 | 200: 1000 | 65 of 100 |
+| cold | 305 | 0% | 19 | 476 | 863 | 200: 1000 | 96 of 100 |
+| embedder-stalled | 199 | 0% | 9 | 514 | 1007 | 200: 1000 | 100 of 100 |
+| warm, second pass (the same 50 queries, the cache primed) | 537 | 81% | 10 | 277 | 579 | 200: 1000 | 19 of 100 |
+| flood-one | 309 | n/a | 95 | 2499 | 3504 | 200: 119, 429: 12921, 503: 5399 | not sampled |
+| flood-many | 301 | n/a | 94 | 3694 | 4496 | 200: 885, 429: 12657, 503: 4397 | not sampled |
+
+Reading the rows:
+
+- **`warm` is not 95%, the first time.** Its 50 distinct queries arrive 32 at once, and only `SHED_EMBED_PERMITS` (2) may embed at a time, so most of the first misses are answered from full text (65 of the 100 sampled carry `X-Context9-Degraded: lexical`), and each of those is cached under its degraded key, which counts as a second lookup. A second pass over the same queries (the next row) found 81% hits and 19 of 100 still lexical, (the first pass's degraded answers were kept and served again); a cache that has seen each query once embedded (the 1 warm-up and 1,000 hits of hostile check 8) hits every time. The hit path itself answers at 7 to 10 ms (p50).
+- **`cold` answers 200 to everything and degrades 96 of 100.** A query that must be embedded takes one of two permits; with 32 callers at once the rest answer from full text instead of queueing behind a CPU-bound Ollama. 305 requests a second, p95 476 ms, p99 863 ms.
+- **`embedder-stalled`** answers every one of its 1,000 requests with 200 and the degraded header (100 of 100 sampled) at p95 514 ms and p99 1,007 ms: the slowest request was 5.03 seconds, the 5-second `EMBEDDINGS_QUERY_TIMEOUT_SECONDS`, for the two that held the permits; the rest were not kept waiting.
+- **`flood-one`** (128 connections from one container address, each of 8 processes forging another `X-Forwarded-For`) got 119 answers in 60 seconds: the 60 a minute plus its first minute's burst of 60, and not 8 times that, so the forged entries counted for nothing. The rest were 429 (12,921) and 503 from the in-flight gate (5,399).
+- **`flood-many`** (8 containers, each its own address) got 885: about 110 each, the same budget per network. The gate (503) turned away 4,397 while more than 64 were in flight.

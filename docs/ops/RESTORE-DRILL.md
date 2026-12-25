@@ -52,7 +52,7 @@ Measured on the eval corpus (12 libraries, 12,698 snippets at 1024 dimensions, `
 | So the embeddings, per snippet | 4,202 (4.1 bytes a dimension: text floats compress poorly) |
 | The rest, per snippet | 314 |
 | **A snippet at 1024 dimensions (hosted)** | **4,516** |
-| A snippet at 768 dimensions (self-host; derived: 768 × 4.1 + 314) | 3,466 |
+| A snippet at 768 dimensions (self-host; the same corpus embedded by nomic, 52,727,206 bytes measured in the rehearsal) | 4,152 (nomic's floats print with more digits, about 5.0 bytes a dimension) |
 | gpg without compression (`-z 0`) | adds under 0.01 % (57,352,629 for the dump above) |
 
 The average library of the eval corpus has 1,058 snippets (django alone has about 10,000; Task 24 measures the median). From that, per daily dump (hosted, 1024 dimensions):
@@ -89,6 +89,5 @@ To restore **for real** after losing Cloud: create a Postgres 17 database with p
 | Date | Object | Source | Elapsed | libraries / versions / snippets |
 | --- | --- | --- | --- | --- |
 | 2026-12-25 | `context9-20261225T105654Z.dump.gpg` (69,448 bytes) | `--selftest` fixture, via the S3 server | 5 s | 2 / 3 / 30, equal to the source |
+| 2026-12-25 | `context9-20261225T115724Z.dump.gpg` (52,727,206 bytes) | the Cloud-like rehearsal: `backup:run` inside the worker container to the S3 stand-in, fetched from it | 7 s | 13 / 22 / 12,698; `query-docs` for `/django/django` answered 20,887 bytes |
 | 2026-12-25 | `eval-b.dump.gpg` (57,352,629 bytes) | the eval corpus at 1024 dimensions, encrypted by hand | 8 s | 12 / 12 / 12,698; `query-docs` for `/django/django` answered 20,887 bytes |
-
-TODO(task 23): the drill on an object that `backup:run` uploaded from the rehearsal stack.
