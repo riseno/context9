@@ -110,7 +110,7 @@ pub fn problems(config: &Config) -> Vec<String> {
     if on_demand.enabled && proxies.is_empty() && !app.laravel_cloud {
         problems.push(
             "`TRUSTED_PROXIES` is empty while `ONDEMAND_ENABLED` is true: every caller would arrive with Caddy's \
-             address and share one on-demand quota; set Caddy's network, such as `172.30.0.0/24`."
+             address and share one on-demand quota; set Caddy's address, such as `172.28.0.2/32`."
                 .to_owned(),
         );
     }
@@ -121,7 +121,7 @@ pub fn problems(config: &Config) -> Vec<String> {
         .collect();
     if !malformed.is_empty() {
         problems.push(format!(
-            "`TRUSTED_PROXIES` holds {}, not an address or CIDR: list Caddy's network, such as `172.30.0.0/24`; \
+            "`TRUSTED_PROXIES` holds {}, not an address or CIDR: list Caddy's address, such as `172.28.0.2/32`; \
              `*` would let a caller that reaches the server without Caddy choose its own address; on Laravel Cloud, \
              leave it empty.",
             malformed.join(", ")

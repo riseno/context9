@@ -22,6 +22,7 @@ Every open item from the two reviews before M5 (the on-demand review, `od`, and 
 | **m4 L9** the language boost (0.02) outweighs any rank | **Open** | Task 5 | Task 5 `75e39bf`, `cc6242d` (a boost of 0 or less, or not a number, is off) |
 | **m4 L10** a root `conf.py` naming `.txt` makes every `.txt` reST | **Open** | Task 5 | Task 5 `6bf3454` |
 | m4 H2 remnant: a repeated heading merges two snippets (needs a parser section ordinal) | Deferred in `DECISIONS.md` | Accepted risk R2 | accepted |
+| M5 deferred: self-host `TRUSTED_PROXIES` covered the whole `c9` subnet | Deferred (`SUMMARY.md`) | M6 Task 5 | M6 Task 5: Caddy is pinned at `172.28.0.2`, the only trusted `/32`, outside the dynamic `ip_range`; `self_host_trusts_only_the_edge` holds it |
 
 Accepted risks (each is in `docs/SECURITY-MODEL.md`, Task 10, with the signal that would end the acceptance):
 

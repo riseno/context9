@@ -5,6 +5,8 @@
 //! pin that CI and Cloud build with.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::Ipv4Addr;
+use std::ops::RangeInclusive;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -320,7 +322,7 @@ fn postgres_and_ollama_are_not_reachable_from_outside() {
     for (form, compose) in self_host() {
         let c9 = &compose["networks"]["c9"];
         assert_eq!(c9["internal"], true, "{form}");
-        assert_eq!(c9["ipam"]["config"][0]["subnet"], "172.30.0.0/24", "{form}");
+        assert_eq!(c9["ipam"]["config"][0]["subnet"], "172.28.0.0/24", "{form}");
         for name in ["postgres", "embeddings", "query-embeddings"] {
             let service = &compose["services"][name];
             assert_eq!(published(service), [], "{form}: {name}");
@@ -339,10 +341,10 @@ fn postgres_and_ollama_are_not_reachable_from_outside() {
     }
 }
 
-/// Caddy is on `egress` too, where `server` would resolve to an address outside the trusted
-/// subnet: it reaches the server by a name the server has on `c9` only.
+/// Caddy is on `egress` too, where `server` would resolve to an address it is not trusted
+/// from: it reaches the server by a name the server has on `c9` only.
 #[test]
-fn caddy_reaches_the_server_on_c9_only_whose_subnet_is_trusted() {
+fn caddy_reaches_the_server_on_c9_only() {
     let upstreams: BTreeSet<String> = Regex::new(r"reverse_proxy\s+(?:/\S+\s+)?([^\s:{]+):8000")
         .unwrap()
         .captures_iter(&read("deploy/Caddyfile"))
@@ -363,9 +365,49 @@ fn caddy_reaches_the_server_on_c9_only_whose_subnet_is_trusted() {
                 "{form}: {upstream} names a service"
             );
         }
+    }
+}
+
+/// `172.28.0.0/24` as its first and last addresses.
+fn address_range(cidr: &Value) -> RangeInclusive<Ipv4Addr> {
+    let cidr = text(cidr);
+    let (base, prefix) = cidr.split_once('/').unwrap_or_else(|| panic!("`{cidr}` is not a CIDR"));
+    let base = u32::from(base.parse::<Ipv4Addr>().expect("an IPv4 address"));
+    let hosts = u32::MAX >> prefix.parse::<u32>().expect("a prefix length");
+    Ipv4Addr::from(base & !hosts)..=Ipv4Addr::from(base | hosts)
+}
+
+#[test]
+fn self_host_trusts_only_the_edge() {
+    for (form, compose) in self_host() {
+        let pinned: Vec<(&str, &str, &str)> = services(compose)
+            .iter()
+            .flat_map(|(name, service)| {
+                let joined = service["networks"].as_object().into_iter().flatten();
+                joined.filter_map(move |(on, network)| {
+                    Some((name.as_str(), on.as_str(), network["ipv4_address"].as_str()?))
+                })
+            })
+            .collect();
+        let [("caddy", "c9", edge)] = pinned[..] else {
+            panic!("{form}: only Caddy pins an address, on c9: {pinned:?}");
+        };
+
+        let address: Ipv4Addr = edge.parse().expect("an IPv4 address");
+        let ipam = &compose["networks"]["c9"]["ipam"]["config"][0];
+        assert!(
+            address_range(&ipam["subnet"]).contains(&address),
+            "{form}: {edge} is off c9"
+        );
+        // Compose starts Caddy last: a dynamic address before it must never be Caddy's.
+        assert!(
+            !address_range(&ipam["ip_range"]).contains(&address),
+            "{form}: {edge} can be handed to another container"
+        );
+
         for name in APP_SERVICES {
             let proxies = &compose["services"][name]["environment"]["TRUSTED_PROXIES"];
-            assert_eq!(proxies, "172.30.0.0/24", "{form}: {name}");
+            assert_eq!(text(proxies), format!("{edge}/32"), "{form}: {name}");
         }
     }
 }
