@@ -731,19 +731,36 @@ async fn bench_small_share_hnsw(_app: Application) -> laravel::Result<()> {
         exact.push(nearest);
     }
 
-    println!("| setting | share | plan | recall@50 | rows | p50 ms |");
-    for (setting, ef_search, iterative) in [
-        ("default", 40, "off"),
-        ("ef_search=100", 100, "off"),
-        ("relaxed_order, ef_search=100", 100, "relaxed_order"),
+    println!("| ef_search | iterative_scan | share | plan | recall@50 | rows | p50 ms |");
+    // `None` leaves `hnsw.iterative_scan` at the server's default; "off" is all pgvector had
+    // before 0.8.
+    for (ef_search, iterative) in [
+        (40, Some("off")),
+        (100, Some("off")),
+        (40, None),
+        (100, None),
+        (100, Some("relaxed_order")),
     ] {
         // `SET` takes no bound parameters.
         db::query!("SELECT set_config('hnsw.ef_search', {ef_search}::text, false)")
             .statement()
             .await?;
-        db::query!("SELECT set_config('hnsw.iterative_scan', {iterative}, false)")
-            .statement()
-            .await?;
+        match iterative {
+            Some(order) => {
+                db::query!("SELECT set_config('hnsw.iterative_scan', {order}, false)")
+                    .statement()
+                    .await?
+            }
+            None => db::query!("RESET hnsw.iterative_scan").statement().await?,
+        };
+        let order = db::query!("SELECT current_setting('hnsw.iterative_scan')")
+            .select_as::<String>()
+            .await?
+            .concat();
+        let order = match iterative {
+            Some(_) => order,
+            None => format!("unset ({order})"),
+        };
         for forced in [false, true] {
             let others = if forced { "off" } else { "on" };
             db::query!(
@@ -754,6 +771,9 @@ async fn bench_small_share_hnsw(_app: Application) -> laravel::Result<()> {
             for ((share, version, queries), exact) in shares.iter().zip(&exact) {
                 let hnsw = uses_hnsw(*version, &queries[0]).await?;
                 assert!(hnsw || !forced, "{share}: the index was not used");
+                for query in queries.iter() {
+                    top_50(*version, query, true).await?; // untimed, to warm the cache
+                }
                 let (mut found, mut returned, mut millis) = (0, 0, Vec::new());
                 for (query, exact) in queries.iter().zip(exact) {
                     let started = std::time::Instant::now();
@@ -770,7 +790,7 @@ async fn bench_small_share_hnsw(_app: Application) -> laravel::Result<()> {
                 };
                 let expected: usize = exact.iter().map(Vec::len).sum();
                 println!(
-                    "| {setting} | {share} | {plan} | {:.3} | {:.1} | {:.1} |",
+                    "| {ef_search} | {order} | {share} | {plan} | {:.3} | {:.1} | {:.1} |",
                     found as f64 / expected as f64,
                     returned as f64 / queries.len() as f64,
                     millis[millis.len() / 2]
