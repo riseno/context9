@@ -34,12 +34,19 @@ cargo run --bin context9-server -- eval:run --baseline eval/baseline.json --max-
 
 `eval:run` takes `--library /owner/name`, `--split tune|holdout`, `--budget` (tokens per answer, 5000 as `query-docs`) and `--set key=value` (a `RETRIEVAL_*` setting for this run, as `--set candidates=50`). `scripts/eval-sweep.sh KEY v1 v2 …` runs the eval once per value and prints a table row each, tune and holdout side by side; that is how `RESULTS.md`'s sweeps were made. An expected section the index lacks is dropped from its question, and a question left with none is listed as not scored, never counted as a ranking miss; `eval:check` names the cause. `eval/baseline.json` is the report every change compares with.
 
-`--strict --baseline <report>` is the gate for a change that may cost nothing: it prints before and after rows in `RESULTS.md`'s format and exits 1 listing every metric but latency that is worse at all, overall, per split and per library, over the questions both reports scored. The others are listed as `only_in_new` / `only_in_baseline` and not compared, so read those lines.
+`--strict --baseline <report>` is the gate for a change that may cost nothing: it prints before and after rows in `RESULTS.md`'s format and exits 1 listing every metric but latency that is worse at all, overall, per split and per library, over the questions both reports scored. It also exits 1 when the reports share no question, when a question of the baseline was not scored (`only_in_baseline`; `--library` and `--split` filter the baseline too), when a query failed and when a question expects another number of sections than before. Questions only the new run scored are listed (`only_in_new`) and not compared, and a baseline without `answer_tokens` is said not to be compared on it.
 
 `scripts/eval-m6.sh [eval:run arguments]` does all of it on a second stack (`context9-m6-eval-pg` on 127.0.0.1:55492, `context9-m6-eval-ollama` on 55493, data in `/tmp/context9-m6-eval`): it restores a fresh `pg_dump` of the eval stack's database (reading only), migrates, runs `eval:check` and then `eval:run`, in about a minute once built. Every run replaces that database, so nothing indexed into it survives. If the eval stack is down the last dump is used, and with no dump the corpus is indexed there (about an hour).
 
 ```shell
 scripts/eval-m6.sh --strict --baseline eval/runs/m6-before.json --out eval/runs/m6-taskN.json
+```
+
+A change to parsing or ingest is measured only after a re-index, which the restore would undo: `EVAL_M6_PREPARE` is a shell command the script runs after the restore and the migrations and before `eval:check`, with the stack's environment exported. To re-index the whole corpus:
+
+```shell
+EVAL_M6_PREPARE='jq -r ".[].slug" eval/libraries.json | while read -r slug; do cargo run --bin context9-server -- library:reindex "$slug" --sync </dev/null; done' \
+    scripts/eval-m6.sh --strict --baseline eval/runs/m6-before.json
 ```
 
 The metrics, per question then averaged: hit@k (an expected section among the first k snippets), recall@5 (the share of expected sections among the first five), MRR (1 over the rank of the first hit), code@10 (of the `api` and `howto` questions, which ask for a code block, the share whose answer has a code snippet of an expected section among its first ten snippets; `--baseline` fails on a drop of it too), and over all answer tokens: token waste (outside the expected sections), duplicate share (in a snippet whose section, its file and title, came earlier in the answer) and history share (in release-history files, over the questions that do not ask about versions). `answer_tokens` (mean and p95) is the size of the whole text answer as rendered, headings, source lines and fences included, by `count_tokens`. Latency is the whole `query_context` call, the query's embedding included. A query that fails is scored as a miss and listed (`failed` in the report), so `EMBEDDINGS_URL=http://127.0.0.1:9/v1 eval:run` measures the full-text fallback.

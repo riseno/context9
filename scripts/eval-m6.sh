@@ -7,6 +7,9 @@
 # Without arguments it writes eval/runs/m6-before.json, or m6-latest.json once that exists. Every
 # run replaces this stack's database with the dump; without the eval stack the last dump is used,
 # and without a dump the corpus is indexed here (about an hour of CPU).
+#
+# EVAL_M6_PREPARE is a shell command run after the restore and the migrations, before eval:check,
+# with this stack's environment: the place to re-index, as every run starts from the dump.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -39,5 +42,8 @@ fi
 eval "$(scripts/eval-stack.sh env)"
 server() { cargo run --quiet --bin context9-server -- "$@"; }
 server migrate --force
+if [ -n "${EVAL_M6_PREPARE:-}" ]; then
+    bash -euo pipefail -c "$EVAL_M6_PREPARE"
+fi
 server eval:check
 server eval:run "$@"

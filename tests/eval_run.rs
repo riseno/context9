@@ -146,6 +146,91 @@ fn strict_ignores_questions_in_one_report_only() {
 }
 
 #[test]
+fn strict_fails_when_no_question_is_shared() {
+    let mut renamed = scored();
+    for result in &mut renamed.questions {
+        result.id.push_str("-renamed");
+    }
+
+    let lines = run::strict_regressions(&renamed, &scored());
+
+    assert_eq!(lines[0], "nothing compared: the two reports share no question");
+}
+
+#[test]
+fn strict_fails_on_a_question_only_the_baseline_scored() {
+    let mut fewer = scored();
+    fewer.questions.pop();
+
+    assert_eq!(
+        run::strict_regressions(&fewer, &scored()),
+        ["only_in_baseline: demo-b-1"]
+    );
+}
+
+#[test]
+fn strict_fails_on_a_failed_query() {
+    let mut failed = scored();
+    failed.failed.push("demo-a-1: no embeddings".into());
+
+    assert_eq!(
+        run::strict_regressions(&failed, &scored()),
+        ["failed: demo-a-1: no embeddings"]
+    );
+}
+
+#[test]
+fn strict_flags_a_changed_expected_set() {
+    let mut changed = scored();
+    for result in &mut changed.questions {
+        result.judged.expected = 2;
+        result.judged.found = 2;
+    }
+    changed.summarize();
+
+    assert_eq!(
+        run::strict_regressions(&changed, &scored()),
+        [
+            "demo-a-1: expected sections changed, 1 before, 2 now",
+            "demo-b-1: expected sections changed, 1 before, 2 now"
+        ]
+    );
+}
+
+#[test]
+fn a_filtered_run_is_compared_with_the_baseline_filtered_alike() {
+    let mut one = scored();
+    one.retain(|result| result.id == "demo-a-1");
+    let mut baseline = scored();
+    baseline.retain(|result| result.id == "demo-a-1");
+
+    assert_eq!(baseline.summary.questions, 1);
+    assert_eq!(run::strict_regressions(&one, &baseline), Vec::<String>::new());
+}
+
+#[test]
+fn strict_says_what_it_did_not_compare() {
+    let mut old = scored();
+    for result in &mut old.questions {
+        result.judged.answer_tokens = 0;
+    }
+    old.summarize();
+    let mut now = scored();
+    let mut added = now.questions[0].clone();
+    added.id = "demo-new-1".into();
+    now.questions.push(added);
+
+    assert_eq!(
+        run::strict_notes(&now, &old),
+        [
+            "only_in_new, not compared: demo-new-1",
+            "answer_tokens not compared: the baseline did not measure it"
+        ]
+    );
+    assert!(run::strict_notes(&scored(), &scored()).is_empty());
+}
+
+#[test]
 fn an_old_baseline_without_answer_tokens_still_loads() {
     let old: Report = serde_json::from_str(include_str!("../eval/baseline.json")).unwrap();
     assert_eq!((old.summary.answer_tokens, old.summary.answer_tokens_p95), (0.0, 0.0));

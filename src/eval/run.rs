@@ -134,6 +134,12 @@ impl Report {
             .collect()
     }
 
+    /// Drops the questions `keep` refuses, and summarizes the rest.
+    pub fn retain(&mut self, keep: impl Fn(&QuestionResult) -> bool) {
+        self.questions.retain(keep);
+        self.summarize();
+    }
+
     /// The ids of the questions scored here and not in `other`.
     pub fn only_here(&self, other: &Report) -> Vec<&str> {
         let there: HashSet<&str> = other.questions.iter().map(|result| result.id.as_str()).collect();
@@ -241,9 +247,24 @@ pub fn before_after(baseline: &Report, report: &Report) -> String {
     lines.join("\n")
 }
 
-/// Every metric that is worse than in `baseline`, over the questions both reports scored: overall,
-/// per split and per library, however small the difference or the library. `answer_tokens` is not
-/// compared with a baseline that did not measure it.
+/// What `--strict` leaves out of the comparison without failing for it.
+pub fn strict_notes(report: &Report, baseline: &Report) -> Vec<String> {
+    let mut notes = Vec::new();
+    let new = report.only_here(baseline);
+    if !new.is_empty() {
+        notes.push(format!("only_in_new, not compared: {}", new.join(", ")));
+    }
+    if baseline.shared_with(report).summary.answer_tokens == 0.0 {
+        notes.push("answer_tokens not compared: the baseline did not measure it".to_owned());
+    }
+    notes
+}
+
+/// Why `report` does not pass against `baseline`: a comparison that left out a question of the
+/// baseline or ran no question, a failed query, a question expecting another number of sections, and
+/// every metric that is worse over the questions both scored: overall, per split and per library,
+/// however small the difference or the library. `answer_tokens` is not compared with a baseline that
+/// did not measure it.
 pub fn strict_regressions(report: &Report, baseline: &Report) -> Vec<String> {
     /// Name, value, whether higher is better.
     type Metric = (&'static str, fn(&Summary) -> f64, bool);
@@ -262,6 +283,28 @@ pub fn strict_regressions(report: &Report, baseline: &Report) -> Vec<String> {
     ];
     let (now, then) = (report.shared_with(baseline), baseline.shared_with(report));
     let mut found = Vec::new();
+    if now.questions.is_empty() {
+        found.push("nothing compared: the two reports share no question".to_owned());
+    }
+    let dropped = baseline.only_here(report);
+    if !dropped.is_empty() {
+        found.push(format!("only_in_baseline: {}", dropped.join(", ")));
+    }
+    found.extend(report.failed.iter().map(|failure| format!("failed: {failure}")));
+    let expected: HashMap<&str, usize> = then
+        .questions
+        .iter()
+        .map(|result| (result.id.as_str(), result.judged.expected))
+        .collect();
+    for result in &now.questions {
+        let (before, after) = (expected[result.id.as_str()], result.judged.expected);
+        if before != after {
+            found.push(format!(
+                "{}: expected sections changed, {before} before, {after} now",
+                result.id
+            ));
+        }
+    }
     let mut compare = |group: &str, now: &Summary, then: &Summary| {
         for (metric, value, higher_is_better) in METRICS {
             let (now, then) = (value(now), value(then));

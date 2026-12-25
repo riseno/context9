@@ -22,7 +22,9 @@ pub async fn eval_run(
     baseline: Option<PathBuf>,
     #[arg(long, default_value_t = 0.02)] max_drop: f64,
     /// Against --baseline, print before and after rows and exit 1 when any metric but latency is
-    /// worse at all, over the questions both runs scored; --max-drop does not apply.
+    /// worse at all over the questions both runs scored, when a question of the baseline (filtered
+    /// by --library and --split) was not scored, when a query failed or when a question's expected
+    /// sections changed; --max-drop does not apply.
     #[arg(long, requires = "baseline")]
     strict: bool,
     /// Only this library's questions.
@@ -83,16 +85,15 @@ pub async fn eval_run(
     let Some(baseline) = baseline else {
         return Ok(0);
     };
-    let baseline: Report = serde_json::from_slice(&std::fs::read(&baseline)?)?;
+    let mut baseline: Report = serde_json::from_slice(&std::fs::read(&baseline)?)?;
     let fell = if strict {
+        baseline.retain(|asked| {
+            library.as_ref().is_none_or(|library| asked.library == *library)
+                && split.is_none_or(|split| asked.split == split)
+        });
         console.line(run::before_after(&baseline, &report));
-        for (name, ids) in [
-            ("only_in_new", report.only_here(&baseline)),
-            ("only_in_baseline", baseline.only_here(&report)),
-        ] {
-            if !ids.is_empty() {
-                console.line(format!("{name}: {}", ids.join(", ")));
-            }
+        for note in run::strict_notes(&report, &baseline) {
+            console.line(note);
         }
         run::strict_regressions(&report, &baseline)
     } else {
