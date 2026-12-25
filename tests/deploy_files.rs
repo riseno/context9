@@ -592,5 +592,9 @@ fn hostile_check_1_allows_for_the_time_it_took() {
         !bash("counted_down 20 59 8").status.success(),
         "a counter that never moved"
     );
+    assert!(
+        !bash("counted_down 20 59 30").status.success(),
+        "never moved, on a slow run"
+    );
     assert!(!bash("counted_down 0 60 8").status.success(), "nothing answered");
 }

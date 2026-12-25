@@ -85,8 +85,9 @@ allowance() { # seconds [rate per minute]
     echo $((($1 * ${2:-60} + 59) / 60))
 }
 # The counter went down for the answered requests, apart from the refill (and 1 for whole seconds).
+# Below 59 whatever the time: a slow run's allowance would otherwise pass a counter that never moved.
 counted_down() { # answered lowest elapsed-seconds
-    [[ $1 -gt 0 && $2 -le $((60 - $1 + $(allowance "$3") + 1)) ]]
+    [[ $1 -gt 0 && $2 -lt 59 && $2 -le $((60 - $1 + $(allowance "$3") + 1)) ]]
 }
 check_1() {
     local i status remaining lowest=60 answered=0 limited=0 total=100
@@ -103,9 +104,10 @@ check_1() {
         fi
     done
     if [[ -n $remote ]]; then
-        local elapsed=$((SECONDS - started))
+        local elapsed=$((SECONDS - started)) slow=""
+        [[ $((60 - answered + $(allowance "$elapsed") + 1)) -ge 59 ]] && slow="; too slow to tell: the refill covers what was counted, run it again"
         counted_down "$answered" "$lowest" "$elapsed" && report 1 PASS "$total requests under forged X-Forwarded-For: X-RateLimit-Remaining counted down for the caller (lowest $lowest, $answered answered, ${elapsed}s)" ||
-            report 1 FAIL "the counter did not count down under forged X-Forwarded-For (lowest $lowest, $answered answered, ${elapsed}s)"
+            report 1 FAIL "the counter did not count down under forged X-Forwarded-For (lowest $lowest, $answered answered, ${elapsed}s$slow)"
         return
     fi
     # Two other addresses: boxes that live at once, as a finished box's address is the next one's.
