@@ -70,8 +70,8 @@ Three things tell the operator how the server is doing: the status page, a Prome
 | `context9_oldest_queued_seconds` | gauge | How long the oldest job ready to run has waited. |
 | `context9_runs{state}` | gauge | Library versions `queued`, `indexing` or in `error`. |
 | `context9_runs_failed_24h` | gauge | Runs failed in the last 24 hours, but an on-demand library's first, which its next lookup tries again. |
-| `context9_runs_overdue` | gauge | Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past (accepted risk R6). |
-| `context9_github_rate_remaining` | gauge | GitHub's calls left this hour for `GITHUB_TOKEN`, as GitHub last said; absent when it has not answered this hour. |
+| `context9_runs_overdue` | gauge | Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past, and running ones that never took a lease, which `workflow:recover` also wakes (accepted risk R6). |
+| `context9_github_rate_remaining` | gauge | GitHub's calls left this hour for `GITHUB_TOKEN`, as GitHub last said; absent once its `x-ratelimit-reset` has passed, or when it has not answered this hour. |
 | `context9_pending_reviews` | gauge | Submissions waiting for an operator. |
 | `context9_trust_failures` | gauge | Libraries the last daily trust recompute could not score. |
 
@@ -84,11 +84,13 @@ Counters are each process's since it started: a scrape reaches one server, and e
 | `queued_run_old` | The oldest job ready to run has waited over 30 minutes. |
 | `queue_deep` | A queue holds more than `ALERT_QUEUE_DEPTH` (50) jobs. |
 | `run_failed` | A run failed in the last 24 hours, but an on-demand library's first. |
-| `runs_overdue` | A workflow run has been overdue for over 15 minutes. |
+| `runs_overdue` | A workflow run has been overdue for over 15 minutes, or is running without a lease. |
 | `github_rate_low` | GitHub said fewer than 200 calls are left this hour. |
-| `queries_lexical` | Queries have been answered from full text alone for over 10 minutes on any server, each such query within 1 to 2 minutes of the one before. |
+| `queries_lexical` | For over 10 minutes, on any server, at least one query every 2 minutes was answered from full text alone. Any such answer counts, a query shed only because both embedding permits were busy too, so a steady trickle of busy moments raises it as a slow or failing embedder does. |
 | `ready_degraded` | A `/ready` check but the embedder's is degraded or failing: a pending migration, the queue's table, or on-demand on without `GITHUB_TOKEN`. |
 
 The scheduler's process has neither the server's queries nor its `/ready` probe, so what only a process knows reaches it through the cache: each server renews `shed:lexical_since` at most once a minute while its queries go lexical, which is how `queries_lexical` sees the embedder, and GitHub's last rate headers and the trust recompute's count are kept there too. `docs/ops/alerts.yml` holds the same rules, but `ready_degraded`, for a Prometheus of the operator's; probe `/ready` for that one.
+
+A database outage raises no webhook alert: `alerts:check` reads its figures from the database, and the scheduler keeps its `on_one_runner` and overlap locks in the database cache, so the check fails before it posts anything (and its error goes to the logs). Point an uptime monitor at `/ready`, which answers `503` naming `database` then, and let it page you; on Laravel Cloud, whose own checks use `/up`, that monitor is the only alert for it.
 
 **Sentry** is not in the release image. A build with `cargo build --release --features sentry` and a `SENTRY_DSN` sends each `error` line (server errors, panics) to Sentry, without the request (body, headers, cookies, query string) or personal data; without the DSN nothing starts.

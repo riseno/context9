@@ -7,11 +7,12 @@ interface Snapshot {
     runs: { queued: number; indexing: number; error: number };
     /** How long the oldest job ready to run has waited. */
     oldestQueuedSeconds: number;
-    /** Workflow runs whose wake-up is over 15 minutes past. */
+    /** Workflow runs whose wake-up or lease is over 15 minutes past, or running without a lease. */
     overdueRuns: number;
     /**
-     * The newest 50, each with its reason shortened to one line without paths; `retried` for an
-     * on-demand library's first run, which its next lookup tries again.
+     * 50, those not `retried` first, then the newest, each with its reason shortened to one line
+     * without paths; `retried` for an on-demand library's first run, which its next lookup tries
+     * again.
      */
     failedLast24h: { slug: string; version: string; reason: string; retried: boolean }[];
     /** GitHub API calls left this hour; null when GitHub has not answered this hour. */

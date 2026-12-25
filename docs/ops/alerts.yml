@@ -20,7 +20,7 @@ groups:
       - alert: Context9RunsOverdue
         expr: context9_runs_overdue > 0
         annotations:
-          summary: A workflow run has been overdue for over 15 minutes.
+          summary: A workflow run has been overdue for over 15 minutes, or runs without a lease.
       - alert: Context9GitHubRateLow
         expr: context9_github_rate_remaining < 200
         annotations:
@@ -29,4 +29,4 @@ groups:
         expr: sum(increase(context9_shed_total{mode="lexical"}[2m])) > 0
         for: 10m
         annotations:
-          summary: Queries have been answered from full text alone for over 10 minutes.
+          summary: For over 10 minutes, at least one query every 2 minutes was answered from full text alone.

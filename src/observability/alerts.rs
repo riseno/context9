@@ -42,9 +42,11 @@ impl Alert {
             Self::QueuedRunOld => "a job has waited in a queue for over 30 minutes.",
             Self::QueueDeep => "a queue holds more jobs than ALERT_QUEUE_DEPTH.",
             Self::RunFailed => "a run failed in the last 24 hours; /admin/status lists it.",
-            Self::RunsOverdue => "a workflow run has been overdue for over 15 minutes.",
+            Self::RunsOverdue => "a workflow run has been overdue for over 15 minutes, or runs without a lease.",
             Self::GitHubRateLow => "fewer than 200 GitHub API calls are left this hour.",
-            Self::QueriesLexical => "queries have been answered from full text alone for over 10 minutes.",
+            Self::QueriesLexical => {
+                "for over 10 minutes, at least one query every 2 minutes was answered from full text alone."
+            }
             Self::ReadyDegraded => "/ready reports a check degraded or failing.",
         }
     }

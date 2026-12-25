@@ -170,7 +170,8 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
                 .header("x-ratelimit-remaining")
                 .and_then(|left| left.parse().ok())
         {
-            ops::note_github_remaining(left).await;
+            let resets_at = response.header("x-ratelimit-reset").and_then(|at| at.parse().ok());
+            ops::note_github_remaining(left, resets_at).await;
         }
         match response.status().as_u16() {
             404 => Ok(None),

@@ -49,6 +49,7 @@ pub fn problems(config: &Config) -> Vec<String> {
     let on_demand = config.section::<OnDemand>();
     let proxies = &config.section::<Production>().trusted_proxies;
     let admin_token = &config.section::<Ingest>().admin_token;
+    let metrics_token = &config.section::<Production>().metrics_token;
     let embeddings = config.section::<Embeddings>();
     let mut problems = Vec::new();
 
@@ -76,6 +77,13 @@ pub fn problems(config: &Config) -> Vec<String> {
         problems.push(
             "`INGEST_ADMIN_TOKEN` is shorter than 32 characters: set a random one of 32 or more, or leave it empty \
              to turn the admin routes off."
+                .to_owned(),
+        );
+    }
+    if !metrics_token.is_empty() && metrics_token.chars().count() < 32 {
+        problems.push(
+            "`METRICS_TOKEN` is shorter than 32 characters: set a random one of 32 or more, or leave it empty to \
+             turn `/metrics` off."
                 .to_owned(),
         );
     }

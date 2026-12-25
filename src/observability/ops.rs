@@ -50,9 +50,11 @@ pub struct Snapshot {
     pub runs: Runs,
     /// How long the oldest job ready to run has waited.
     pub oldest_queued_seconds: u64,
-    /// Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past.
+    /// Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past, and running
+    /// ones that never took a lease, which `workflow:recover` also wakes.
     pub overdue_runs: u64,
-    /// The newest 50 runs failed in the last 24 hours.
+    /// 50 of the runs failed in the last 24 hours: those not [retried](FailedRun::retried) first,
+    /// so on-demand lookups never hide an operator's failure, then the newest.
     pub failed_last_24h: Vec<FailedRun>,
     /// GitHub's API calls left this hour; `None` when GitHub has not answered the token this hour.
     pub github_remaining: Option<u32>,
@@ -111,7 +113,7 @@ pub async fn snapshot() -> laravel::Result<Snapshot> {
         "SELECT l.slug, v.label, v.error, l.origin = 'on_demand' AND v.generation = 0 AS retried
          FROM library_versions v JOIN libraries l ON l.id = v.library_id
          WHERE v.state = 'error' AND v.updated_at >= {failed_since}
-         ORDER BY v.updated_at DESC, v.id DESC LIMIT {FAILED_LISTED}"
+         ORDER BY retried, v.updated_at DESC, v.id DESC LIMIT {FAILED_LISTED}"
     )
     .select()
     .await?
@@ -130,7 +132,7 @@ pub async fn snapshot() -> laravel::Result<Snapshot> {
     let overdue_runs = db::query!(
         "SELECT count(*) FROM workflow_runs
          WHERE (status IN ('pending', 'waiting') AND wake_at <= {overdue_before})
-            OR (status = 'running' AND leased_until <= {overdue_before})"
+            OR (status = 'running' AND (leased_until IS NULL OR leased_until <= {overdue_before}))"
     )
     .scalar::<u64>()
     .await?
@@ -164,9 +166,12 @@ pub async fn snapshot() -> laravel::Result<Snapshot> {
     })
 }
 
-/// Keeps GitHub's count of the token's calls left, for the hour it holds.
-pub async fn note_github_remaining(left: u32) {
-    keep(GITHUB_REMAINING, left, 1.hours()).await;
+/// Keeps GitHub's count of the token's calls left until `resets_at` (Unix seconds), when GitHub
+/// starts the hour over; for an hour without it.
+pub async fn note_github_remaining(left: u32, resets_at: Option<i64>) {
+    let now = laravel::now().timestamp().as_second();
+    let kept = resets_at.map_or(3600, |at| (at - now).clamp(1, 3600));
+    keep(GITHUB_REMAINING, left, kept.seconds()).await;
 }
 
 /// Keeps the count of libraries the daily trust recompute could not score, until the next one.

@@ -14,7 +14,6 @@ use app::observability::ops;
 use app::retrieval::shed::{self, EmbedPermit, Mode};
 use laravel::config::Env;
 use laravel::config::logging::LogFormat;
-use laravel::db;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
@@ -22,6 +21,7 @@ use laravel::task;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel::time::Dates;
+use laravel::{cache, db};
 use serde_json::{Value, json};
 use support::{fake_embeddings, seed_demo, slow_embeddings, stuck_server};
 
@@ -812,11 +812,13 @@ async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel:
     version(LibraryOrigin::Operator, "latest", VersionState::Queued).await?;
     version(LibraryOrigin::Operator, "latest", VersionState::Indexing).await?;
     version(LibraryOrigin::Operator, "latest", VersionState::Error).await?;
+    let resets_at = (laravel::now().timestamp().as_second() + 600).to_string();
     let _github = client::fake().with(
         "api.github.com/*",
         client::response()
             .header("x-ratelimit-resource", "core")
             .header("x-ratelimit-remaining", "4321")
+            .header("x-ratelimit-reset", &resets_at)
             .json(json!({ "stargazers_count": 7 })),
     );
     host::github_api("https://api.github.com/repos/acme/demo").await?;
@@ -853,6 +855,13 @@ async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel:
     ] {
         assert!(scraped.contains(name), "no {name} in\n{scraped}");
     }
+
+    app.travel(601.seconds());
+    assert_eq!(
+        ops::snapshot().await?.github_remaining,
+        None,
+        "GitHub started the hour over"
+    );
     Ok(())
 }
 
@@ -1067,5 +1076,76 @@ async fn alerts_yml_is_valid_yaml_and_names_only_exported_metrics(app: Applicati
             );
         }
     }
+    Ok(())
+}
+
+/// A workflow run in `status`, due `late` ago, with no worker's lease.
+async fn workflow_run(status: &str, late: laravel::time::Span) -> laravel::Result<()> {
+    let (id, wake_at) = (laravel::str::uuid().to_string(), laravel::now().minus(late).timestamp());
+    let (workflow, data, connection, queue) = ("index-library-version", "{}", "database", "indexing");
+    db::query!(
+        "INSERT INTO workflow_runs (id, workflow, input, context, connection, queue, status, wake_at, created_at)
+         VALUES ({id}, {workflow}, {data}, {data}, {connection}, {queue}, {status}, {wake_at}, {wake_at})"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn an_overdue_run_raises_the_alert(app: Application) -> laravel::Result<()> {
+    workflow_run("waiting", 14.minutes()).await?;
+    assert!(!alerts::evaluate(&ops::snapshot().await?).contains(&Alert::RunsOverdue));
+
+    workflow_run("waiting", 16.minutes()).await?;
+
+    assert!(scrape(&app).await.lines().any(|line| line == "context9_runs_overdue 1"));
+    assert!(alerts::evaluate(&ops::snapshot().await?).contains(&Alert::RunsOverdue));
+    // A running one that never took a lease is abandoned, as `workflow:recover` sees it.
+    workflow_run("running", 0.minutes()).await?;
+    assert_eq!(ops::snapshot().await?.overdue_runs, 2);
+    Ok(())
+}
+
+#[laravel::test(app = alerting)]
+async fn a_failed_operator_run_is_not_hidden_by_retried_ones(app: Application) -> laravel::Result<()> {
+    version(LibraryOrigin::Operator, "latest", VersionState::Error).await?;
+    for _ in 0..50 {
+        version(LibraryOrigin::OnDemand, "latest", VersionState::Error).await?;
+    }
+
+    assert!(alerts::evaluate(&ops::snapshot().await?).contains(&Alert::RunFailed));
+    assert!(
+        scrape(&app)
+            .await
+            .lines()
+            .any(|line| line == "context9_runs_failed_24h 1")
+    );
+    Ok(())
+}
+
+/// Alerts posted to a server that takes the connection and never answers.
+fn stuck_webhook() -> Application {
+    app::testing::configure()
+        .with_env("ALERT_WEBHOOK_URL", format!("http://127.0.0.1:{}/hook", stuck_server()))
+        .create()
+}
+
+#[laravel::test(app = stuck_webhook)]
+async fn a_webhook_that_never_answers_is_given_up_after_5_seconds(_app: Application) -> laravel::Result<()> {
+    let started = Instant::now();
+    let posted = alerts::notify(Alert::RunFailed).await;
+
+    let waited = started.elapsed();
+    assert!(posted.is_err(), "{posted:?}");
+    assert!(
+        (Duration::from_millis(4500)..Duration::from_secs(6)).contains(&waited),
+        "{waited:?}"
+    );
+    assert_eq!(
+        cache::get::<bool>("alerts:run_failed").await?,
+        None,
+        "tried again at the next check"
+    );
     Ok(())
 }

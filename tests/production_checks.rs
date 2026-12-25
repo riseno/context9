@@ -9,7 +9,7 @@ use laravel::testing::prelude::*;
 
 const GITHUB_TOKEN: &str = "ghp_never_printed_0123456789";
 const ADMIN_TOKEN: &str = "admin-token-never-printed-0123456789";
-const METRICS_TOKEN: &str = "metrics-token-never-printed";
+const METRICS_TOKEN: &str = "metrics-token-never-printed-0123456789";
 
 /// A production environment `problems` finds nothing wrong with.
 const COMPLETE: [(&str, &str); 10] = [
@@ -91,6 +91,13 @@ fn a_short_admin_token_is_a_problem() {
     the_problem(&[("INGEST_ADMIN_TOKEN", &ADMIN_TOKEN[..31])], "INGEST_ADMIN_TOKEN");
     assert!(problems_with(&[("INGEST_ADMIN_TOKEN", &ADMIN_TOKEN[..32])]).is_empty());
     assert!(problems_with(&[("INGEST_ADMIN_TOKEN", "")]).is_empty());
+}
+
+#[test]
+fn a_short_metrics_token_is_a_problem() {
+    the_problem(&[("METRICS_TOKEN", &METRICS_TOKEN[..31])], "METRICS_TOKEN");
+    assert!(problems_with(&[("METRICS_TOKEN", &METRICS_TOKEN[..32])]).is_empty());
+    assert!(problems_with(&[("METRICS_TOKEN", "")]).is_empty());
 }
 
 #[test]

@@ -245,7 +245,7 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
         &mut out,
         "context9_runs_overdue",
         "gauge",
-        "Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past.",
+        "Workflow runs whose wake-up, or whose worker's lease, is over 15 minutes past, and running ones without a lease.",
         one(snapshot.overdue_runs),
     );
     family(
