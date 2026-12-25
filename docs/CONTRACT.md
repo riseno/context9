@@ -167,7 +167,7 @@ Reads need no key: every read route above answers an anonymous caller. A free AP
 
 `GET /v2/libs/search`, `GET /v2/context`, `POST /v2/feedback` and `POST /mcp` each count calls in a bucket of their own, so a caller that spent its minute on one still has the others. A call with a key counts against the key; any other call, and one whose `ctx9sk-` key is refused, counts against the client network: an IPv4 address, or an IPv6 /48, so the 65,536 /64s of one site are one caller. A key's calls spend nothing of its network's. A count refills steadily (a token bucket): a caller may spend its minute at once, then gets a call back every second without a key, ten a second with one.
 
-On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 300 a day being 12.5 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `GET` and `POST /v2/submissions` count a key's calls in their own bucket at `LIMIT_KEY_PER_MINUTE`, and `LIMIT_SUBMISSIONS_PER_DAY` the GitHub account's [submissions](#submissions-ours); `POST /v2/reports` counts its own bucket the same way, and `LIMIT_REPORTS_PER_DAY` a user's [reports](#reports-ours), within everyone's 500 a day.
+On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)) are counted apart, by the hour: against the key, or else the network, and always against everyone's hourly and daily counts, which no number of keys lifts. The daily count refills as the others do, 30 a day being 1.25 lookups an hour, so after a burst the cap holds at that rate rather than until midnight: the first 24 hours after a quiet day may pass up to about twice `ONDEMAND_GLOBAL_PER_DAY`, the burst and a day's refill, and every day after holds to the daily rate. A lookup past any of them answers as over quota. `GET` and `POST /v2/submissions` count a key's calls in their own bucket at `LIMIT_KEY_PER_MINUTE`, and `LIMIT_SUBMISSIONS_PER_DAY` the GitHub account's [submissions](#submissions-ours); `POST /v2/reports` counts its own bucket the same way, and `LIMIT_REPORTS_PER_DAY` a user's [reports](#reports-ours), within everyone's 500 a day.
 
 | Setting | Default | What it limits |
 | --- | --- | --- |
@@ -176,9 +176,11 @@ On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)
 | `ONDEMAND_PER_IP_PER_HOUR` | `10` | on-demand lookups an hour, per client network |
 | `ONDEMAND_PER_KEY_PER_HOUR` | `30` | on-demand lookups an hour, per key |
 | `ONDEMAND_GLOBAL_PER_HOUR` | `60` | on-demand lookups an hour, everyone's together |
-| `ONDEMAND_GLOBAL_PER_DAY` | `300` | on-demand lookups a day, everyone's together |
+| `ONDEMAND_GLOBAL_PER_DAY` | `30` | on-demand lookups a day, everyone's together |
 | `LIMIT_SUBMISSIONS_PER_DAY` | `5` | libraries a user submits a day |
 | `LIMIT_REPORTS_PER_DAY` | `5` | reports a user sends a day |
+
+A query whose database work takes more than `DB_WEB_STATEMENT_TIMEOUT_MS` (8000) is stopped and answered `503` with `{"error":"timeout"}` and `Retry-After` on `/v2` (a tool error on MCP).
 
 A call is counted before its handler runs, and the handler's answer carries the caller's limit and what is left of it. Anonymously:
 

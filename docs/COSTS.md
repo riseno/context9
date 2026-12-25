@@ -2,7 +2,7 @@
 
 What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (raw output in `/tmp/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
 
-**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$45 a month** after the plan's $5 credits, with 10,000 queries a day included. That holds about **360 libraries** at the eval corpus's mean size (1,058 snippets), a number set by Postgres's memory, so set `LIBRARY_CAP=300`. Growth costs about $84 a month for the same corpus and buys isolation, not capacity, until the corpus passes the 1 CU ceiling.
+**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$47 a month** after the plan's $5 credits, with 10,000 queries a day included. That holds about **360 libraries** at the eval corpus's mean size (1,058 snippets), a number set by Postgres's memory, so set `LIBRARY_CAP=300`. Growth costs about $86 a month for the same corpus and buys isolation, not capacity, until the corpus passes the 1 CU ceiling.
 
 Two findings change the plan's assumptions and are worth reading before the tables:
 
@@ -94,7 +94,7 @@ Decision 11 keeps an HNSW index only if p95 is at least 2× lower, top-50 recall
 
 So the gate passes at 250,000 rows and on the real corpus: p95 is 300× lower, recall 0.996, the eval flat.
 
-The verdict is therefore **not adopted**: **not adopted now, with a recipe for when it is.** Nothing launches that needs it: the biggest version of the launch corpus is django's 10,453 snippets, 75 ms at p95 on 1 CU, and the index costs 1.95 GB of storage per 250,000 vectors (more than the table) and a query change. The 1 CU box cannot build it for a version of 1,000,000 vectors (7 GB OOM-killed it), and the gate's 1,000,000-row number is therefore the exact scan's alone, 18.6 s. **Adopt it when one version passes 100,000 snippets** (the trigger in the table below): build `CREATE INDEX snippets_embedding_hnsw ON snippets USING hnsw ((embedding::vector(1024)) vector_cosine_ops) WHERE vector_dims(embedding) = 1024` with `maintenance_work_mem` of about 8 KB per vector (2 GB for 250,000) and `max_parallel_maintenance_workers` set, on a database that has that memory (Growth's 4 CU), change the ranking query as in the eval run above (two lines in `src/retrieval/search.rs`; the `ponytail` comment there points here), and run the eval again with the real corpus at that size before shipping. The index serves one dimension; a model switch needs a second index and its own `WHERE`.
+The verdict is therefore **not adopted**: **not adopted now, with a recipe for when it is.** Nothing launches that needs it: the biggest version of the launch corpus is django's 10,453 snippets, 75 ms at p95 on 1 CU, and the index costs 1.95 GB of storage per 250,000 vectors (more than the table) and a query change. The 1 CU box cannot build it for a version of 1,000,000 vectors (7 GB OOM-killed it), and the gate's 1,000,000-row number is therefore the exact scan's alone, 18.6 s. **Adopt it when one version passes 100,000 snippets** (the trigger in the table below, reachable only with `INGEST_MAX_LIBRARY_SNIPPETS` raised past its default of 100,000): build `CREATE INDEX snippets_embedding_hnsw ON snippets USING hnsw ((embedding::vector(1024)) vector_cosine_ops) WHERE vector_dims(embedding) = 1024` with `maintenance_work_mem` of about 8 KB per vector (2 GB for 250,000) and `max_parallel_maintenance_workers` set, on a database that has that memory (Growth's 4 CU), change the ranking query as in the eval run above (two lines in `src/retrieval/search.rs`; the `ponytail` comment there points here), and have the server's connections run with `hnsw.iterative_scan = relaxed_order` (or `strict_order`; pgvector 0.8 or newer) and `hnsw.ef_search` at least `RETRIEVAL_CANDIDATES` (100): the version filter applies after the index scan, so without them a version that is a small share of the table gets only that share of `ef_search` (40 by default, about 4 rows for a 10 % version). The recall and eval above were measured where the version was 82 to 100 % of the rows, so measure again with a small one. Then run the eval again with the real corpus at that size before shipping. The index serves one dimension; a model switch needs a second index and its own `WHERE`.
 
 ## The library count, with the arithmetic
 
@@ -103,12 +103,12 @@ A box holds `min(storage budget, the latency bound, RAM, indexing time)` librari
 | Bound | 0.25 CU (1 GB) | 1 CU (4 GB, Starter's ceiling) | 4 CU (16 GB, Growth's default ceiling) |
 | --- | --- | --- | --- |
 | Storage, at $0.50 a GB-month | no cap: 1,000 libraries are 11.8 GB, $5.90 a month | the same | the same |
-| Latency of one version (p95 under 2 s, one caller) | 65,000 snippets in the biggest version (from 291 ms at 10,000 and 3.0 s at 100,000) | about 250,000 (from 0.69 s at 100,000 and 6.9 s at 500,000) | about 1,000,000 (4× the CPUs; unmeasured) |
+| Latency of one version (p95 under 2 s, one caller) | 65,000 snippets in the biggest version (from 291 ms at 10,000 and 3.0 s at 100,000) | about 100,000 (0.69 s measured there). A straight line to 6.9 s at 500,000 would say 185,000, but the exact vector scan alone took 5.9 s at p50 at 250,000 rows (below), so nothing past 100,000 is shown to hold it | about 1,000,000 (4× the CPUs; unmeasured) |
 | Memory (the pages queried should stay cached; the 1,000,000-row table, 7.2 GB, ran 3× slower than the 500,000-row one on 4 GB) | 1 GB ÷ 11,185 B = 96,000 snippets = **about 90 libraries** | 4 GB ÷ 11,185 = 384,000 snippets = **about 360 libraries**; the measured edge is between 500,000 rows (3.6 GB, fits) and 1,000,000 (7.2 GB, does not) | 16 GB ÷ 11,185 = 1.5 million = about 1,400 libraries |
 | Indexing time, hosted (23.5 a second) | 1,058 ÷ 23.5 = 45 s a library, 80 libraries an hour | the same | the same |
 | Indexing time, Ollama (1.41 a second) | 750 s a library, 4.8 libraries an hour: 100 libraries take 21 hours, 500 take 4.3 days | the same | the same |
 
-The memory bound is the one that binds: **about 360 libraries on 1 CU, 90 on 0.25 CU**, if every library is queried evenly. Queries are skewed in practice (a few popular libraries get most of them), so the hot set is smaller than the whole corpus, but nothing measured here says by how much, so the cap uses the even case. Set **`LIBRARY_CAP=300`** on Starter (the 1 CU memory bound with a fifth of margin: 360 × 0.83) and `LIBRARY_CAP=75` while the database is held at 0.25 CU. The cap refuses new on-demand libraries and approvals past it; operator-added libraries are never refused, so an operator can exceed it on purpose. `context9_libraries` is the gauge, and the RUNBOOK says what to do on the alert.
+The memory bound is the one that binds: **about 360 libraries on 1 CU, 90 on 0.25 CU**, if every library is queried evenly. Queries are skewed in practice (a few popular libraries get most of them), so the hot set is smaller than the whole corpus, but nothing measured here says by how much, so the cap uses the even case. Set **`LIBRARY_CAP=300`** on Starter (the 1 CU memory bound with a fifth of margin: 360 × 0.83) and `LIBRARY_CAP=75` while the database is held at 0.25 CU. On-demand libraries have their own share of it, `ONDEMAND_LIBRARY_CAP` (100 by default), so lookups never fill the cap: past either figure a new lookup is turned away, and an approval is turned away only when `LIBRARY_CAP` libraries other than on-demand ones are held (an approved library counts among those, not in the share). Operator-added libraries are never refused. The total can therefore pass 300, to 400 at most through lookups and approvals, only when the operator and the approvals hold 300 themselves; keep those under 200 to stay inside the memory bound. `context9_libraries` is the gauge, and the RUNBOOK says what to do on the alert.
 
 ## What it costs on Laravel Cloud
 
@@ -125,24 +125,31 @@ Rates from Cloud's pricing page (us-east-1, 2026-12-25): Flex compute $0.00893 a
 | App cluster | Starter: Flex 2 GiB, 672 × $0.03571 (web, both workers and the scheduler; 2 GiB for the 1 GB of disk the clones need: LARAVEL-CLOUD.md). Growth: Flex 1 GiB web, 672 × $0.01786 | $24.00 | $12.00 |
 | `indexing` worker cluster | Growth only: Flex 2 GiB, 672 × $0.03571 | n/a | $24.00 |
 | `ondemand` worker cluster | Growth only: Flex 1 GiB, 672 × $0.01786 (2 GiB, $24.00, if its 512 MB of disk runs out) | n/a | $12.00 |
-| Postgres compute | 0.25 CU minimum: 672 × $0.106 × 0.25 = $17.81, plus headroom, **assumed** 1 CU for 5 % of the month: 34 h × 0.75 CU × $0.106 = $2.70 | $20.51 | $20.51 |
+| Postgres compute | 0.25 CU minimum: 730 h × $0.106 × 0.25 = $19.35 (**assumed** 730 hours: the 672-hour cap is Flex compute's, and none is published for Serverless Postgres), plus headroom, **assumed** 1 CU for 5 % of the month: 36.5 h × 0.75 CU × $0.106 = $2.90 | $22.25 | $22.25 |
 | Postgres storage | 1.18 GB × $0.50 | $0.59 | $0.59 |
-| Point-in-time history | 1.18 GB × $0.10 to $0.35 (**assumed**; the middle, $0.25 here) | $0.25 | $0.25 |
+| Point-in-time history | 1.18 GB × $0.10 to $0.35 (**assumed**; the middle, $0.25 here) | $0.30 | $0.30 |
 | Bandwidth | answers at 20.9 KB (`/django/django`, measured) × 300,000 = 6.3 GB, plus one 478 MB dump a day = 14.3 GB, against 200 GB (Flex 2 GiB) or 100 GB (Flex 1 GiB) for 672 hours of the App cluster | $0.00 | $0.00 |
 | Embedding, one-off | 105,800 × 130 tokens = 13.75M tokens × $0.01 per million | $0.14 once | $0.14 once |
 | Embedding, monthly | refresh churn **assumed** 10 % of the corpus: 1.375M tokens = $0.014; queries: 300,000 × (1 − 0.55 cache hits, the load test's) = 135,000 × 30 tokens = 4.05M tokens = $0.04 | $0.05 | $0.05 |
 | Backup bucket | R2's free tier (RESTORE-DRILL.md) | $0.00 | $0.00 |
-| **Usage and fees** | sum | **$50.40** | **$89.40** |
+| **Usage and fees** | sum | **$52.19** | **$91.19** |
 | Less the plan's credits | | −$5.00 | −$5.00 |
-| **A month** | | **about $45** | **about $84** |
+| **A month** | | **about $47** | **about $86** |
 
 **(a) without the queries** is $0.04 less (no query embeddings): the bill is fixed compute, not traffic. **The queries cost nothing extra** at this volume: 300,000 queries a month are 0.12 a second on average. Taking the peak at ten times the mean (1.2 a second) and no cache hits at all, that is 1.2 of the 5 uncached queries a second a 0.25 CU database answers, so the database holds the launch load without autoscaling, and the headroom line above is for indexing and bursts.
 
 **The verdict: Starter.** Growth costs $39 a month more for two things the launch does not need: an on-demand lookup flood that cannot share a CPU with the web server (the app's own caps, [SECURITY-MODEL.md](SECURITY-MODEL.md), already bound it), and a Postgres ceiling of 4 CU. Move to Growth on a trigger below, not before.
 
 **Limits to set.**
-- **On Cloud:** a spending limit of **$60** a month on Starter (the $50.40 above plus 19 % margin; Cloud's own Billing page, "Spending limits").
-- **On the OpenRouter key:** a credit limit of **$3**: the launch embed is $0.14, the monthly churn and queries $0.05 a month, so $3 covers a year with room for one full re-embed of the launch corpus ($0.14) and a model change; it is also the cap on what a hostile caller's queries can spend ($3 buys 300 million tokens, 10 million queries of 30 tokens, against the 300,000 a month expected; the app's own limits stop a flood long before that).
+- **On Cloud:** a spending limit of **$60** a month on Starter (the $52.19 above plus 15 % margin; Cloud's own Billing page, "Spending limits").
+- **On the OpenRouter key:** a credit limit of **$30**, sized as what the app's caps let a hostile caller spend in a day times the days until you notice, not as the expected spend ($0.14 once, then $0.05 a month). At $0.04 per million tokens, the dearest upstream listed for this model:
+
+  | What the caps allow a day | Tokens | Dollars |
+  | --- | --- | --- |
+  | Query embeddings: `QUERY_EMBED_TOKENS_PER_DAY` | 2M | $0.08 |
+  | On-demand libraries: `ONDEMAND_GLOBAL_PER_DAY` 30 lookups × `ONDEMAND_MAX_SNIPPETS` 5,000 × 1,500 tokens (a snippet at the 6,000-character embed cap) | 225M | $9.00 |
+
+  Three days of that is $27. (The first day after a quiet one may pass up to 60 lookups, but `ONDEMAND_LIBRARY_CAP` ends on-demand registration at 100 libraries, 750M tokens, $30 in all.) At the measured $0.01 the same $30 lasts four times as long. Index runs are outside the query budget, so queries never take the operator's share of it; a refresh re-embeds only what changed, but a hostile repository that rewrites its docs daily is re-embedded at each refresh. What says you should look is OpenRouter's **low balance alert** (every plan, by email): load $30 of credits with auto top-up off and set the alert at $25. The per-key spend alert would say the same, but needs a Business plan.
 
 ## Growth triggers
 
@@ -151,19 +158,19 @@ Each is a number the owner can watch; the first to fire decides.
 | Signal | Value | Do |
 | --- | --- | --- |
 | `context9_libraries` | 240 (80 % of the cap) | decide: raise `LIBRARY_CAP` and Postgres to 4 CU on Growth, or stop adding libraries |
-| Largest version of any library | 100,000 snippets (a query costs 0.6 s of a 1 CU CPU there) | measure HNSW again with the eval (see above), or `halfvec` |
+| Largest version of any library | 100,000 snippets (a query costs 0.6 s of a 1 CU CPU there); `INGEST_MAX_LIBRARY_SNIPPETS` is 100,000 by default, so this fires only after you raise that cap | measure HNSW again with the eval (see above), or `halfvec` |
 | Postgres at the 1 CU ceiling | CPU at 1 CU sustained, or `/api/v2/context` p95 over 1 s at the access log | Growth, 2 to 4 CU: uncached queries over 10 a second sustained (two thirds of 1 CU's 16 a second; 864,000 a day) |
 | Database size | 8 GB on Starter (about 700 libraries; before that the memory bound has fired) | Growth |
 | Backup dump | 1.43 GB a day (about 316,000 snippets) | R2's free 10 GB with 7 days stops fitting; RESTORE-DRILL.md has the choices |
 | Worker disk | an index run failing with "no space left" | give that cluster the next size up (LARAVEL-CLOUD.md) |
-| OpenRouter spend | 50 % of the key's limit in a month | find the cause (a re-embed loop, a flood) before raising it |
+| OpenRouter spend | the low balance alert, or $5 in a month | find the cause (a re-embed loop, a flood) before raising it |
 
 ## If the corpus grows ten times
 
 1,000 libraries, 1.06 million snippets, 11.8 GB:
 
 - **Storage**: 11.8 GB × $0.50 = $5.90 a month, plus history $1.2 to $4.1. Not the problem.
-- **Memory**: 11.8 GB of hot set means **4 CU (16 GB)**, which is Growth's default ceiling: Postgres 4 CU for 672 hours is 672 × 4 × $0.106 = **$285 a month**, or a quarter of that if autoscaling keeps it at 1 CU outside peaks (**assumed** 30 % of hours at 4 CU: 202 h × 4 × $0.106 + 470 h × 1 × $0.106 = $135 a month). The total for Growth is then about $20 + $48 (clusters) + $135 to $285 (Postgres) + $8 (storage and history) = **$210 to $360 a month** before credits.
+- **Memory**: 11.8 GB of hot set means **4 CU (16 GB)**, which is Growth's default ceiling: Postgres 4 CU for 730 hours is 730 × 4 × $0.106 = **$310 a month**, or under half of that if autoscaling keeps it at 1 CU outside peaks (**assumed** 30 % of hours at 4 CU: 219 h × 4 × $0.106 + 511 h × 1 × $0.106 = $147 a month). The total for Growth is then about $20 + $48 (clusters) + $147 to $310 (Postgres) + $8 (storage and history) = **$223 to $386 a month** before credits.
 - **Latency**: versions stay near 10,000 snippets, so a query stays at 44 ms; one version of 1,000,000 would not (the index cannot be built on this box; see above), so cap a single library's size (the ingest caps already do).
 - **Indexing**: 1.06 million × 130 tokens = 138M tokens = **$1.38** and 1,060,000 ÷ 23.5 = 12.5 hours hosted; on Ollama 8.7 days. The dump is 4.8 GB a day, 33 GB over 7 days, which costs 23 GB × $0.015 = $0.35 a month beyond R2's free tier.
 - **The levers before paying for 4 CU**: `halfvec` storage halves the vector bytes (4,100 to 2,052 per snippet, so 11,185 to 9,137 for the whole database: the heap and indexes dominate less than one expects, so it saves 18 %, not half); a smaller `EMBEDDINGS_REQUEST_DIMENSIONS` (the model supports 256 to 4096: 512 halves the vector and the scan, at an eval cost nobody has measured); dropping the long tail of libraries nobody queries.

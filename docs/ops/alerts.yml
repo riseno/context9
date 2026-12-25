@@ -30,3 +30,7 @@ groups:
         for: 10m
         annotations:
           summary: For over 10 minutes, at least one query every 2 minutes was answered from full text alone.
+      - alert: Context9QueryBudgetLow
+        expr: context9_query_embed_tokens_today >= 0.8 * context9_query_embed_token_budget and context9_query_embed_token_budget > 0
+        annotations:
+          summary: Over 80% of the day's query embedding token budget is spent; past it queries answer from full text.

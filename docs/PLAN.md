@@ -144,8 +144,8 @@ Measured on 2026-12-25 ([COSTS.md](COSTS.md) has the method, the arithmetic and 
 | Stage | Corpus | Disk | Box | Cost (measured or priced from Laravel Cloud's rates) |
 | --- | --- | --- | --- | --- |
 | Launch | 100 libraries, 106k snippets | 1.2 GB (11.2 KB a snippet at 1024 dimensions, 11.8 MB a library at the mean) | Laravel Cloud Starter: Flex 2 GiB app and workers, Serverless Postgres 0.25 to 1 CU | about $45 a month after the plan's credits; 10k queries a day add $0.05 |
-| Most a 1 CU database holds | about 360 libraries, 384k snippets, `LIBRARY_CAP=300` | 4 GB, all of it needed in memory | the same, Postgres at 1 CU | about $45 to $50; the memory bound, not disk or latency, is what ends it |
-| 10× | 1,000 libraries, 1.06M snippets | 12 GB | Growth, Postgres 4 CU | $210 to $360 a month; levers: `halfvec`, fewer dimensions, a library-size cap, HNSW per the recipe in COSTS.md |
+| Most a 1 CU database holds | about 360 libraries, 384k snippets, `LIBRARY_CAP=300` | 4 GB, all of it needed in memory | the same, Postgres at 1 CU | about $47 to $52; the memory bound, not disk or latency, is what ends it |
+| 10× | 1,000 libraries, 1.06M snippets | 12 GB | Growth, Postgres 4 CU | $223 to $386 a month; levers: `halfvec`, fewer dimensions, a library-size cap, HNSW per the recipe in COSTS.md |
 | Indexing compute | 1M snippets | n/a | hosted model: 23.5 snippets a second, $1.30 per million; Ollama on 1.5 CPUs: 1.41 a second | 12.5 hours and $1.30 hosted; 8.7 days on CPU (PLAN's earlier 50 to 150 a second was wrong by 35 to 100 times) |
 
 Levers: response cache keyed on (library, version, query hash) behind a free CDN (many agents ask the same questions); embedding reuse by `embed_hash`; only re-index when `ls-remote` SHA changes; refresh cadence by popularity; a library cap per stage so growth is a conscious decision.

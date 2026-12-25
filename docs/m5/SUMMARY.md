@@ -4,6 +4,28 @@
 
 Verification at the close (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `npm run types:check`, `npm run check`, `npm run build`, `deploy/check-compose.sh`): all pass. **853 tests pass, 0 fail, 3 ignored** (the milestone began at 574). The eval on the self-host profile equals `eval/baseline.json` on every metric (hit@5 0.850, MRR 0.730, code@10 0.800; holdout 0.857 / 0.706 / 0.769).
 
+## The independent review's fixes (2026-12-25)
+
+The review of `497df5f..b4eda0d` found no auth bypass, secret leak or cache poisoning, and four Medium, eight Low findings and some nits; all but the nits listed below are fixed, each code fix with a test.
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| M1 OpenRouter spend | `QUERY_EMBED_TOKENS_PER_DAY` (2M): past it queries go lexical, index runs still embed; a metric, the `query_budget_low` alert at 80 %; the credit limit resized to $30 with a low balance alert | `shed::past_the_days_token_budget_queries_go_lexical_and_indexing_still_embeds`, `shed::the_budget_alerts_at_80_percent`, `shed::unreported_usage_is_estimated` |
+| M2 `LIBRARY_CAP` | `ONDEMAND_LIBRARY_CAP` (100), which approved libraries leave; `ONDEMAND_GLOBAL_PER_DAY` 30 | `ondemand_caps::on_demand_libraries_have_their_own_cap`, `moderation::on_demand_libraries_never_refuse_an_approval`, `limits::on_demand_is_narrow_by_default` |
+| M3 statement timeout | 8 s on the web server's connections only; `503 timeout` on `/api` | `statement_timeout` (3 tests) |
+| M4 raw networks | a migration hashes them | `feedback::stored_client_networks_are_hashed_by_the_upgrade` |
+| L5 GO-LIVE gaps | `config:check` lists missing OAuth values; on-demand off until the client-IP check; first deploy, probes, prefix change and drill directory written down | `production_checks::config_check_wants_the_oauth_values`, `deploy_files::the_cloud_env_example_matches_config_check` |
+| L6 rate-limit keys | keyed with the HMAC of the network | `limits::rate_limit_buckets_are_keyed_with_a_secret` |
+| L7 Cloudflare fallback | without the Workers range | `client_network::the_fallback_does_not_believe_a_workers_address` |
+| L8 approval refusals | policy and not-found refusals are `refused`, not a 30-day rejection | `moderation::a_policy_or_not_found_refusal_is_not_a_rejection` |
+| L9 disallowed library | the approval says so | `moderation::approving_a_disallowed_library_says_so` |
+| L10 HNSW | the bench builds the typed expression index; the recipe needs iterative scans and `ef_search` | `retrieval::bench_100k_hnsw` (ignored; passes) |
+| L11 costs | arithmetic corrected: about $47 on Starter, $86 on Growth | none (docs) |
+| L12 `backup.sh` | the password reaches `pg_dump` in `PGPASSWORD`, not its arguments | `backup::the_database_password_stays_off_pg_dumps_command_line` |
+| Nits | a language boost of 1 or less is off; the queued-run hint; the signed-in home page's `Cache-Control`; narrating and stale comments | `rank::a_language_boost_of_zero_is_off`, `web_pages::home_is_private_and_revalidated` |
+
+Deferred: the `/admin/*` custom verbs (a refactor of working, tested routes), and the self-host `TRUSTED_PROXIES` covering the whole `c9` subnet (pinning Caddy's address changes the compose network; only the stack's own containers are on it). Not measured: HNSW recall for a version that is a small share of the table, which the recipe asks for before adoption.
+
 ## The retarget
 
 On 2026-12-24 the owner moved the hosted target from a free-tier VM to Laravel Cloud. Rulings C1 to C8 and their commits are in [REVIEW-LEDGER.md](REVIEW-LEDGER.md#retarget-to-laravel-cloud). The self-host compose remains as a second path.

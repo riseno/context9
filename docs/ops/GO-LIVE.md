@@ -4,7 +4,7 @@
 
 Milestone 5 ends deploy-ready: nothing here has been done. No Cloud account, repository remote, domain, OAuth app, key or deploy exists, and this is the only file where creating one is a to-do. Do the steps in order; each says what to do, where, the values, and how to see that it worked. [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md) has the reasons and the settings in full; [COSTS.md](../COSTS.md) the money; [RUNBOOK.md](RUNBOOK.md) what to do when something fails afterwards.
 
-Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB**, Postgres **0.25 to 1 CU**, Cloud spending limit **$60 a month**, OpenRouter key credit limit **$3**, `LIBRARY_CAP=300`. About **$45 a month** after the plan's credits.
+Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB**, Postgres **0.25 to 1 CU**, Cloud spending limit **$60 a month**, OpenRouter key credit limit **$30** with a low balance alert, `LIBRARY_CAP=300`. About **$47 a month** after the plan's credits. On-demand indexing stays **off** until the client-IP check of step 8 passes.
 
 ## 1. The Cloud account and the application
 
@@ -30,15 +30,16 @@ Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB
 - **Who:** you, on your own machine and in the environment's Variables and Secrets.
 - Paste [`deploy/cloud.env.example`](../../deploy/cloud.env.example) into the custom variables and fill in the empty ones. Generate each secret on your machine as [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#variables-and-secrets) says: `INGEST_ADMIN_TOKEN` and `INGEST_WEBHOOK_SECRET` with `openssl rand -hex 32`.
 - `OPERATOR_GITHUB_IDS`: the numeric id of each operator (`https://api.github.com/users/<login>` shows `id`).
-- `EMBEDDINGS_API_KEY`: an OpenRouter key created with a **credit limit of $3** on the key itself (OpenRouter's key settings).
+- `EMBEDDINGS_API_KEY`: an OpenRouter key created with a **credit limit of $30** on the key itself (OpenRouter's key settings; [COSTS.md](../COSTS.md) shows how the figure comes from the app's caps).
 - `GITHUB_TOKEN`: a personal access token with **no scopes**, from github.com/settings/tokens.
 - The off-platform copy, if you want it (recommended): a bucket on Cloudflare R2 or Backblaze B2, a write-only key for it, `BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, and the public half of a gpg keypair made on your machine as [RESTORE-DRILL.md](RESTORE-DRILL.md#the-encrypted-copy-outside-cloud-the-second) says, in `BACKUP_GPG_PUBLIC_KEY`. Keep the private half off Cloud, in two places. Set the bucket's lifecycle rule to delete after **7 days**.
 - **Never copy a local `APP_KEY`:** Cloud generates one for the environment.
-- **Check:** in the Commands tab, `context9-server config:check` prints no problem (the OAuth values are still empty until step 7: it names those, and only those).
+- **First deploy:** press Deploy in the environment. The server starts without the OAuth values; nothing but sign-in needs them.
+- **Check:** in the Commands tab (which needs that running deployment), `context9-server config:check` lists one line, naming `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` (made in step 7), and nothing else.
 
 ## 5. Spending limits
 
-- **Who:** you. On the Cloud organisation (Billing, Spending limits): **$60 a month**. On the OpenRouter key: the **$3** credit limit of step 4.
+- **Who:** you. On the Cloud organisation (Billing, Spending limits): **$60 a month**. On OpenRouter: the **$30** credit limit of step 4; buy **$30** of credits with **auto top-up off**, and under Settings → Notifications turn on the **Low balance alert** at **$25**. Honest use is cents a month, so that email means someone is spending the key: it arrives after the first $5.
 - **Check:** both show on their pages.
 
 ## 6. The domain
@@ -59,8 +60,9 @@ Do these in this order after the first successful deploy. Anything that fails: [
 
 - **The build and the deploy step.** The deployment's build time against 15 minutes (BUILD.md measured 2.2 minutes cold at 4 CPUs; Cloud's builder is unverified), and that the deploy command printed "<n> migrations ran." (28 on an empty database) or "No pending migrations found.".
 - **Health.** `curl https://<domain>/up`, then `curl https://<domain>/ready`: expect `ready: true`. A degraded embedder means the OpenRouter key or its limit is wrong.
-- **The tools.** In the Commands tab: `context9-server config:check` (no problem now), `git --version` (2.37 or newer), `pg_dump --version` (18), `gpg --version`.
-- **Client IP (C1).** From two different networks (home Wi-Fi and a phone hotspot) call `https://<domain>/api/v2/libs/search?libraryName=react` and compare `X-RateLimit-Remaining`: the two counters must be independent, and a forged `X-Forwarded-For: 9.9.9.9` must change nothing. If they are shared, set the fallback `TRUSTED_PROXIES` from [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#client-ip-c1) and redeploy.
+- **The tools.** In the Commands tab: `context9-server config:check` (nothing listed now), `git --version` (2.37 or newer), `pg_dump --version` (18), `gpg --version`.
+- **Client IP (C1).** From two different networks (home Wi-Fi and a phone hotspot) call `https://<domain>/api/v2/libs/search?libraryName=react` and compare `X-RateLimit-Remaining`: the two counters must be independent, and a forged `X-Forwarded-For: 9.9.9.9` must change nothing. If they are shared, set the fallback `TRUSTED_PROXIES` from [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#client-ip-c1) and redeploy. Run the check again after setting it.
+- **Turn on on-demand**, only once the client-IP check has passed: set `ONDEMAND_ENABLED=true` and redeploy. Until then everyone shares one quota, or chooses their own address, at no cost. `config:check` must still list nothing. From here a lookup of an unknown library starts an index run, so `hostile.sh` below, which asks for `chalk`, does too: expect it in `/admin/status`, or take it down.
 - **Does the edge keep a caller's request id (T17-R2).** Send `curl -H "Cloud-Request-ID: probe-$RANDOM" https://<domain>/up` and one `/api/v2/libs/search` call, then search the environment's **Logs** page for the probe value. If it appears as the request's id, Cloud keeps a caller's id: write that in LARAVEL-CLOUD.md ("Logs") and raise it with the framework.
 - **The pages (Task 14).** Open `/submit`, `/report`, `/admin/queue` and `/admin/status` once, signed in as an operator. They have only been tested with the framework's fakes.
 - **WAF false positives.** Send a handful of questions with code in them (a snippet with `<script>`, a SQL fragment, a path with `../`) through `/api/v2/context` and `/mcp` and look for `403`s that come from the edge rather than the app (an edge 403 has no `X-Context9-*` header and no JSON body).
@@ -73,5 +75,5 @@ Do these in this order after the first successful deploy. Anything that fails: [
 ## 9. Afterwards
 
 - Decide whether the repository becomes public. That is milestone 6, not this step.
-- Watch [COSTS.md](../COSTS.md#growth-triggers): `context9_libraries` against the cap, Postgres CPU, the month's bill against $60.
+- Watch [COSTS.md](../COSTS.md#growth-triggers): `context9_libraries` against the cap, Postgres CPU, the month's bill against $60, and OpenRouter's low balance email (find the spender before topping up).
 - To host on your own machine instead of Cloud, see the Hosting section of [QUICKSTART.md](../QUICKSTART.md#hosting): `deploy/compose.prod.yaml` behind Caddy. These steps do not apply to it.

@@ -105,6 +105,8 @@ Three things tell the operator how the server is doing: the status page, a Prome
 | `context9_github_rate_remaining` | gauge | GitHub's calls left this hour for `GITHUB_TOKEN`, as GitHub last said; absent once its `x-ratelimit-reset` has passed, or when it has not answered this hour. |
 | `context9_pending_reviews` | gauge | Submissions waiting for an operator. |
 | `context9_libraries` | gauge | Libraries held, every one but those disallowed or moved: what `LIBRARY_CAP` counts. |
+| `context9_query_embed_tokens_today` | gauge | Tokens query embeddings have spent today (UTC), over every server. |
+| `context9_query_embed_token_budget` | gauge | `QUERY_EMBED_TOKENS_PER_DAY`; `0` is no budget. |
 | `context9_trust_failures` | gauge | Libraries the last daily trust recompute could not score. |
 
 Counters are each process's since it started: a scrape reaches one server, and each replica keeps its own.
@@ -120,6 +122,7 @@ Counters are each process's since it started: a scrape reaches one server, and e
 | `github_rate_low` | GitHub said fewer than 200 calls are left this hour. |
 | `queries_lexical` | For over 10 minutes, on any server, at least one query every 2 minutes was answered from full text alone. Any such answer counts, a query shed only because both embedding permits were busy too, so a steady trickle of busy moments raises it as a slow or failing embedder does. |
 | `ready_degraded` | A `/ready` check but the embedder's is degraded or failing: a pending migration, the queue's table, or on-demand on without `GITHUB_TOKEN`. |
+| `query_budget_low` | Over 80 % of the day's `QUERY_EMBED_TOKENS_PER_DAY` is spent. Past it queries answer from full text until midnight UTC (`queries_lexical` then fires too); index runs still embed. Find who is spending it in the access log (`client`, `key`) before raising it, and check the OpenRouter balance. |
 | `backup_failed` | `backup:run` failed or ran past `BACKUP_TIMEOUT_SECONDS`, so there is no new off-platform copy. Read the `the off-platform backup failed` error line in the logs (its output is scrubbed of secrets): a full disk, a changed bucket key or an unreachable endpoint are the usual causes. Point-in-time restore is unaffected ([RESTORE-DRILL.md](RESTORE-DRILL.md)). |
 
 The scheduler's process has neither the server's queries nor its `/ready` probe, so what only a process knows reaches it through the cache: each server renews `shed:lexical_since` at most once a minute while its queries go lexical, which is how `queries_lexical` sees the embedder, and GitHub's last rate headers and the trust recompute's count are kept there too. `docs/ops/alerts.yml` holds the same rules, but `ready_degraded`, for a Prometheus of the operator's; probe `/ready` for that one.

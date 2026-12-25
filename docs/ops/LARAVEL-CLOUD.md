@@ -11,7 +11,7 @@ The hosted profile: what to click and type in Laravel Cloud, with the values. No
 | Postgres | up to 1 CU | up to 4 CU |
 | Logs kept | 1 day | 7 days |
 
-**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$45 a month** for the launch corpus (100 libraries) and 10,000 queries a day, against about $84 on Growth for the same corpus. The arithmetic, the measured capacity (about 360 libraries on 1 CU, so `LIBRARY_CAP=300`) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
+**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$47 a month** for the launch corpus (100 libraries) and 10,000 queries a day, against about $86 on Growth for the same corpus. The arithmetic, the measured capacity (about 360 libraries on 1 CU, so `LIBRARY_CAP=300`) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
 
 Worker clusters and autoscaling are Growth features, so on Starter one cluster does everything and a hostile on-demand clone shares CPU, memory and disk with the web server; Growth separates them.
 
@@ -59,7 +59,7 @@ Paste [`deploy/cloud.env.example`](../../deploy/cloud.env.example) into the envi
 
 Cloud sets these itself, and a custom variable would override it, so the file sets none: `APP_KEY` (generated for the environment; never copy a local key), `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL`, `DATABASE_URL` (once Postgres is attached), `LARAVEL_CLOUD`, `LOG_CHANNEL` and `CACHE_STORE=database`.
 
-Fixed in the file: `SESSION_DRIVER=database` (our `sessions` table; without it Cloud keeps sessions in an encrypted cookie), `SESSION_ENCRYPT=true`, `QUEUE_CONNECTION=database` (no Valkey, no managed queue: they would need the `redis` or `sqs` cargo features), `ONDEMAND_ENABLED=true`, and the embeddings profile below.
+Fixed in the file: `SESSION_DRIVER=database` (our `sessions` table; without it Cloud keeps sessions in an encrypted cookie), `SESSION_ENCRYPT=true`, `QUEUE_CONNECTION=database` (no Valkey, no managed queue: they would need the `redis` or `sqs` cargo features), `ONDEMAND_ENABLED=false` (set it to `true` only after the client-IP check of GO-LIVE step 8 passes), `LIBRARY_CAP=300`, `QUERY_EMBED_TOKENS_PER_DAY=2000000`, and the embeddings profile below.
 
 The secrets. Create each on your own machine, store it in Cloud's Secrets Manager and link it to the environment, or set it as an environment variable. A `${NAME}` reference to a secret resolves to empty, so never build one variable from another secret.
 
@@ -88,9 +88,9 @@ EMBEDDINGS_REQUEST_DIMENSIONS=1024
 EMBEDDINGS_QUERY_TIMEOUT_SECONDS=5
 ```
 
-The file sets nomic's task prefixes too (`search_document: ` and `search_query: `, each ending in a space: `config:check` refuses a prefix that does not, as Cloud's editor may trim it); an empty prefix counts as unset, so the prefixes cannot be set to nothing for a nomic model, and another model gets none unless they are set. See [eval/RESULTS.md](../eval/RESULTS.md), "M5 hosted profile", for the measurement that picked them. A prefix is not part of the embedding space, so **changing a prefix later needs a `library:reembed` after labelling the versions stale**, as a model change does ([QUICKSTART](../QUICKSTART.md), "Switching the embedding model").
+The file sets nomic's task prefixes too (`search_document: ` and `search_query: `, each ending in a space: `config:check` refuses a prefix that does not, as Cloud's editor may trim it); an empty prefix counts as unset, so the prefixes cannot be set to nothing for a nomic model, and another model gets none unless they are set. See [eval/RESULTS.md](../eval/RESULTS.md), "M5 hosted profile", for the measurement that picked them. A prefix is not part of the embedding space, so **changing a prefix later needs a `library:reembed` after labelling the versions stale**: `library:reembed` picks versions by their space, so label them with `UPDATE library_versions SET embedding_space = NULL;` (in the database's SQL console; they answer from full text until their run finalizes), then follow [QUICKSTART](../QUICKSTART.md), "Switching the embedding model", from step 4.
 
-If OpenRouter is down or the key is exhausted, a query's embedding fails within 5 seconds and the answer comes from full text alone (`X-Context9-Degraded: lexical`); indexing retries. `/ready` says `degraded` for the embedder. Set the credit limit on the key to what [COSTS.md](../COSTS.md) projects, plus margin: the limit is the only cap on a hostile caller's embedding spend beyond the app's own limits.
+If OpenRouter is down or the key is exhausted, a query's embedding fails within 5 seconds and the answer comes from full text alone (`X-Context9-Degraded: lexical`); indexing retries. `/ready` says `degraded` for the embedder. Size the key's credit limit as [COSTS.md](../COSTS.md) does, from what the app's caps let a hostile caller spend in a day (`QUERY_EMBED_TOKENS_PER_DAY`, the on-demand caps) times the days until you notice, and turn on OpenRouter's low balance alert.
 
 ## Postgres
 
@@ -117,7 +117,7 @@ Every limit, quota and rate-limit key uses the caller's network (IPv4 `/32`, IPv
 
 **Unverified until a real deploy:** the exact `X-Forwarded-For` shape that reaches the app (whether the Cloudflare hop and Cloud's own proxy hop both append, so the rightmost entry might be Cloud's proxy or Cloudflare's edge rather than the caller). The go-live check: from two different networks (home Wi-Fi and a phone hotspot), call `/api/v2/libs/search?libraryName=react` and compare `X-RateLimit-Remaining`: the counters must be independent, and a forged `X-Forwarded-For: 9.9.9.9` must change nothing.
 
-If they are shared (every caller seems to be one address), set `TRUSTED_PROXIES` to an explicit list as a variable: loopback, the private ranges and Cloudflare's published ranges. The line is in `deploy/cloud.env.example`, and `config:check` accepts it (`the_cloudflare_fallback_list_is_accepted`). Cloudflare's ranges change rarely (<https://www.cloudflare.com/ips/>); check them at each deploy.
+If they are shared (every caller seems to be one address), set `TRUSTED_PROXIES` to an explicit list as a variable: loopback, the private ranges and Cloudflare's published ranges but `2a06:98c0::/29`, which Cloudflare Workers' requests come from (a trusted Worker could name any caller's address; over IPv4 a Worker shares Cloudflare's ranges, so run the check below again with the list set). The line is in `deploy/cloud.env.example`, and `config:check` accepts it (`the_cloudflare_fallback_list_is_accepted`). Cloudflare's ranges change rarely (<https://www.cloudflare.com/ips/>); check them at each deploy.
 
 ## Disk and timeouts
 
