@@ -66,7 +66,8 @@ export default function About({ limits }: Props) {
                 <p>
                     You never need an account to read. Log in with GitHub only to make an API key or to submit or report
                     a library. We keep your GitHub id, your login and the date your GitHub account was made (a key needs
-                    an account 30 days old), and nothing else: no email address, no name, no token.
+                    an account 30 days old), and nothing else: no email address, no name, no token. You can delete your
+                    account, and its keys with it, from the account page at any time.
                 </p>
             </Section>
         </article>

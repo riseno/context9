@@ -689,7 +689,7 @@ async fn a_non_operator_gets_403_on_every_action(app: Application) -> laravel::R
         app.post(path)
             .form([("reason", "no")])
             .await
-            .assert_redirect_to("/auth/github/redirect");
+            .assert_redirect_to("/login");
     }
     app.get("/admin/reports").acting_as(&member).await.assert_forbidden();
 

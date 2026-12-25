@@ -116,57 +116,6 @@ async fn a_key_is_stored_only_as_a_hash(app: Application) -> laravel::Result<()>
 }
 
 #[laravel::test]
-async fn the_plaintext_is_shown_once(app: Application) -> laravel::Result<()> {
-    let user = User::factory().create().await?;
-
-    let created = app
-        .post("/account/keys")
-        .acting_as(&user)
-        .form([("name", "laptop")])
-        .await;
-    created.assert_redirect_to("/account");
-
-    let shown = app.get("/account").acting_as(&user).with_cookies_from(&created).await;
-    shown.assert_header("cache-control", "no-store");
-    let page = shown.assert_inertia();
-    page.component("Account")
-        .equals("login", &user.login)
-        .equals("canMakeKeys", true)
-        .has_count("keys", 1)
-        .first("keys", |key| {
-            key.equals("name", "laptop")
-                .equals("revoked", false)
-                .equals("lastUsedAt", Value::Null)
-                .has("id")
-                .has("prefix")
-                .has("createdAt")
-        });
-    page.has_flash("newKey");
-    let plaintext: String = serde_json::from_value(page.page().flash["newKey"].clone())?;
-    let key = ApiKey::first_where(ApiKey::user_id.eq(user.id))
-        .await?
-        .expect("the key");
-    assert_eq!(key.key_hash, sha256_hex(&plaintext));
-    page.equals("keys.0.prefix", &key.prefix);
-    assert!(
-        page.page().encrypt_history,
-        "the page holding the key is encrypted in history"
-    );
-    let props = serde_json::to_string(&page.page().props)?;
-    assert!(!props.contains(&plaintext), "only the flash holds the key: {props}");
-    assert!(!props.contains(&key.key_hash), "no prop holds the hash: {props}");
-
-    app.get("/account")
-        .acting_as(&user)
-        .with_cookies_from(&shown)
-        .await
-        .assert_inertia()
-        .missing_flash("newKey")
-        .has_count("keys", 1);
-    Ok(())
-}
-
-#[laravel::test]
 async fn logging_out_clears_the_history(app: Application) -> laravel::Result<()> {
     let mut github_user: social::User = social::User::fake("12").into();
     github_user.nickname = Some("leaver".to_owned());
@@ -322,11 +271,6 @@ async fn keys_work_on_mcp_and_api(app: Application) -> laravel::Result<()> {
         .assert_see(&format!("Some({}) Some(KeyId({}))", user.id, key.id));
     app.get("/api/v2/caller").await.assert_ok().assert_see("None None");
     Ok(())
-}
-
-#[laravel::test]
-async fn guests_are_sent_to_sign_in(app: Application) {
-    app.get("/account").await.assert_redirect_to("/auth/github/redirect");
 }
 
 #[laravel::test]

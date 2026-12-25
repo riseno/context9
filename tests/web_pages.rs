@@ -1,12 +1,18 @@
-use app::models::{IndexRun, Library, LibraryOrigin, LibraryState, LibraryVersion, User, VersionState, takedown};
+use app::models::{
+    ApiKey, IndexRun, Library, LibraryOrigin, LibraryState, LibraryVersion, Report, ReportReason, Submission,
+    SubmissionState, Takedown, User, VersionState, api_key, takedown,
+};
 use app::retrieval;
 use app::submissions::review;
+use laravel::auth::social::{self, Provider};
+use laravel::db;
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 use laravel::workflow;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 const URL: &str = "https://context9.example.com";
 const OPERATOR: i64 = 4242;
@@ -147,6 +153,7 @@ async fn pages_have_titles_and_a_description(app: Application) -> laravel::Resul
         ("/", "context9 · library docs for coding agents"),
         ("/about", "About · context9"),
         ("/takedown", "Takedown policy · context9"),
+        ("/login", "Log in · context9"),
     ] {
         app.get(path)
             .await
@@ -564,5 +571,252 @@ async fn pagination_caps_results_at_50(app: Application) -> laravel::Result<()> 
         .assert_ok()
         .assert_inertia()
         .has_count("results", 50);
+    Ok(())
+}
+
+#[laravel::test]
+async fn account_lists_only_my_keys(app: Application) -> laravel::Result<()> {
+    let me = User::factory().create().await?;
+    let other = User::factory().create().await?;
+    let (_, mine) = api_key::issue(&me, Some("laptop")).await?;
+    api_key::issue(&other, Some("their-key")).await?;
+    let submitted = |user: &User, name: &str| {
+        create!(Submission {
+            user_id: user.id,
+            repo_url: format!("https://github.com/acme/{name}"),
+            slug: format!("/acme/{name}"),
+            state: SubmissionState::PendingReview,
+        })
+    };
+    let my_submission = submitted(&me, "mine").await?;
+    submitted(&other, "their-repo").await?;
+
+    let response = app.get("/account").acting_as(&me).await;
+    response
+        .assert_ok()
+        .assert_dont_see("their-key")
+        .assert_dont_see("their-repo");
+    response
+        .assert_inertia()
+        .component("Account")
+        .equals("login", &me.login)
+        .equals(
+            "keys",
+            json!([{
+                "id": mine.id,
+                "prefix": mine.prefix,
+                "name": "laptop",
+                "createdAt": mine.created_at,
+                "lastUsedAt": null,
+                "revoked": false,
+            }]),
+        )
+        .equals(
+            "submissions",
+            json!([{
+                "repoUrl": "https://github.com/acme/mine",
+                "libraryId": "/acme/mine",
+                "state": "pending_review",
+                "reason": null,
+                "createdAt": my_submission.created_at,
+            }]),
+        )
+        .equals("canMakeKeys", true);
+    Ok(())
+}
+
+/// Every web route that changes state refuses another site's request without the session's token,
+/// before it looks at who is signed in. Laravel for Rust answers `403` with
+/// `X-CSRF-Error: token-mismatch` where PHP Laravel answers `419`.
+#[laravel::test(app = hosted)]
+async fn a_post_without_a_csrf_token_is_refused(app: Application) -> laravel::Result<()> {
+    let operator = create!(User::factory() { github_id: OPERATOR }).await?;
+    let (_, key) = api_key::issue(&operator, None).await?;
+    let submission = create!(Submission {
+        repo_url: "https://github.com/acme/widget",
+        slug: "/acme/widget",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+    let id = submission.id;
+
+    for request in [
+        app.post("/account/keys"),
+        app.delete(format!("/account/keys/{}", key.id)),
+        app.post("/account/delete"),
+        app.post("/logout"),
+        app.post(format!("/admin/submissions/{id}/approve")),
+        app.post(format!("/admin/submissions/{id}/reject")),
+        app.post("/admin/libraries/acme/widget/disallow"),
+        app.post("/admin/libraries/acme/widget/takedown"),
+    ] {
+        request
+            .acting_as(&operator)
+            .header("sec-fetch-site", "cross-site")
+            .form([
+                ("login", operator.login.as_str()),
+                ("reason", "a reason"),
+                ("requestedBy", "the owner"),
+            ])
+            .await
+            .assert_forbidden()
+            .assert_header("x-csrf-error", "token-mismatch");
+    }
+
+    app.assert_database_count("users", 1).await;
+    app.assert_database_count("api_keys", 1).await;
+    let key = ApiKey::find(key.id).await?.expect("the key");
+    assert!(key.revoked_at.is_none(), "the key is not revoked");
+    let submission = Submission::find(id).await?.expect("the submission");
+    assert_eq!(submission.state, SubmissionState::PendingReview);
+    assert!(Takedown::query().get().await?.is_empty(), "nothing is taken down");
+    Ok(())
+}
+
+/// The key is in the page's flash, once, and never in its props, which Inertia keeps in the
+/// browser's history.
+#[laravel::test]
+async fn the_new_key_is_shown_once_in_flash_only(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    let created = app
+        .post("/account/keys")
+        .acting_as(&user)
+        .form([("name", "laptop")])
+        .await;
+    created.assert_redirect_to("/account");
+
+    let shown = app.get("/account").acting_as(&user).with_cookies_from(&created).await;
+    shown.assert_header("cache-control", "no-store");
+    let page = shown.assert_inertia();
+    page.component("Account")
+        .equals("login", &user.login)
+        .equals("canMakeKeys", true)
+        .has_count("keys", 1)
+        .first("keys", |key| {
+            key.equals("name", "laptop")
+                .equals("revoked", false)
+                .equals("lastUsedAt", Value::Null)
+                .has("id")
+                .has("prefix")
+                .has("createdAt")
+        });
+    page.has_flash("newKey");
+    let plaintext: String = serde_json::from_value(page.page().flash["newKey"].clone())?;
+    let key = ApiKey::first_where(ApiKey::user_id.eq(user.id))
+        .await?
+        .expect("the key");
+    assert_eq!(key.key_hash, hex::encode(Sha256::digest(&plaintext)));
+    page.equals("keys.0.prefix", &key.prefix);
+    assert!(
+        page.page().encrypt_history,
+        "the page holding the key is encrypted in history"
+    );
+    let props = serde_json::to_string(&page.page().props)?;
+    assert!(!props.contains(&plaintext), "only the flash holds the key: {props}");
+    assert!(!props.contains(&key.key_hash), "no prop holds the hash: {props}");
+
+    app.get("/account")
+        .acting_as(&user)
+        .with_cookies_from(&shown)
+        .await
+        .assert_dont_see(&plaintext)
+        .assert_inertia()
+        .missing_flash("newKey")
+        .has_count("keys", 1);
+    Ok(())
+}
+
+const LEAVER: &str = "583231";
+
+/// The user's row and keys go; their submissions and reports stay without them, and so does a
+/// submission they reviewed as an operator. Nothing left holds their GitHub id or login.
+#[laravel::test]
+async fn deleting_my_account_removes_keys_and_login(app: Application) -> laravel::Result<()> {
+    let mut github: social::User = social::User::fake(LEAVER).into();
+    github.nickname = Some("leaver".to_owned());
+    github.raw = json!({ "created_at": "2011-01-25T18:44:36Z" });
+    let _social = social::fake().with(Provider::GITHUB, github);
+    let login = app.get("/auth/github/callback").await;
+    login.assert_authenticated();
+    let other_device = app.get("/auth/github/callback").await;
+    other_device.assert_authenticated();
+    let user = User::first_where(User::github_id.eq(LEAVER.parse::<i64>()?))
+        .await?
+        .expect("the user");
+    let (plaintext, _) = api_key::issue(&user, None).await?;
+    create!(Submission {
+        user_id: user.id,
+        repo_url: "https://github.com/acme/submitted",
+        slug: "/acme/submitted",
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+    create!(Submission {
+        repo_url: "https://github.com/acme/reviewed",
+        slug: "/acme/reviewed",
+        state: SubmissionState::Rejected,
+        reviewed_by: user.id,
+    })
+    .await?;
+    create!(Report {
+        user_id: user.id,
+        slug: "/acme/reported",
+        reason: ReportReason::Abuse,
+    })
+    .await?;
+
+    app.post("/account/delete")
+        .with_cookies_from(&login)
+        .from("/account")
+        .form([("login", "someone-else")])
+        .await
+        .assert_redirect_back_with_errors(&["login"]);
+    app.assert_database_count("users", 1).await;
+
+    let deleted = app
+        .post("/account/delete")
+        .with_cookies_from(&login)
+        .form([("login", "leaver")])
+        .await;
+    deleted.assert_redirect_to("/").assert_guest();
+    let home = app.get("/").with_cookies_from(&deleted).await;
+    let page = home.assert_inertia();
+    page.equals("auth", Value::Null).has_flash("status");
+    assert!(page.page().clear_history, "the account page cannot come back");
+    for cookies in [&login, &deleted, &other_device] {
+        app.get("/account")
+            .with_cookies_from(cookies)
+            .await
+            .assert_redirect_to("/login");
+    }
+    app.post("/mcp")
+        .token(&plaintext)
+        .json(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} }))
+        .await
+        .assert_unauthorized();
+
+    app.assert_database_empty("users").await;
+    app.assert_database_empty("api_keys").await;
+    let submissions = Submission::query().get().await?;
+    assert_eq!(submissions.len(), 2);
+    for submission in submissions {
+        assert_eq!(
+            (submission.user_id, submission.reviewed_by),
+            (None, None),
+            "{}",
+            submission.slug
+        );
+    }
+    assert_eq!(Report::query().first_or_fail().await?.user_id, None);
+    let left: String = db::query!(
+        "SELECT concat((SELECT json_agg(s)::text FROM submissions s), (SELECT json_agg(r)::text FROM reports r))"
+    )
+    .scalar()
+    .await?
+    .expect("the rows");
+    for kept in [LEAVER, "leaver"] {
+        assert!(!left.contains(kept), "a row holds {kept:?}: {left}");
+    }
     Ok(())
 }

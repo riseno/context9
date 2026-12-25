@@ -29,6 +29,11 @@ pub fn routes(route: &mut Router) {
                 .description("Search the libraries context9 serves to coding agents."),
         );
         route.get("/libraries/{*slug}", libraries::show);
+        route.get("/login", auth::login).with_head(
+            Head::new()
+                .title("Log in")
+                .description("Log in with GitHub to make an API key or to submit a library."),
+        );
     });
 
     route.middleware(auth::throttle_logins).group(|route| {
@@ -48,6 +53,7 @@ pub fn routes(route: &mut Router) {
                 .post("/account/keys", keys::store)
                 .middleware(Throttle::per_hour(20).bucket("keys"));
             route.delete("/account/keys/{id}", keys::destroy);
+            route.post("/account/delete", account::destroy);
         });
 
     route

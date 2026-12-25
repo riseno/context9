@@ -35,10 +35,9 @@ export default function Site({ children }: { children: ReactNode }) {
                             </Link>
                         </>
                     ) : (
-                        // A full page load: the route redirects to GitHub.
-                        <a href="/auth/github/redirect" className={navLink}>
-                            Log in with GitHub
-                        </a>
+                        <Link href="/login" className={navLink}>
+                            Log in
+                        </Link>
                     )}
                 </nav>
             </header>

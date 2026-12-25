@@ -6,7 +6,7 @@ What a hosted context9 protects, who it protects it from, and the control that h
 
 - **What agents read.** Every snippet, title and library description reaches a coding agent as context it may act on; text that steers an agent is the main harm a docs server can do.
 - **The box's capacity.** Worker time (clones, parsing, embedding), disk, the embedding server, the GitHub API's hourly allowance, and the operator's review queue.
-- **Accounts.** API keys (a key is a credential until revoked), operator sessions, and the personal data kept: a GitHub numeric id and login per user, nothing else (no email, name, avatar, OAuth token or client address).
+- **Accounts.** API keys (a key is a credential until revoked), operator sessions, and the personal data kept: a GitHub numeric id and login per user, nothing else (no email, name, avatar, OAuth token or client address). Deleting the account (`POST /account/delete`) removes them and the keys; the user's submissions and reports stay without them (`web_pages::deleting_my_account_removes_keys_and_login`).
 - **The operator's secrets.** `APP_KEY`, `INGEST_ADMIN_TOKEN`, `INGEST_WEBHOOK_SECRET`, `GITHUB_TOKEN`, the GitHub OAuth secret, `METRICS_TOKEN`, the database password.
 
 ## Attackers, their paths, and what holds
@@ -63,8 +63,14 @@ What a hosted context9 protects, who it protects it from, and the control that h
 | Path | What holds | Tests |
 | --- | --- | --- |
 | Using a leaked key | it raises limits and attributes submissions and reports, and unlocks nothing; revoked, it is refused from the next request | `api_keys::a_revoked_key_answers_401_with_a_bearer_challenge`, `limits::a_key_spends_its_own_ondemand_quota_not_its_networks` |
-| Finding a key in a log, an error or the database | stored as its SHA-256 only, never logged or shown again | `api_keys::a_key_is_stored_only_as_a_hash`, `api_keys::no_key_text_in_logs_or_errors`, `api_keys::the_plaintext_is_shown_once` |
+| Finding a key in a log, an error or the database | stored as its SHA-256 only, never logged or shown again | `api_keys::a_key_is_stored_only_as_a_hash`, `api_keys::no_key_text_in_logs_or_errors`, `web_pages::the_new_key_is_shown_once_in_flash_only` |
 | A stolen operator session | operator routes need the session, a CSRF-checked request and a GitHub id in `OPERATOR_GITHUB_IDS`, read on every request: taking the id off the list and restarting ends it; 60 actions a minute | `moderation::removing_an_operator_from_the_env_takes_effect_on_the_next_request`, `moderation::a_non_operator_gets_403_on_every_action` |
+
+### Another website
+
+| Path | What holds | Tests |
+| --- | --- | --- |
+| Making a signed-in user's browser post to context9 (CSRF) | every web route that changes state is in the `web` group, whose `PreventRequestForgery` refuses a request that is not same-origin and lacks the session's token (`403`, `X-CSRF-Error: token-mismatch`); the session and `XSRF-TOKEN` cookies are `SameSite=Lax` and `Secure` (production refuses an `APP_URL` that is not `https://` and `SESSION_SECURE_COOKIE=false`), the session cookie `HttpOnly` | `web_pages::a_post_without_a_csrf_token_is_refused`, `auth_github::the_session_cookie_is_httponly_secure_and_lax` |
 
 ### A compromised box
 

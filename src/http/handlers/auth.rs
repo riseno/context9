@@ -2,7 +2,7 @@ use laravel::auth::Auth;
 use laravel::auth::social::{self, Provider};
 use laravel::http::middleware::Throttle;
 use laravel::http::{Next, middleware};
-use laravel::inertia;
+use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -21,8 +21,12 @@ pub async fn throttle_logins(request: Request, next: Next) -> laravel::Result<Re
         .await
 }
 
-/// Also the login page `Authenticate` sends guests to, until the site has its own.
+/// `GET /login`, where `Authenticate` sends guests: what logging in keeps, and the way to GitHub.
 #[laravel::auth::page(login)]
+pub async fn login() -> Page {
+    inertia::render("Login", props! {})
+}
+
 pub async fn redirect() -> laravel::Result<Redirect> {
     social::redirect(Provider::GITHUB)
 }

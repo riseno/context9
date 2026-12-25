@@ -36,7 +36,12 @@ pub async fn store(
 
 /// `GET /api/v2/submissions`: the caller's own, newest first, as their libraries stand.
 pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
-    let submissions: Vec<Value> = submissions::listed(&user, LISTED)
+    Ok(Json(json!({ "submissions": listed(&user).await? })))
+}
+
+/// The user's newest submissions, as the API and the account page show them.
+pub(crate) async fn listed(user: &User) -> laravel::Result<Vec<Value>> {
+    Ok(submissions::listed(user, LISTED)
         .await?
         .into_iter()
         .map(|submission| {
@@ -48,6 +53,5 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
                 "createdAt": submission.created_at,
             })
         })
-        .collect();
-    Ok(Json(json!({ "submissions": submissions })))
+        .collect())
 }

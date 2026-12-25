@@ -250,6 +250,65 @@ async fn the_login_routes_are_throttled(app: Application) {
         .assert_redirect();
 }
 
+#[laravel::test]
+async fn guests_are_sent_to_login(app: Application) {
+    for path in ["/account", "/admin/reports"] {
+        app.get(path).await.assert_redirect_to("/login");
+    }
+    app.get("/login").await.assert_ok().assert_inertia().component("Login");
+}
+
+/// As hosted: `APP_URL` is `https://` (a production start refuses anything else), and the edge
+/// ends TLS and sends the request on over plain HTTP with `X-Forwarded-Proto: https`.
+fn behind_a_tls_edge() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "https://context9.example.com")
+        .create()
+}
+
+#[laravel::test(app = behind_a_tls_edge)]
+async fn the_session_cookie_is_httponly_secure_and_lax(app: Application) {
+    let response = app
+        .get("http://context9.example.com/about")
+        .header("x-forwarded-proto", "https")
+        .await;
+    response.assert_ok();
+    let set_cookies: Vec<&str> = response
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    let attributes = |name: &str| -> Vec<String> {
+        let cookie = set_cookies
+            .iter()
+            .find(|cookie| cookie.starts_with(&format!("{name}=")))
+            .unwrap_or_else(|| panic!("no {name} cookie in {set_cookies:?}"));
+        cookie
+            .split(';')
+            .skip(1)
+            .map(|attribute| attribute.trim().to_ascii_lowercase())
+            .collect()
+    };
+
+    let session = attributes(&laravel::config().session.cookie);
+    for attribute in ["httponly", "secure", "samesite=lax"] {
+        assert!(
+            session.iter().any(|set| set == attribute),
+            "the session cookie lacks {attribute}: {session:?}"
+        );
+    }
+    // Inertia reads this one to send its token back as `X-XSRF-TOKEN`, so it is not `HttpOnly`.
+    let xsrf = attributes("XSRF-TOKEN");
+    for attribute in ["secure", "samesite=lax"] {
+        assert!(
+            xsrf.iter().any(|set| set == attribute),
+            "XSRF-TOKEN lacks {attribute}: {xsrf:?}"
+        );
+    }
+    assert!(!xsrf.iter().any(|set| set == "httponly"), "{xsrf:?}");
+}
+
 #[path = "../database/migrations/2026_12_30_100000_users_for_github.rs"]
 mod users_for_github;
 
