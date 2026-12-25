@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use laravel::ai::ProviderError;
 use laravel::config::Env;
 use laravel::config::ai::{Ai, OpenAiCompatible};
 use laravel::container::singleton;
@@ -157,6 +158,13 @@ pub async fn embed_query(query: &str) -> laravel::Result<Vector> {
         .ok_or_else(|| laravel::Error::msg("the embeddings server returned no vector"))?;
     cache.put(key, vector.clone(), ttl, config.query_cache_entries);
     Ok(vector)
+}
+
+/// Warns that a query embedding failed, by the error's type and the provider's HTTP status: never
+/// its message, which a provider may fill with the text it was sent.
+pub fn warn_failed(error: &laravel::Error, then: &str) {
+    let status = error.downcast_ref::<ProviderError>().and_then(|error| error.status);
+    tracing::warn!(kind = error.type_name(), status, "the query embedding failed; {then}");
 }
 
 /// `sha256(space \0 query_prefix \0 query)`: a vector of another model, size or prefix never answers.

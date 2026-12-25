@@ -49,6 +49,7 @@ pub fn configure() -> ApplicationBuilder {
                 .api(routes::api::routes)
                 .channels(routes::channels::routes)
                 .routes(routes::mcp::routes)
+                .routes(routes::ops::routes)
                 .health("/up");
         })
         .with_errors(|errors, _| {

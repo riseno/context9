@@ -25,12 +25,11 @@ const BUSY_RETRY_AFTER: &str = "5";
 
 /// Turns a request away with a `503` while too many are in flight: an anonymous one past
 /// `SHED_MAX_INFLIGHT`, one with a key past twice that. First in the web and API groups and on
-/// `/mcp`, so a request turned away reads no session, key or quota, and spends none; `/up` is
-/// outside them, so Cloud's health checks always get through, and a route that must too
-/// (`/ready`, `/metrics`) takes `without_middleware::<inflight_gate>()`. A key is told by its
-/// prefix here, so a forged key buys the keyed headroom, though only a 401 from the guard after:
-/// `docs/m5/LOADTEST.md` says why that is accepted. Marks an answer made by full text alone, for
-/// the API and MCP alike.
+/// `/mcp`, so a request turned away reads no session, key or quota, and spends none; `/up` and
+/// `/ready` (`src/routes/ops.rs`) are outside them, so health checks always get through. A key
+/// is told by its prefix here, so a forged key buys the keyed headroom, though only a 401 from the
+/// guard after: `docs/m5/LOADTEST.md` says why that is accepted. Marks an answer made by full
+/// text alone, for the API and MCP alike.
 #[middleware]
 pub async fn inflight_gate(request: Request, next: Next) -> laravel::Result<Response> {
     let keyed = request

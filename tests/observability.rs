@@ -2,7 +2,8 @@ mod support;
 
 use std::io::{BufRead, BufReader};
 use std::net::{Ipv6Addr, TcpListener};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use app::models::feedback::network_hash;
@@ -10,11 +11,13 @@ use app::models::{User, api_key};
 use app::retrieval::shed::{self, EmbedPermit};
 use laravel::config::Env;
 use laravel::config::logging::LogFormat;
+use laravel::db;
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::client::{self, Request};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use support::{fake_embeddings, seed_demo};
+use support::{fake_embeddings, seed_demo, stuck_server};
 
 const CONTEXT: &str = "/api/v2/context?libraryId=/acme/demo&query=routing";
 
@@ -59,6 +62,44 @@ fn logging() -> Application {
     logged().create()
 }
 
+/// A database that takes connections and never answers, and no test database to borrow.
+fn database_down() -> Application {
+    app::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_env(
+            "DATABASE_URL",
+            format!("postgres://context9:unused@127.0.0.1:{}/context9", stuck_server()),
+        )
+        .create()
+}
+
+/// An embeddings server that never answers, which queries would wait 20 seconds for.
+fn stuck_embedder() -> Application {
+    app::testing::configure()
+        .with_env("EMBEDDINGS_URL", format!("http://127.0.0.1:{}/v1", stuck_server()))
+        .with_env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", "20")
+        .create()
+}
+
+/// On-demand lookups on, with no GitHub token.
+fn tokenless_ondemand() -> Application {
+    app::testing::configure()
+        .with_envs([("ONDEMAND_ENABLED", "true"), ("GITHUB_TOKEN", "")])
+        .create()
+}
+
+/// A secret or a host in every setting `/ready` reads, each a word no body holds otherwise.
+fn with_secrets() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("EMBEDDINGS_URL", "https://embedder-secret-host.example/v1"),
+            ("EMBEDDINGS_API_KEY", "sk-or-v1-embedder-secret-key"),
+            ("ONDEMAND_ENABLED", "true"),
+            ("GITHUB_TOKEN", "ghp_github-secret-token"),
+        ])
+        .create()
+}
+
 /// With an API route of the test's own that panics.
 fn with_a_panic() -> Application {
     logged()
@@ -74,11 +115,11 @@ fn with_a_panic() -> Application {
         .create()
 }
 
-/// Installs `app`'s logger, once for the whole test binary: a process has one, and every test
-/// here configures it the same.
-fn install(app: &Application) {
+/// Installs the logger of [`logging`], once for the whole test binary: a process has one, so a
+/// test may build its own application any way and still have its lines captured.
+fn install() {
     static INSTALLED: Once = Once::new();
-    INSTALLED.call_once(|| std::mem::forget(app.init_logging().expect("the logger")));
+    INSTALLED.call_once(|| std::mem::forget(logging().init_logging().expect("the logger")));
 }
 
 /// Every line received so far, each parsed.
@@ -148,7 +189,7 @@ fn query_docs(query: &str) -> Value {
 
 #[laravel::test(app = logging)]
 async fn an_access_line_has_route_status_duration_and_network(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
     seed_demo().await?;
 
     let response = app.get("/libraries/acme/demo").with_ip([203, 0, 113, 9]).await;
@@ -173,7 +214,7 @@ async fn an_access_line_has_route_status_duration_and_network(app: Application) 
 
 #[laravel::test(app = logging)]
 async fn the_access_line_says_how_the_cache_and_the_embedder_answered(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
     let _http = fake_embeddings();
     seed_demo().await?;
     let key = key().await?;
@@ -207,7 +248,7 @@ async fn the_access_line_says_how_the_cache_and_the_embedder_answered(app: Appli
 
 #[laravel::test(app = logging)]
 async fn the_query_text_never_appears(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
     let _http = fake_embeddings();
     seed_demo().await?;
 
@@ -229,7 +270,7 @@ async fn the_query_text_never_appears(app: Application) -> laravel::Result<()> {
 
 #[laravel::test(app = logging)]
 async fn the_authorization_header_never_appears(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
     let _http = fake_embeddings();
     seed_demo().await?;
     let live = key().await?;
@@ -262,7 +303,7 @@ async fn the_authorization_header_never_appears(app: Application) -> laravel::Re
 
 #[laravel::test(app = logging)]
 async fn the_full_ip_never_appears(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
     let v4 = [
         app.get("/about").with_ip([203, 0, 113, 9]).await,
         app.get("/").with_ip([203, 0, 113, 9]).await,
@@ -290,7 +331,7 @@ async fn the_full_ip_never_appears(app: Application) -> laravel::Result<()> {
 
 #[laravel::test(app = with_a_panic)]
 async fn a_panic_is_logged_with_a_request_id_and_no_body(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
 
     let response = app
         .post("/api/v2/panics")
@@ -318,7 +359,7 @@ async fn a_panic_is_logged_with_a_request_id_and_no_body(app: Application) -> la
 
 #[laravel::test(app = logging)]
 async fn json_lines_parse(app: Application) -> laravel::Result<()> {
-    install(&app);
+    install();
 
     let responses = [
         app.get("/").await,
@@ -360,4 +401,234 @@ async fn production_logs_json_lines_unless_told_otherwise() {
         LogFormat::Text
     );
     assert_eq!(format(&[("APP_ENV", "local")]), LogFormat::Text);
+}
+
+#[laravel::test(app = logging)]
+async fn a_failed_query_embedding_logs_none_of_the_providers_text(app: Application) -> laravel::Result<()> {
+    install();
+    seed_demo().await?;
+    // A provider that quotes the input back in its error, as some do.
+    let _echo = client::fake().with("*/embeddings", |request: &Request| {
+        let message = format!("cannot embed {}", request.data()["input"]);
+        client::response()
+            .status(400)
+            .json(json!({ "error": { "message": message } }))
+    });
+
+    let found = app
+        .get("/api/v2/context?libraryId=/acme/demo&query=routing+echoed-query-words")
+        .await;
+    let unmatched = app
+        .get("/api/v2/context?libraryId=/acme/demo&query=echoed-query-words")
+        .await;
+
+    found.assert_ok().assert_header("x-context9-degraded", "lexical");
+    let lines = lines_of(&found);
+    let warning = lines
+        .iter()
+        .find(|line| line["level"] == "warning")
+        .unwrap_or_else(|| panic!("the embedding's warning: {lines:?}"));
+    assert_eq!(
+        warning["message"], "the query embedding failed; ranking by full text alone",
+        "{warning}"
+    );
+    assert_eq!(warning["fields"]["status"], 400, "{warning}");
+    // Full text found nothing, so the failure is the answer, and the framework reports it.
+    unmatched.assert_status(500);
+    let lines = lines_of(&unmatched);
+    assert!(
+        lines.iter().any(|line| line["target"] == "laravel::errors"),
+        "{lines:?}"
+    );
+    let logged = all_text();
+    assert!(
+        !logged.contains("echoed-query-words"),
+        "a line holds the query: {logged}"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn ready_is_200_when_everything_works(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let response = app.get("/ready").await;
+
+    response.assert_ok().assert_header("cache-control", "no-store");
+    assert_eq!(
+        response.json(),
+        json!({
+            "ready": true,
+            "checks": {
+                "database": "ok",
+                "migrations": "ok",
+                "queue": "ok",
+                "embedder": "ok",
+                "github_token": "off",
+            },
+            "degraded": [],
+            "failing": [],
+        })
+    );
+    Ok(())
+}
+
+#[laravel::test(app = database_down)]
+async fn ready_is_503_when_the_database_is_down(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let started = Instant::now();
+    let response = app.get("/ready").await;
+
+    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    response.assert_status(503).assert_header("cache-control", "no-store");
+    assert_eq!(
+        response.json(),
+        json!({
+            "ready": false,
+            "checks": {
+                "database": "failing",
+                "migrations": "unknown",
+                "queue": "unknown",
+                "embedder": "ok",
+                "github_token": "off",
+            },
+            "degraded": [],
+            "failing": ["database"],
+        })
+    );
+    let body = response.text();
+    for host in ["127.0.0.1", &stuck_server().to_string(), "context9:unused"] {
+        assert!(!body.contains(host), "the body holds {host:?}: {body}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn ready_is_503_while_a_migration_is_pending(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    db::query!("DELETE FROM migrations WHERE migration = (SELECT max(migration) FROM migrations)")
+        .delete()
+        .await?;
+
+    let response = app.get("/ready").await;
+
+    response.assert_status(503);
+    assert_eq!(response.json()["failing"], json!(["migrations"]));
+    assert_eq!(response.json()["checks"]["database"], "ok");
+    Ok(())
+}
+
+#[laravel::test(app = stuck_embedder)]
+async fn a_down_embedder_is_degraded_not_unready(app: Application) -> laravel::Result<()> {
+    let started = Instant::now();
+    let response = app.get("/ready").await;
+
+    assert!(
+        started.elapsed() < Duration::from_millis(3500),
+        "the probe gives up after two seconds: {:?}",
+        started.elapsed()
+    );
+    response.assert_ok();
+    let body = response.json();
+    assert_eq!(body["ready"], true, "{body}");
+    assert_eq!(body["checks"]["embedder"], "degraded", "{body}");
+    assert_eq!(body["degraded"], json!(["embedder"]), "{body}");
+    assert_eq!(body["failing"], json!([]), "{body}");
+    Ok(())
+}
+
+#[laravel::test(app = tokenless_ondemand)]
+async fn on_demand_without_a_github_token_is_degraded(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let response = app.get("/ready").await;
+
+    response.assert_ok();
+    assert_eq!(response.json()["degraded"], json!(["github_token"]));
+    Ok(())
+}
+
+#[laravel::test(app = with_secrets)]
+async fn ready_body_has_no_secret_or_host(app: Application) -> laravel::Result<()> {
+    let _refused = client::fake().with(
+        "*/embeddings",
+        client::response().status(401).json(json!({
+            "error": { "message": "provider-secret-text: invalid key sk-or-v1-embedder-secret-key" }
+        })),
+    );
+    let app_key = app.config().app.key.clone().unwrap_or_default();
+    assert!(!app_key.is_empty());
+
+    let response = app.get("/ready").await;
+
+    response.assert_ok();
+    assert_eq!(response.json()["degraded"], json!(["embedder"]));
+    let body = response.text();
+    for secret in [
+        "embedder-secret-host",
+        "sk-or-v1",
+        "ghp_",
+        "provider-secret-text",
+        "127.0.0.1",
+        "55470",
+        "password",
+        "postgres",
+        &app_key,
+    ] {
+        assert!(!body.contains(secret), "the body holds {secret:?}: {body}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn ready_is_cheap(app: Application) -> laravel::Result<()> {
+    let http = fake_embeddings();
+    let queries = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&queries);
+    db::listen(move |_| {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    app.freeze_time();
+
+    let at_once = tokio::join!(
+        app.get("/ready"),
+        app.get("/ready"),
+        app.get("/ready"),
+        app.get("/ready"),
+        app.get("/ready")
+    );
+    for response in <[TestResponse; 5]>::from(at_once) {
+        response.assert_ok();
+    }
+    for _ in 0..15 {
+        app.get("/ready").await.assert_ok();
+    }
+
+    let ran = queries.load(Ordering::SeqCst);
+    assert!((1..=3).contains(&ran), "{ran} queries for 20 hits within a second");
+    assert_eq!(http.sent().len(), 1, "one embedding however often /ready is asked");
+
+    app.travel(16.seconds());
+    let _held = hold_permits().await?;
+    let busy = app.get("/ready").await;
+
+    busy.assert_ok();
+    assert_eq!(busy.json()["degraded"], json!(["embedder"]));
+    assert_eq!(http.sent().len(), 1, "no embedding while every permit is taken");
+    assert!(queries.load(Ordering::SeqCst) <= 2 * 3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn ready_answers_while_the_gate_is_full(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let mut held = Vec::new();
+    while let Some(admitted) = shed::admit(true).await? {
+        held.push(admitted);
+    }
+
+    app.get("/libraries").await.assert_status(503);
+    app.get("/ready").await.assert_ok();
+    Ok(())
 }

@@ -256,7 +256,7 @@ async fn query_served(
     if let Some(Err(error)) = &embedded
         && !error.is::<Shedding>()
     {
-        tracing::warn!(%error, "the query embedding failed; ranking by full text alone");
+        ai::warn_failed(error, "ranking by full text alone");
     }
     let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
     let fallback = query_vec.is_none();
@@ -325,7 +325,10 @@ async fn query_served(
         .collect::<laravel::Result<Vec<_>>>()?;
     if found.is_empty() {
         return match embedded {
-            Some(Err(error)) if !error.is::<Shedding>() => Err(error),
+            // Not the provider's error, whose text may hold the query: the framework logs it.
+            Some(Err(error)) if !error.is::<Shedding>() => Err(laravel::Error::msg(
+                "the query embedding failed and full text found nothing",
+            )),
             Some(Err(_)) => {
                 shed::mark_lexical();
                 Ok(ContextOutcome::NotFound)

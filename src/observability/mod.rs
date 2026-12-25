@@ -1,5 +1,6 @@
 pub mod metrics;
 pub mod ops;
+pub mod readiness;
 
 use laravel::context;
 

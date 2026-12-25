@@ -7,6 +7,7 @@ pub mod keys;
 pub mod libraries;
 pub mod libs;
 pub mod mcp;
+pub mod ops;
 pub mod pages;
 pub mod refresh;
 pub mod reports;

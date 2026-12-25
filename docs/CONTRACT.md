@@ -229,7 +229,7 @@ Under load the server sheds quality before access, in this order:
 
 1. A cached answer is served as ever.
 2. A query that finds the embedder busy (`SHED_EMBED_PERMITS` (2) query embeddings at once) is ranked by full text alone, as it is when the query embedding fails; once the embedder is slow (the p95 of the last 20 above `SHED_EMBED_P95_MS` (8000) milliseconds), every query is, for 30 seconds after. The answer is the usual `200` and body, with `X-Context9-Degraded: lexical` and no `ETag` or `Cache-Control` (a `404` that full text alone found nothing for carries the header too). Over MCP the `POST /mcp` response carries the header and the tool result is unchanged; MCP clients don't show the header to the model.
-3. Past `SHED_MAX_INFLIGHT` (64) requests in flight, a call without a key is answered `503` with `Retry-After: 5`: the body of [Errors](#errors) (`busy`), or for `/mcp` the JSON-RPC error `-32005` with the same message. A call with a key is let in up to twice that (a `ctx9sk-` token counts as a key there; an unknown one is then refused with `401`). A call turned away counts against no limit. `GET /up` is never turned away.
+3. Past `SHED_MAX_INFLIGHT` (64) requests in flight, a call without a key is answered `503` with `Retry-After: 5`: the body of [Errors](#errors) (`busy`), or for `/mcp` the JSON-RPC error `-32005` with the same message. A call with a key is let in up to twice that (a `ctx9sk-` token counts as a key there; an unknown one is then refused with `401`). A call turned away counts against no limit. `GET /up` and `GET /ready` are never turned away.
 4. Past its own limit, a caller gets the `429` of [Limits](#limits).
 
 ## Unknown libraries (on-demand)

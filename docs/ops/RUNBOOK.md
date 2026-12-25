@@ -2,6 +2,27 @@
 
 TODO(task 23): the rest of this runbook is written from the rehearsal run, for Laravel Cloud operations, with a short self-host section.
 
+## Health
+
+| Route | For | Answers |
+| --- | --- | --- |
+| `GET /up` | Liveness: Laravel Cloud's startup and readiness checks, and the self-host compose healthcheck of the server (Task 20). | `200` once the process has booted. It is answered before any middleware and checks nothing else, so a database blip never takes Cloud's instances out of service. Keep Cloud's checks on it. |
+| `GET /ready` | Readiness: uptime monitors, and the self-host Caddy `health_uri` (Task 20). | `200` while the server can answer, perhaps degraded; `503` while the database, its migrations or the queue's table fail. |
+
+```json
+{"ready":true,"checks":{"database":"ok","embedder":"degraded","github_token":"off","migrations":"ok","queue":"ok"},"degraded":["embedder"],"failing":[]}
+```
+
+| Check | `ok` when | Otherwise |
+| --- | --- | --- |
+| `database` | `SELECT 1` answers within 1 second. | `failing`; `migrations` and `queue` then read `unknown`. |
+| `migrations` | Every migration built into the binary has run. | `failing`: run `context9-server migrate --force`. |
+| `queue` | The `jobs` table answers within 1 second. | `failing`. |
+| `embedder` | A query embedding of one word comes back within 2 seconds. | `degraded`, never `failing`: queries answer from full text alone, with `X-Context9-Degraded: lexical`. |
+| `github_token` | `GITHUB_TOKEN` is set while `ONDEMAND_ENABLED` is true; `off` while it is false. | `degraded`: on-demand lookups get GitHub's 60 anonymous calls an hour, and reads are untouched. A production start refuses this anyway. |
+
+Each process keeps the database outcomes for 1 second and the embedder's for 15, and runs one check of each at a time. However often `/ready` is asked, it costs at most 3 queries a second and one embedding every 15 seconds, which OpenRouter bills. No embedding is made while queries are shed or every embedding permit is taken: the embedder then reads `degraded`. So `/ready` can lag a recovery by up to 15 seconds. It is not throttled, turned away or cached (`Cache-Control: no-store`), starts no session, and its body holds check names and outcomes only: no host, URL, key or error text. A failing check writes a `warning` line: the database's error, or for the embedder the error's type and the provider's HTTP status only. Each call writes an access line, like any request.
+
 ## Logs
 
 Where they go, and for how long:
@@ -25,6 +46,6 @@ Where they go, and for how long:
 | `degraded` | Whether the answer was made from full text alone, under load (`X-Context9-Degraded: lexical`). |
 | `client` | The first 16 hex digits of the HMAC-SHA256, under `APP_KEY`, of the caller's network (an IPv4 address, an IPv6 /48): one network's lines share it, and no line names the network. A new `APP_KEY` changes every value. |
 
-No line holds a query string, a body, an `Authorization` header, a cookie, an API key or a client address. A server error or a panic also writes an `error` line with the target `laravel::errors`, the request's id, and the error's type and location. `/up` is answered before any middleware, so health checks write no line, and a request whose caller leaves before the response is ready writes none either: the framework's own `laravel::request` line records it as a `499`, at `debug` outside local development (`LOG_LEVEL=info,laravel::request=debug` turns it on). With `APP_ENV=local`, that framework line is at `info`, so each request shows twice.
+No line holds a query string, a body, an `Authorization` header, a cookie, an API key or a client address. A server error or a panic also writes an `error` line with the target `laravel::errors`, the request's id, and the error's type and location. `/up` is answered before any middleware, so Cloud's health checks write no line, and a request whose caller leaves before the response is ready writes none either: the framework's own `laravel::request` line records it as a `499`, at `debug` outside local development (`LOG_LEVEL=info,laravel::request=debug` turns it on). With `APP_ENV=local`, that framework line is at `info`, so each request shows twice.
 
 A caller's own `X-Request-Id`, when it is 1 to 128 letters, digits and `-_.:`, is kept as the request's id, and a `Cloud-Request-ID` header is logged as sent. Behind a proxy of your own, have it drop both from incoming requests.
