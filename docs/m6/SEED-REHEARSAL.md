@@ -259,10 +259,14 @@ Thin:
 | Source documents a library | 2.53 MB | 4.13 MB |
 | `snippets` table and indexes | 231.8 MB, 6.0 KB a snippet, 9.3 MB a library | 818.9 MB, 5.6 KB a snippet |
 | Tokens (`token_count`) | 4,527,904, 117 a snippet | 10,201,661, 70 a snippet |
-| Embedded, reused | 28,595, 9,943 (26 % reused) | 96,563, 48,815 |
+| Embedded, reused | 28,595, 9,943 (26 % reused) [1] | 96,563, 48,815 |
 | Embed throughput, while an embed step ran | 28,627 in 268 s: **107 a second** (GPU) | 96,691 in 1,528 s: 63 a second |
-| First run queued to last finished | 618 s: 62 snippets a second | 1,930 s: 75 a second |
+| First run queued to last finished | 618 s: 62 snippets a second [2] | 1,930 s: 75 a second |
 | Fetch and parse, mean a library | 21 s | 31 s |
+
+[1] The two sum to 38,538, 32 short of the 38,570 snippets: `monolog`'s first embed attempt saved 32 before the kill and, being killed, recorded no counts.
+
+[2] Includes the kill: the 5 s before the new worker started and the wait for the dead worker's reservation to lapse (49 s from the kill in all). The first run's 1,930 s includes its kill the same way.
 
 Bytes a snippet are at 768 dimensions; `docs/COSTS.md`'s 11,185 is at 1,024.
 
@@ -293,7 +297,7 @@ The mean decides all of it, and one monorepo can move it: with the first run's 6
 | --- | --- | --- |
 | Over `INGEST_MAX_TOTAL_BYTES` (50 MB of documentation) | first run: `aws/aws-sdk-js-v3` | A `context9.json` with `excludeFolders`, which the owner lacks, or a higher cap. Not the list's fault. |
 | Over `INGEST_MAX_CLONE_BYTES` (200 MB checkout) | first run: `mongodb/node-mongodb-native` (27,898 files of generated API pages under `docs/`) | A higher cap. `context9.json` cannot help: its filters apply after the checkout. This one is also tried three times, though it cannot succeed. |
-| Docs site lost: `docsUrl` redirects out of its own directory | `langchain-ai/langchain`: 236 snippets, mostly `AGENTS.md` and package READMEs | **List fix, done** (`overrides.json`). Re-indexed here afterwards: 1,575 snippets, 60 site pages. The same redirect was found by asking each of the 300 `docsUrl`s, and fixed, for `testing-library/react-testing-library`, `laravel/pint` and `huggingface/transformers` (those three not crawled here). |
+| Docs site lost: `docsUrl` redirects out of its own directory | `langchain-ai/langchain`: 236 snippets, mostly `AGENTS.md` and package READMEs | **List fix, done** (`overrides.json`). Re-indexed here afterwards: 1,575 snippets, 60 site pages. Asking each of the 300 `docsUrl`s where it redirects found the same, fixed too, for `testing-library/react-testing-library`, `laravel/pint`, `huggingface/transformers` and `aws/aws-sdk-php`. `react-testing-library`'s own directory redirects to a 404, so its `docsUrl` is `/docs/`, the whole Testing Library docs: a crawl of it here indexed 114 pages, its 7 among them. `pint`, `transformers` and `aws-sdk-php` were checked by their redirects only, not crawled. |
 | Release history outweighs the docs | `aws-sdk-go-v2` 98 % of 88,456 (first run), `dart-sass` 80 %, `pgjdbc` 60 %, `radix-ui/primitives` 51 % | `context9.json` `excludeFiles`, which the owners lack. Retrieval already ranks history down; it still costs disk, memory and embedding. Leaving per-package changelogs out at ingest is a design change, not made. |
 | The wrong documentation | `microsoft/typescript`: 304 snippets of contributor notes; the repository's docs are enough files that its site is not crawled | None in the list: `microsoft/TypeScript-website` is CC-BY-4.0, which is not indexed. |
 | Fallback (no documentation folder) | `ruby/rake`: 496 snippets, marked `fallback` | None needed; its site was crawled. |

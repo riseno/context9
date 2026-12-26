@@ -109,7 +109,7 @@ drain() {
         if [ $SECONDS -ge $deadline ]; then
             echo "$(stamp) not drained after ${drain_seconds}s:"
             partial
-            return 0
+            return 1
         fi
         sleep 5
     done
@@ -148,7 +148,8 @@ seed_pid=$!
 
 wait $seed_pid
 cat "$logs/seed-1.log"
-drain 2>&1 | tee "$logs/drain.log"
+status=0
+drain 2>&1 | tee "$logs/drain.log" || status=1
 echo "-- index runs of the versions that were unfinished at the kill, and failed jobs" | tee -a "$logs/drain.log"
 sql "select count(*) from failed_jobs" | tee -a "$logs/drain.log"
 
@@ -158,6 +159,8 @@ sleep 30
 snapshot >"$logs/after.txt"
 if diff "$logs/before.txt" "$logs/after.txt" | tee "$logs/idempotence.diff"; then
     echo "second run: no library, version, run or snippet row changed" | tee -a "$logs/idempotence.diff"
+else
+    status=1
 fi
 
 step report library:seed --report --sample 30
@@ -186,3 +189,5 @@ step report library:seed --report --sample 30
 } | tee "$logs/stats.log"
 stop_pid "$data/worker.pid"
 echo "logs: $logs. 'scripts/seed-rehearsal.sh down' removes the database, Ollama and the data."
+# Non-zero when the queue did not drain or the second run changed something.
+exit $status
