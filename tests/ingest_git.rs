@@ -6,9 +6,11 @@ use std::process::Command;
 
 use app::config::ingest::Ingest;
 use app::ingest::git::{self, Remote, SizePoll, Verdict};
-use app::ingest::license;
 use app::ingest::repo_config::{DocFilter, RepoConfig};
-use app::models::{Library, LibraryVersion, Snippet};
+use app::ingest::{license, register, versions};
+use app::models::{
+    Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryVersion, Snippet, VersionSource, VersionState,
+};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -524,5 +526,117 @@ async fn a_snippet_without_a_heading_takes_a_title(app: Application) -> laravel:
     }
     let untitled = Snippet::query().filter(Snippet::title.eq("")).count().await?;
     assert_eq!(untitled, 0);
+    Ok(())
+}
+
+/// An operator's (or an on-demand) library of a repository with `docs-v3` beside `docs`, after
+/// its default run and the runs that one starts.
+async fn index_versioned(app: &Application, origin: LibraryOrigin) -> laravel::Result<(Library, LibraryVersion)> {
+    let repo = Repo::new(&[
+        (
+            "docs/guide.md",
+            "# Guide\n\nThe current guide says routes are declared with attributes.",
+        ),
+        (
+            "docs-v3/guide.md",
+            "# Guide\n\nThe version three guide says routes are declared in a routes file.",
+        ),
+        ("LICENSE", MIT),
+    ]);
+    let mut registered = register::register(LibraryKind::Git, "acme/demo", None, Some(&repo.url()))
+        .await
+        .expect("registered");
+    laravel::model::update!(registered.library { origin }).await?;
+    app.workflow(IndexLibraryVersion::new(registered.version.id))
+        .await
+        .assert_completed();
+    Ok((registered.library, registered.version))
+}
+
+/// The paths of the version's snippets.
+async fn snippet_paths(version_id: u64) -> laravel::Result<Vec<String>> {
+    let mut paths = Vec::new();
+    for snippet in Snippet::query()
+        .filter(Snippet::library_version_id.eq(version_id))
+        .get()
+        .await?
+    {
+        paths.push(Document::find_or_fail(snippet.document_id).await?.path);
+    }
+    paths.sort();
+    Ok(paths)
+}
+
+async fn versions_besides(library: &Library) -> laravel::Result<Vec<LibraryVersion>> {
+    LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(false))
+        .get()
+        .await
+}
+
+async fn warnings_of(version_id: u64) -> laravel::Result<String> {
+    let run = IndexRun::first_where(IndexRun::library_version_id.eq(version_id)).await?;
+    Ok(run.expect("run").stats.expect("stats")["warnings"].to_string())
+}
+
+#[laravel::test]
+async fn the_default_version_leaves_docs_v3_out(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let (_, latest) = index_versioned(&app, LibraryOrigin::Operator).await?;
+
+    assert_eq!(snippet_paths(latest.id).await?, ["docs/guide.md"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn docs_v3_is_indexed_as_version_v3(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let (library, latest) = index_versioned(&app, LibraryOrigin::Operator).await?;
+
+    let [v3] = &versions_besides(&library).await?[..] else {
+        panic!("one folder version");
+    };
+    assert_eq!(v3.label, "v3");
+    assert_eq!(v3.source, VersionSource::Folder);
+    assert_eq!(v3.docs_folder.as_deref(), Some("docs-v3"));
+    assert_eq!(v3.git_ref, latest.git_ref);
+    assert_eq!(v3.state, VersionState::Finalized);
+    assert_eq!(snippet_paths(v3.id).await?, ["docs-v3/guide.md"]);
+
+    // The folder is gone from the next checkout: so is its version.
+    versions::sync_folders(&library, &[]).await?;
+    assert!(versions_besides(&library).await?.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_on_demand_library_adds_no_folder_version_but_still_leaves_it_out(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let (library, latest) = index_versioned(&app, LibraryOrigin::OnDemand).await?;
+
+    assert!(versions_besides(&library).await?.is_empty());
+    assert_eq!(snippet_paths(latest.id).await?, ["docs/guide.md"]);
+    let warnings = warnings_of(latest.id).await?;
+    assert!(warnings.contains("versioned doc folders"), "{warnings}");
+    Ok(())
+}
+
+fn no_versioned_folders() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_VERSIONED_FOLDERS", "false")
+        .create()
+}
+
+#[laravel::test(app = no_versioned_folders)]
+async fn the_switch_keeps_every_folder_in_the_default_version(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+
+    let (library, latest) = index_versioned(&app, LibraryOrigin::Operator).await?;
+
+    assert!(versions_besides(&library).await?.is_empty());
+    assert_eq!(snippet_paths(latest.id).await?, ["docs-v3/guide.md", "docs/guide.md"]);
     Ok(())
 }

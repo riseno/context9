@@ -47,6 +47,10 @@ pub struct Ingest {
     /// Versions per library, `latest` included.
     #[env("INGEST_MAX_VERSIONS", default = 10)]
     pub max_versions: usize,
+    /// Versioned doc folders (`docs-v3` beside `docs`) leave the default version and become
+    /// versions of their own; `false` indexes them with everything else.
+    #[env("INGEST_VERSIONED_FOLDERS", default = true)]
+    pub versioned_folders: bool,
     /// Snippets per library across its versions and staged generations.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
@@ -98,6 +102,7 @@ impl fmt::Debug for Ingest {
             .field("crawl_max_seconds", &self.crawl_max_seconds)
             .field("crawl_delay_ms", &self.crawl_delay_ms)
             .field("max_versions", &self.max_versions)
+            .field("versioned_folders", &self.versioned_folders)
             .field("max_library_snippets", &self.max_library_snippets)
             .field("admin_token", &"[redacted]")
             .field("webhook_secret", &"[redacted]")

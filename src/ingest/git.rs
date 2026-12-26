@@ -1,6 +1,6 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -14,9 +14,10 @@ use laravel::task;
 use laravel::time::ToSpan;
 
 use crate::config::ingest::Ingest;
+use crate::ingest::doc_folders::VersionedFolder;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::source::{self, DocFile, Fetch};
-use crate::ingest::{files, license, net, versions};
+use crate::ingest::{doc_folders, files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
 /// A shallow clone that is deleted when dropped.
@@ -31,6 +32,10 @@ pub struct Checkout {
     pub fallback: bool,
     /// The directories whose `.txt` files are reStructuredText (`""`: the whole tree).
     pub rst_text_roots: Vec<String>,
+    /// Every documentation file checked out, before the owner's filter.
+    pub doc_paths: Vec<String>,
+    /// The default version's versioned doc folders, which its files leave out.
+    pub versioned_folders: Vec<VersionedFolder>,
     /// What the checkout skipped, for the run's warnings.
     pub warnings: Vec<String>,
 }
@@ -67,7 +72,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
             .unwrap_or_default(),
         false => RepoConfig::default(),
     });
-    let (filter, filter_warnings) = DocFilter::new(&config);
+    let (mut filter, filter_warnings) = DocFilter::new(&config);
     let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
     if version.is_default
         && config
@@ -77,8 +82,17 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     {
         warnings.push("`branch` is not applied; the default branch is indexed".to_owned());
     }
-    let mut files = doc_files(&checkout, &filter, &Ingest::for_library(library))?;
-    if files.iter().all(|file| is_root_readme(&file.path)) {
+    let ingest = Ingest::for_library(library);
+    match &version.docs_folder {
+        Some(folder) => filter.keep_only(folder),
+        None if version.is_default && ingest.versioned_folders => {
+            checkout.versioned_folders = doc_folders::detect(&doc_dirs(&checkout, &filter));
+            filter.leave_out(&checkout.versioned_folders);
+        }
+        None => {}
+    }
+    let mut files = doc_files(&checkout, &filter, &ingest)?;
+    if version.docs_folder.is_none() && files.iter().all(|file| is_root_readme(&file.path)) {
         files = check_out_fallback(&mut checkout, &filter).await?;
     }
     let readme = || match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
@@ -194,6 +208,8 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
         left_out_config: Vec::new(),
         fallback: false,
         rst_text_roots: Vec::new(),
+        doc_paths: Vec::new(),
+        versioned_folders: Vec::new(),
         warnings: Vec::new(),
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
@@ -263,6 +279,13 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter, config: &Ingest) -> la
     Ok(files)
 }
 
+/// Every directory above a documentation file `filter` allows.
+fn doc_dirs(checkout: &Checkout, filter: &DocFilter) -> Vec<String> {
+    let allowed = checkout.doc_paths.iter().filter(|path| filter.allows(path));
+    let above = allowed.flat_map(|path| path.match_indices('/').map(|(end, _)| path[..end].to_owned()));
+    above.collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 /// Absolute, as git reads a relative path given after `-C` from that directory.
 pub fn work_dir(config: &Ingest) -> PathBuf {
     let dir = laravel::config().app.base_path.join(&config.work_dir);
@@ -327,6 +350,9 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout) -> laravel::Re
             checkout.left_out_config.push(blob.path.clone());
         }
         let doc = Format::from_path_in(path, &checkout.rst_text_roots).is_some();
+        if fits && doc {
+            checkout.doc_paths.push(blob.path.clone());
+        }
         if fits && (doc || license::is_file(path) || owner_config) {
             bytes += blob.size.unwrap_or_default();
             paths.push(blob.path);

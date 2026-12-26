@@ -10,5 +10,6 @@
   { "slug": "/tj/commander.js", "repo": "tj/commander.js", "ref": "v15.1.0", "license": "MIT" },
   { "slug": "/chalk/chalk", "repo": "chalk/chalk", "ref": "v6.0.1", "license": "MIT" },
   { "slug": "/sindresorhus/ky", "repo": "sindresorhus/ky", "ref": "v2.3.0", "license": "MIT" },
-  { "slug": "/burntsushi/ripgrep", "repo": "BurntSushi/ripgrep", "ref": "16.0.0", "license": null }
+  { "slug": "/burntsushi/ripgrep", "repo": "BurntSushi/ripgrep", "ref": "16.0.0", "license": null },
+  { "slug": "/colinhacks/zod", "repo": "colinhacks/zod", "ref": "v4.6.7", "license": "MIT" }
 ]

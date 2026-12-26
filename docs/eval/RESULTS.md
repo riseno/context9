@@ -65,6 +65,24 @@ What these numbers do not show (the M4 review, M5):
 | M6 task 12 (one block per section) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.908 | 0.194 | 0.042 | 36 | 62 | 4244 | 4995 |
 | M6 task 12 (one block per section) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.922 | 0.190 | 0.055 | 36 | 43 | 4135 | 4992 |
 
+### Task 13: versioned doc folders (2026-12-26)
+
+zod at `v4.6.7` joins the corpus (10 questions: 7 about Zod 4, 3 about Zod 3 asking for `version=v3`); it keeps its Zod 3 docs in `packages/docs-v3` beside `packages/docs`. Its own rows, with the folder logic off (`INGEST_VERSIONED_FOLDERS=false`: one version of 1,956 snippets, and `v3` falls back to it) and on (`latest` 1,149 snippets, `v3` 807). `--split`-less, both `eval/runs/m6-task13*.json`:
+
+| run | questions | n | hit@1 | hit@3 | hit@5 | hit@10 | MRR |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| folder logic off | Zod 4 | 7 | 0.143 | 0.571 | 0.571 | 0.714 | 0.351 |
+| folder logic on | Zod 4 | 7 | 0.143 | 0.571 | 0.714 | 0.714 | 0.398 |
+| folder logic off | Zod 3 (`version=v3`) | 3 | 0.333 | 0.667 | 0.667 | 0.667 | 0.500 |
+| folder logic on | Zod 3 (`version=v3`) | 3 | 0.333 | 0.667 | 0.667 | 0.667 | 0.500 |
+
+| run | split | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | p50 ms | p95 ms | answer tok | answer tok p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| zod, off | /colinhacks/zod | 10 | 0.200 | 0.600 | 0.600 | 0.700 | 0.450 | 0.396 | 0.556 | 0.950 | 0.132 | 0.021 | 44 | 53 | 4850 | 5000 |
+| zod, on | /colinhacks/zod | 10 | 0.200 | 0.600 | 0.700 | 0.700 | 0.550 | 0.429 | 0.556 | 0.944 | 0.182 | 0.022 | 41 | 47 | 4773 | 5000 |
+
+The 127 original questions equal Task 12's in every metric but latency (`--strict --baseline eval/runs/m6-task12.json` exits 0, zod's ten listed as `only_in_new`). Against `m6-before.json` they fail the same duplicate and history share ratios as after Task 12.
+
 ## Changes
 
 | date | task | corpus | split | metric | before | after | command |
@@ -368,3 +386,4 @@ From this commit the prefix defaults apply only while the model is a nomic one (
 The two are a near tie on hit@1, hit@5, MRR and code@10 (differences of at most one question, inside the run-to-run spread). The prefixes win on hit@3 (0.874 against 0.835, five questions) and hit@10 (0.976 against 0.945, four questions) and on recall@5 by a hair; no prefix is ahead on the 21-question holdout's MRR and code@10 (0.716-0.724 against 0.701; 0.923 against 0.846). **The hosted default is nomic's prefixes, set explicitly** in `deploy/cloud.env.example`: it is the setting the E2 index, the spike's numbers and the first table already measured, it is ahead on the full set's tail (hit@3, hit@10), and it needs no re-embed of anything built so far. It is not a strong result: with 127 questions one question is 0.8 points. The prefix is not part of the embedding space (`model@dimensions`), so changing it later needs the stale-space procedure of "Switching the embedding model", or old vectors stay in use.
 
 Cost of the two sets of runs: the prefix runs re-embedded 381 queries (3 × 127), a few tens of thousands of tokens, under $0.001; the no-prefix runs embedded the corpus again, about $0.017 (the E2 figure, a little less for the missing prefix tokens), plus 381 queries; about $0.018 in all, estimated from the E2 token count and OpenRouter's rate, as the key's balance was not read. `eval/baseline.json` stays nomic's.
+| 2026-12-26 | M6 Task 13 (a versioned doc folder is an older version) | B1 and zod v4.6.7 | zod, 7 Zod 4 questions | hit@5 / MRR | 0.571 / 0.351 (`INGEST_VERSIONED_FOLDERS=false`) | 0.714 / 0.398; the 3 `version=v3` questions 0.667 / 0.500 both ways, and the 127 other questions equal Task 12's | `scripts/eval-m6.sh`, see "Task 13: versioned doc folders" |

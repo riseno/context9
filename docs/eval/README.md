@@ -17,7 +17,7 @@ scripts/eval-stack.sh index             # library:add --ref <tag> --sync for eac
 scripts/eval-stack.sh down              # stops both containers; the data stays
 ```
 
-Data lives under `EVAL_DATA_DIR` (default `/tmp/context9-eval-data`): `pg/`, `ollama/` (the model) and `ingest/` (scratch checkouts). `index` skips a library whose default version is finalized and re-indexes one whose last run failed, so it can be run again after an interruption.
+Data lives under `EVAL_DATA_DIR` (default `/tmp/context9-eval-data`): `pg/`, `ollama/` (the model) and `ingest/` (scratch checkouts). `index` skips a library whose default version is finalized and re-indexes one whose last run failed, so it can be run again after an interruption; it then works the queue, which holds the versions a run started (zod's `v3`, from its `docs-v3` folder). A re-index of your own that should build those needs `queue:work --queue=indexing --stop-when-empty` after it.
 
 **Pinned tags.** Every library is indexed at a release tag, never a branch tip: reproducible numbers beat fresh docs. To move a library to a newer tag, change `ref`, re-index it (`library:remove`, then `index`), and start a new corpus version in `RESULTS.md`; a row compares only with rows of the same corpus version. The tags were the newest releases on 2026-12-23.
 
@@ -54,7 +54,7 @@ The metrics, per question then averaged: hit@k (an expected section among the fi
 ## Writing questions
 
 - Written by us from the pinned docs; no text copied from Context7 or from another question set. Phrase a question the way an agent asks while coding ("How do I sign a value with a salt so two signers never accept each other's tokens?"); at most half of the questions may reuse words of the heading they expect.
-- At least 9 questions per library and 110 in all over 12 libraries; at least 10 of kind `version` (answered by a changelog or release notes), 20 that need a code block (`api` or `howto`), 5 `troubleshoot`; at least 12 for django, 8 of them answered only by its `.txt` files.
+- At least 9 questions per library and 110 in all over 13 libraries; at least 10 of kind `version` (answered by a changelog or release notes), 20 that need a code block (`api` or `howto`), 5 `troubleshoot`; at least 12 for django, 8 of them answered only by its `.txt` files.
 - Each expectation is the `{path, heading}` of the section a reader would accept as the answer (the heading matches a snippet title that contains it, case aside); add a second when two sections answer it.
 - `id` is `<library-name>-<topic>-<n>`, unique; `tests/eval_questions.rs` checks the counts.
 

@@ -198,7 +198,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
 
     // An on-demand library indexes its default branch only: its lookup paid for one run, not for
     // every version its owner lists. An operator may add versions to it.
-    let synced = match (&fetch.config, library.kind, library.origin) {
+    let mut synced = match (&fetch.config, library.kind, library.origin) {
         (Some(config), LibraryKind::Git, LibraryOrigin::Operator) => versions::sync_config(&library, config).await?,
         (Some(config), LibraryKind::Git, LibraryOrigin::OnDemand) if !config.previous_versions.is_empty() => Synced {
             warnings: vec!["`previousVersions` is not applied to a library added on demand".to_owned()],
@@ -206,6 +206,20 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         },
         _ => Synced::default(),
     };
+    if library.kind == LibraryKind::Git && Ingest::current().versioned_folders {
+        let folders = &fetch.checkout.versioned_folders;
+        match library.origin {
+            LibraryOrigin::Operator => {
+                let added = versions::sync_folders(&library, folders).await?;
+                synced.queued = added.queued;
+                synced.warnings.extend(added.warnings);
+            }
+            LibraryOrigin::OnDemand if !folders.is_empty() => synced
+                .warnings
+                .push("versioned doc folders are left out of a library added on demand, and add no version".to_owned()),
+            LibraryOrigin::OnDemand => {}
+        }
+    }
     fetch.warnings.extend(synced.warnings);
     let mut staged = match unchanged {
         true => unchanged_run(&version, fetch),

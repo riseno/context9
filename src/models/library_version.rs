@@ -16,12 +16,14 @@ pub enum VersionState {
 }
 
 /// Who asked for a version: `Default` is `latest`; `Config` versions follow the default branch's
-/// `previousVersions` and go when the owner drops them; `Operator` versions stay until removed.
+/// `previousVersions` and go when the owner drops them; `Folder` versions are the default ref's
+/// versioned doc folders and go with them; `Operator` versions stay until removed.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum VersionSource {
     Default,
     Config,
+    Folder,
     Operator,
 }
 

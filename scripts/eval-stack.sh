@@ -99,6 +99,8 @@ index() {
             *) server library:reindex "$slug" --sync </dev/null ;;
         esac
     done
+    # The versions a default run starts, such as a versioned doc folder's, are queued, --sync or not.
+    server queue:work --queue=indexing --stop-when-empty
 }
 
 down() {

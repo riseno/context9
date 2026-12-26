@@ -432,3 +432,44 @@ async fn licences_compare_stored_with_expected(_app: Application) -> laravel::Re
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[laravel::test]
+async fn a_question_that_names_a_version_is_checked_against_it(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    seed().await?;
+    let library = Library::first_where(Library::slug.eq("/acme/demo"))
+        .await?
+        .expect("seeded");
+    let v3 = create!(LibraryVersion::factory() {
+        library: &library,
+        label: "v3",
+        is_default: false,
+        state: VersionState::Finalized,
+        generation: 1,
+        total_snippets: 1,
+    })
+    .await?;
+    let document = create!(Document::factory() { library_version: &v3, generation: 1, path: "docs-v3/old.md" }).await?;
+    create!(Snippet::factory() {
+        library_version: &v3,
+        document: &document,
+        generation: 1,
+        title: "The old salt",
+        embedding: Vector::from(axis(0)),
+    })
+    .await?;
+    let ask = |id: &str, version: &str| {
+        json!({ "id": id, "query": "how is the salt used when signing", "kind": "howto", "version": version,
+                "expect": [{ "path": "docs-v3/old.md" }] })
+    };
+    let dir = question_dir("version", json!([ask("demo-old-1", "v3"), ask("demo-none-1", "v2")]));
+    let questions = question::load(&dir)?;
+
+    let failures = run::check(&questions).await?;
+    let report = run::run(&questions, 5000, &Retrieval::current()).await?;
+
+    assert_eq!(failures, ["demo-none-1: docs-v3/old.md is not indexed"]);
+    assert_eq!(report.questions.len(), 1);
+    assert_eq!(report.questions[0].judged.rank_of_first_hit, Some(1));
+    Ok(())
+}

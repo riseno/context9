@@ -1,7 +1,7 @@
 mod support;
 
 use app::ingest::versions;
-use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, VersionState};
+use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, VersionSource, VersionState};
 use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, VersionStatus};
 use laravel::db::Vector;
 use laravel::model::create;
@@ -291,6 +291,48 @@ async fn query_docs_names_the_served_version(app: Application) -> laravel::Resul
         text.as_str()
             .is_some_and(|text| text.starts_with("Note: version ^15.4.3 resolved to v15.9.1.\n\n")),
         "{text}"
+    );
+    Ok(())
+}
+
+/// `/acme/demo` with the version a `docs-v3` folder gives it.
+async fn seed_folder_version() -> laravel::Result<()> {
+    let library = seed().await?;
+    let mut folder = version(&library, "v3", false, 1).await?;
+    laravel::model::update!(folder {
+        source: VersionSource::Folder,
+        docs_folder: Some("docs-v3".to_owned()),
+    })
+    .await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn version_v3_resolves_the_folder_version(_app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_folder_version().await?;
+
+    for (id, requested) in [("/acme/demo", Some("v3")), ("/acme/demo/v3", None)] {
+        let answer = answer(id, requested).await?;
+
+        assert_eq!(answer.served, "v3");
+        assert_eq!(answer.status, VersionStatus::Verified);
+        assert!(from_version(&answer, "v3"), "{:?}", answer.snippets);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_version_still_falls_back_to_latest_with_a_note(_app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_folder_version().await?;
+
+    let answer = answer("/acme/demo", Some("v2")).await?;
+
+    assert_eq!(answer.served, "latest");
+    assert_eq!(
+        answer.note.as_deref(),
+        Some("version v2 is not indexed; showing latest")
     );
     Ok(())
 }

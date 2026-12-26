@@ -1,10 +1,11 @@
-//! A git library's versions besides `latest`, each indexed from its own branch or tag, within
-//! `INGEST_MAX_VERSIONS`.
+//! A git library's versions besides `latest`, each indexed from its own branch or tag, or from a
+//! versioned doc folder of `latest`'s, within `INGEST_MAX_VERSIONS`.
 
 use context9_core::version::{MAX_REQUEST_CHARS, parse_label, sort_newest};
 use laravel::model::create;
 
 use crate::config::ingest::Ingest;
+use crate::ingest::doc_folders::{self, VersionedFolder};
 use crate::ingest::git;
 use crate::ingest::repo_config::RepoConfig;
 use crate::models::{Library, LibraryKind, LibraryVersion, VersionSource, VersionState};
@@ -113,7 +114,7 @@ pub async fn discover(library: &Library, limit: usize) -> laravel::Result<Vec<St
     Ok(tags)
 }
 
-/// What [`sync_config`] changed.
+/// What [`sync_config`] or [`sync_folders`] changed.
 #[derive(Debug, Default)]
 pub struct Synced {
     /// Versions besides the default that are queued and were never indexed, such as the ones the
@@ -160,13 +161,74 @@ pub async fn sync_config(library: &Library, config: &RepoConfig) -> laravel::Res
     if !missing.is_empty() {
         add_listed(library, &missing, &mut synced.warnings).await;
     }
-    synced.queued = of(library)
+    synced.queued = queued(library).await?;
+    Ok(synced)
+}
+
+/// For the default version's run: makes the library's `Folder` versions match the checkout's
+/// versioned doc folders, newest first within `INGEST_MAX_VERSIONS`. Each is a version of the
+/// default version's ref, indexed from its folder alone. Problems are warnings.
+pub async fn sync_folders(library: &Library, folders: &[VersionedFolder]) -> laravel::Result<Synced> {
+    let mut synced = Synced::default();
+    let found = |version: &LibraryVersion| {
+        folders.iter().find(|folder| {
+            version.docs_folder.as_ref() == Some(&folder.path) && version.label.eq_ignore_ascii_case(&folder.label)
+        })
+    };
+    let (gone, versions): (Vec<_>, Vec<_>) = of(library)
+        .await?
+        .into_iter()
+        .partition(|version| version.source == VersionSource::Folder && found(version).is_none());
+    for version in gone {
+        // Documents, snippets and runs cascade.
+        version.delete().await?;
+        synced.removed += 1;
+    }
+    let git_ref = versions
+        .iter()
+        .find(|version| version.is_default)
+        .and_then(|version| version.git_ref.clone());
+    let new = folders
+        .iter()
+        .filter(|folder| !versions.iter().any(|version| found(version) == Some(*folder)));
+    let taken: Vec<&str> = versions.iter().map(|version| version.label.as_str()).collect();
+    let cap = Ingest::current().max_versions;
+    let [picked, collided, over] = doc_folders::pick(new, &taken, cap.saturating_sub(versions.len()));
+    for folder in picked {
+        create!(LibraryVersion {
+            library,
+            label: folder.label.as_str(),
+            git_ref: git_ref.clone(),
+            docs_folder: folder.path.as_str(),
+            source: VersionSource::Folder,
+        })
+        .await?;
+    }
+    if let Some(folder) = collided.first() {
+        synced.warnings.push(format!(
+            "{} versioned doc folder(s) skipped, as their version exists; the first is `{}`",
+            collided.len(),
+            folder.path
+        ));
+    }
+    if !over.is_empty() {
+        synced.warnings.push(format!(
+            "{} versioned doc folder(s) do not fit under the {cap}-version cap; ignored",
+            over.len()
+        ));
+    }
+    synced.queued = queued(library).await?;
+    Ok(synced)
+}
+
+/// Versions besides the default that are queued and were never indexed.
+async fn queued(library: &Library) -> laravel::Result<Vec<u64>> {
+    Ok(of(library)
         .await?
         .into_iter()
         .filter(|version| !version.is_default && version.generation == 0 && version.state == VersionState::Queued)
         .map(|version| version.id)
-        .collect();
-    Ok(synced)
+        .collect())
 }
 
 /// Adds the `missing` tags the repository has, in order, until the version cap.

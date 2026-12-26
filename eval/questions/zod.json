@@ -1,0 +1,130 @@
+{
+  "library": "/colinhacks/zod",
+  "questions": [
+    {
+      "id": "zod-safeparse-1",
+      "query": "How do I validate untrusted input with a zod schema without it throwing an exception?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "packages/docs/content/basics.mdx",
+          "heading": "Handling errors"
+        },
+        {
+          "path": "packages/docs/content/basics.mdx",
+          "heading": "Parsing data"
+        }
+      ]
+    },
+    {
+      "id": "zod-infer-1",
+      "query": "How do I get the TypeScript type that a zod schema describes instead of writing it twice?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "packages/docs/content/basics.mdx",
+          "heading": "Inferring types"
+        }
+      ]
+    },
+    {
+      "id": "zod-errormessage-1",
+      "query": "How do I set my own message for a field that is missing or has the wrong type?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "packages/docs/content/error-customization.mdx",
+          "heading": "The error param"
+        }
+      ]
+    },
+    {
+      "id": "zod-jsonschema-1",
+      "query": "How do I turn a zod schema into a JSON Schema document for an OpenAPI description?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "packages/docs/content/json-schema.mdx",
+          "heading": "z.toJSONSchema"
+        }
+      ]
+    },
+    {
+      "id": "zod-strictobject-1",
+      "query": "How do I reject an object that carries keys my schema does not declare?",
+      "kind": "api",
+      "expect": [
+        {
+          "path": "packages/docs/content/api.mdx",
+          "heading": "z.strictObject"
+        }
+      ]
+    },
+    {
+      "id": "zod-stringbool-1",
+      "query": "How can an environment variable such as \"false\" or \"0\" be parsed into a real boolean?",
+      "kind": "howto",
+      "expect": [
+        {
+          "path": "packages/docs/content/api.mdx",
+          "heading": "Stringbool"
+        }
+      ]
+    },
+    {
+      "id": "zod-upgrade-1",
+      "query": "After upgrading to Zod 4 my invalid_type_error and required_error options no longer work, what replaces them?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "packages/docs/content/v4/changelog.mdx",
+          "heading": "invalid_type_error"
+        }
+      ]
+    },
+    {
+      "id": "zod-flatten-1",
+      "query": "In Zod 3, how do I turn a ZodError into a flat list of messages per form field?",
+      "kind": "howto",
+      "version": "v3",
+      "expect": [
+        {
+          "path": "packages/docs-v3/ERROR_HANDLING.md",
+          "heading": "Flattening errors"
+        },
+        {
+          "path": "packages/docs-v3/ERROR_HANDLING.md",
+          "heading": "Error handling for forms"
+        }
+      ]
+    },
+    {
+      "id": "zod-errormap-1",
+      "query": "How do I change the wording of every validation message globally with an error map in Zod 3?",
+      "kind": "api",
+      "version": "v3",
+      "expect": [
+        {
+          "path": "packages/docs-v3/ERROR_HANDLING.md",
+          "heading": "Global error map"
+        },
+        {
+          "path": "packages/docs-v3/ERROR_HANDLING.md",
+          "heading": "ZodErrorMap"
+        }
+      ]
+    },
+    {
+      "id": "zod-deeppartial-1",
+      "query": "How do I make every property of a nested object schema optional, all the way down?",
+      "kind": "api",
+      "version": "v3",
+      "expect": [
+        {
+          "path": "packages/docs-v3/home.md",
+          "heading": "deepPartial"
+        }
+      ]
+    }
+  ]
+}

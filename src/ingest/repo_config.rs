@@ -9,6 +9,7 @@ use laravel::http::client::reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::ingest::doc_folders::{self, VersionedFolder};
 use crate::ingest::files;
 
 /// Read in this order; the first that exists wins.
@@ -228,6 +229,8 @@ pub struct DocFilter {
     include: Option<GlobSet>,
     exclude: GlobSet,
     exclude_files: GlobSet,
+    left_out: Vec<VersionedFolder>,
+    only: Option<String>,
 }
 
 impl DocFilter {
@@ -243,8 +246,20 @@ impl DocFilter {
                 config.exclude_files.iter().map(|glob| trim(glob)),
                 &mut warnings,
             ),
+            left_out: Vec::new(),
+            only: None,
         };
         (filter, warnings)
+    }
+
+    /// Leaves out the folders that are versions of their own.
+    pub fn leave_out(&mut self, folders: &[VersionedFolder]) {
+        self.left_out = folders.to_vec();
+    }
+
+    /// Narrows to one folder's files, for the version it is.
+    pub fn keep_only(&mut self, folder: &str) {
+        self.only = Some(folder.to_owned());
     }
 
     /// Excludes always win over `folders`. HTML is usually a repository's build output, so it is
@@ -255,6 +270,11 @@ impl DocFilter {
             || self.exclude.is_match(path)
             || self.exclude_files.is_match(path)
             || self.exclude_files.is_match(name)
+            || doc_folders::in_folder(path, &self.left_out)
+            || self
+                .only
+                .as_ref()
+                .is_some_and(|folder| !doc_folders::under(path, folder))
         {
             return false;
         }

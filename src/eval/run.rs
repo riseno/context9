@@ -1,8 +1,10 @@
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
 use context9_core::format_context;
+use context9_core::version::{self, Candidate, Resolution};
 use context9_parser::count_tokens;
 use laravel::db;
 use laravel::model::update;
@@ -11,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::retrieval::Retrieval;
 use crate::eval::metrics::{self, Judged, Summary};
 use crate::eval::question::{self, Expected, Kind, Question, Split};
-use crate::models::Library;
+use crate::models::{Library, LibraryState, LibraryVersion};
 use crate::retrieval::{self, ContextOutcome, ContextRequest};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -56,10 +58,11 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
     let mut indexes = HashMap::new();
     let mut report = Report::default();
     for question in questions {
-        if !indexes.contains_key(question.library.as_str()) {
-            indexes.insert(question.library.as_str(), Index::of(&question.library).await?);
+        let key = (question.library.as_str(), question.version.as_deref());
+        if let Entry::Vacant(slot) = indexes.entry(key) {
+            slot.insert(Index::of(key.0, key.1).await?);
         }
-        let index = &indexes[question.library.as_str()];
+        let index = &indexes[&key];
         let expect: Vec<Expected> = question
             .expect
             .iter()
@@ -386,15 +389,16 @@ pub async fn record_benchmark(report: &Report) -> laravel::Result<usize> {
 }
 
 /// Every question whose library serves nothing, or whose expected section the index lacks: a path
-/// that is no document of the default version, or a heading no snippet title of it contains.
+/// that is no document of the version the question is answered from, or a heading no snippet title of it contains.
 pub async fn check(questions: &[Question]) -> laravel::Result<Vec<String>> {
-    let mut indexes: HashMap<&str, Index> = HashMap::new();
+    let mut indexes: HashMap<(&str, Option<&str>), Index> = HashMap::new();
     let mut failures = Vec::new();
     for question in questions {
-        if !indexes.contains_key(question.library.as_str()) {
-            indexes.insert(&question.library, Index::of(&question.library).await?);
+        let key = (question.library.as_str(), question.version.as_deref());
+        if let Entry::Vacant(slot) = indexes.entry(key) {
+            slot.insert(Index::of(key.0, key.1).await?);
         }
-        let index = &indexes[question.library.as_str()];
+        let index = &indexes[&key];
         if !index.served {
             failures.push(format!(
                 "{}: {} is not an active library with a served default version",
@@ -440,21 +444,44 @@ pub async fn licences(corpus: &Path) -> laravel::Result<Vec<Licence>> {
     Ok(licences)
 }
 
-/// A library's served default version: each document's path and its snippets' titles.
+/// The served version that answers a question of a library: each document's path and its
+/// snippets' titles.
 struct Index {
     served: bool,
     titles: HashMap<String, Vec<String>>,
 }
 
 impl Index {
-    async fn of(slug: &str) -> laravel::Result<Index> {
+    /// `requested` resolves as `query-docs` resolves it, falling back to the default version.
+    async fn of(slug: &str, requested: Option<&str>) -> laravel::Result<Index> {
+        let library = Library::query()
+            .filter(Library::slug.eq(slug) & Library::state.eq(LibraryState::Active))
+            .select_column(Library::id);
+        let versions = LibraryVersion::query()
+            .filter(LibraryVersion::library_id.is_in(library) & LibraryVersion::generation.gt(0))
+            .order_by(LibraryVersion::id)
+            .get()
+            .await?;
+        let candidates: Vec<Candidate> = versions
+            .iter()
+            .map(|version| Candidate {
+                label: &version.label,
+                is_default: version.is_default,
+            })
+            .collect();
+        let index = match requested {
+            Some(requested) => version::resolve(requested, &candidates).map(|resolution| match resolution {
+                Resolution::Exact(index) | Resolution::Resolved(index) | Resolution::Fallback(index) => index,
+            }),
+            None => candidates.iter().position(|candidate| candidate.is_default),
+        };
+        let id = index.map(|index| i64::try_from(versions[index].id).unwrap_or(i64::MAX));
         let rows = db::query!(
             "SELECT d.path, s.title
-             FROM libraries l
-             JOIN library_versions v ON v.library_id = l.id AND v.is_default AND v.generation > 0
+             FROM library_versions v
              JOIN documents d ON d.library_version_id = v.id AND d.generation = v.generation
              LEFT JOIN snippets s ON s.document_id = d.id
-             WHERE l.slug = {slug} AND l.state = 'active'"
+             WHERE v.id = {id}"
         )
         .select()
         .await?;

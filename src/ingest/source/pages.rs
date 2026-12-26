@@ -71,6 +71,8 @@ impl PageStore {
                 left_out_config: Vec::new(),
                 fallback: false,
                 rst_text_roots: Vec::new(),
+                doc_paths: Vec::new(),
+                versioned_folders: Vec::new(),
                 warnings: Vec::new(),
             },
             files: Vec::new(),

@@ -1,3 +1,4 @@
+pub mod doc_folders;
 pub mod embedding;
 pub mod files;
 pub mod git;
