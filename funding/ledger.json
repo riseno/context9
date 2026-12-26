@@ -1,0 +1,54 @@
+{
+  "updated": "2026-12",
+  "monthlyCost": [
+    {
+      "item": "Laravel Cloud",
+      "usd": 24.00,
+      "basis": "Estimate from docs/COSTS.md: Starter plan $5 and one Flex 2 GiB App cluster for 672 hours $24, less the plan's $5 of usage credits."
+    },
+    {
+      "item": "Postgres",
+      "usd": 25.61,
+      "basis": "Estimate from docs/COSTS.md for 260 seeded libraries: Serverless Postgres compute $22.25 (0.25 CU, with 1 CU assumed 5 % of the month), and 4.49 GB of storage and point-in-time history (history rate assumed)."
+    },
+    {
+      "item": "OpenRouter",
+      "usd": 0.09,
+      "basis": "Estimate from docs/COSTS.md: monthly embedding for refreshes (churn assumed) and 10,000 queries a day. The one-off embedding of the seed libraries is not included."
+    },
+    {
+      "item": "R2",
+      "usd": 0.00,
+      "basis": "Cloudflare R2 free tier. docs/COSTS.md: on Starter no off-platform dump of the seeded database is written, because it does not fit on the instance's disk."
+    }
+  ],
+  "receivedMonthlyUsd": 0,
+  "libraryCap": 300,
+  "capOptions": [
+    {
+      "libraryCap": 248,
+      "monthlyUsd": 49,
+      "note": "208 seeded libraries on Starter. Assumes 1,543 snippets a library and 11,185 bytes a snippet: fits in the memory of 1 CU, with no margin."
+    },
+    {
+      "libraryCap": 300,
+      "monthlyUsd": 49.70,
+      "note": "260 seeded libraries on Starter, Postgres 0.25 to 1 CU. Assumes the same means: does not fit in memory (121 % of 1 CU at the cap), so reads of libraries not in memory are slower."
+    },
+    {
+      "libraryCap": 340,
+      "monthlyUsd": 50.23,
+      "note": "300 seeded libraries on Starter. Assumes the same means: does not fit in memory (137 % of 1 CU at the cap)."
+    },
+    {
+      "libraryCap": 300,
+      "monthlyUsd": 222,
+      "note": "260 seeded libraries on Growth with Postgres held at 2 CU, which keeps them in memory. Assumes Cloud offers no step between 1 and 2 CU. No off-platform backup."
+    },
+    {
+      "libraryCap": 300,
+      "monthlyUsd": 262,
+      "note": "The same on Growth with a Pro 8 GiB cluster, whose disk holds the off-platform backup."
+    }
+  ]
+}

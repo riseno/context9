@@ -1,0 +1,45 @@
+{
+  "$schema": "https://fundingjson.org/schema/v1.1.1.json",
+  "version": "v1.1.1",
+  "entity": {
+    "type": "organisation",
+    "role": "owner",
+    "name": "riseno",
+    "email": "replace-me@example.invalid",
+    "description": "riseno maintains context9.",
+    "webpageUrl": { "url": "https://github.com/riseno" }
+  },
+  "projects": [
+    {
+      "guid": "context9",
+      "name": "context9",
+      "description": "Up-to-date documentation for open-source libraries, served to AI coding agents over MCP and a Context7-compatible HTTP API. Free, MIT licensed and self-hostable.",
+      "webpageUrl": { "url": "https://github.com/riseno/context9" },
+      "repositoryUrl": { "url": "https://github.com/riseno/context9" },
+      "licenses": ["spdx:MIT"],
+      "tags": ["developer-tools", "documentation", "api", "knowledge"]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "github-sponsors",
+        "type": "payment-provider",
+        "address": "https://github.com/sponsors/riseno",
+        "description": "GitHub Sponsors"
+      }
+    ],
+    "plans": [
+      {
+        "guid": "hosting",
+        "status": "active",
+        "name": "Hosting of the public server",
+        "description": "The estimated monthly cost of running the hosted server: Laravel Cloud, Postgres, OpenRouter and R2.",
+        "amount": 49.70,
+        "currency": "USD",
+        "frequency": "monthly",
+        "channels": ["github-sponsors"]
+      }
+    ]
+  }
+}
