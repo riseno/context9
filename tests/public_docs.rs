@@ -162,3 +162,17 @@ fn alerts_webhook_is_documented_as_optional() {
         }
     }
 }
+
+#[test]
+fn dependabot_watches_all_three_ecosystems() {
+    let config: serde_yaml::Value = serde_yaml::from_str(&read(".github/dependabot.yml")).unwrap();
+    let updates = config["updates"].as_sequence().unwrap();
+    for ecosystem in ["github-actions", "cargo", "npm"] {
+        let update = updates
+            .iter()
+            .find(|update| update["package-ecosystem"] == ecosystem)
+            .unwrap_or_else(|| panic!("dependabot does not watch {ecosystem}"));
+        assert_eq!(update["schedule"]["interval"], "weekly", "{ecosystem}");
+        assert_eq!(update["cooldown"]["default-days"], 5, "{ecosystem}");
+    }
+}
