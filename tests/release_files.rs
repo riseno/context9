@@ -338,3 +338,47 @@ fn check_rejects_a_stale_migration_count() {
         "GO-LIVE",
     );
 }
+
+/// `docs/RELEASING.md` is followed to the letter by a worker that does not improvise.
+#[test]
+fn releasing_md_steps_are_runnable() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let text = std::fs::read_to_string(Path::new(ROOT).join("docs/RELEASING.md")).unwrap();
+    let (steps, template) = text.split_once("\n## Sonnet hand-off\n").unwrap();
+    let steps: Vec<&str> = steps.split("\n## Step ").skip(1).collect();
+    assert_eq!(steps.len(), 12);
+    for (number, step) in (1..).zip(&steps) {
+        assert!(step.starts_with(&format!("{number}: ")), "step {number}");
+        for label in ["\n**Run**", "\n**Expect**", "\n**If different**"] {
+            assert_eq!(step.matches(label).count(), 1, "step {number}: {label}");
+        }
+        assert!(
+            step.contains("\n**If different**: STOP. Do not retry or fix. Send the Sonnet hand-off below."),
+            "step {number}"
+        );
+        let run = &step[step.find("\n**Run**").unwrap()..step.find("\n**Expect**").unwrap()];
+        let fence: Vec<&str> = run.split("```").collect();
+        assert_eq!(fence.len(), 3, "step {number}: one fence");
+        let command = fence[1].strip_prefix("sh\n").unwrap().trim_end();
+        assert_eq!(command.lines().count(), 1, "step {number}: one command");
+        assert!(!command.to_lowercase().contains("publish"), "step {number}");
+        for script in command.split_whitespace().filter(|word| word.starts_with("scripts/")) {
+            let meta = std::fs::metadata(Path::new(ROOT).join(script)).unwrap();
+            assert!(meta.permissions().mode() & 0o111 != 0, "{script}");
+        }
+        assert_eq!(step.contains("git push"), number == 8, "step {number}");
+        assert_eq!(step.contains("OWNER GO REQUIRED"), number == 8, "step {number}");
+    }
+    assert_eq!(text.matches("git push").count(), 1);
+    for field in [
+        "Step number:",
+        "Command:",
+        "Full output:",
+        "git status:",
+        "git log -3:",
+        "Not done:",
+    ] {
+        assert!(template.contains(&format!("\n{field}")), "{field}");
+    }
+}
