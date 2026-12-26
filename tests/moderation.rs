@@ -706,7 +706,11 @@ async fn every_operator_action_is_audited_without_its_text(_app: Application) ->
     let logs = Logs::default();
     {
         let _capture = tracing::subscriber::set_default(logs.clone());
+        // The capture is only this thread's subscriber, so another test's thread reaching the one
+        // `audit` callsite first caches it as off. As in api_keys.rs: reach it here, then rebuild.
+        review::disallow(&operator, "/acme/gadget", "warm-up").await?;
         tracing::callsite::rebuild_interest_cache();
+        logs.clear();
         review::reject(&operator, waiting[1], "secret one").await?;
         review::disallow(&operator, "/acme/gadget", "secret two").await?;
         review::takedown(&operator, "/acme/widget", "secret three", "secret asker").await?;
