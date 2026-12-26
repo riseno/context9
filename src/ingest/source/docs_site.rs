@@ -6,21 +6,36 @@ use laravel::http::client::reqwest::Url;
 
 use crate::config::ingest::Ingest;
 use crate::ingest::git::{self, Checkout};
-use crate::ingest::register;
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::DocFile;
 use crate::ingest::source::pages::Budget;
 use crate::ingest::source::website;
+use crate::ingest::{license, register};
 use crate::models::{Library, LibraryOrigin, LibraryVersion};
 
-/// Whether the docs in `files`, the root README and examples aside, are fewer than
-/// `DOCS_SITE_THIN_FILES` or smaller than `DOCS_SITE_THIN_BYTES`.
+/// Whether the docs in `files`, the READMEs, licences, changelogs and examples aside, are fewer
+/// than `DOCS_SITE_THIN_FILES` or smaller than `DOCS_SITE_THIN_BYTES`.
 pub fn is_thin(files: &[DocFile], config: &Ingest) -> bool {
     let docs = files
         .iter()
-        .filter(|file| !git::is_root_readme(&file.path) && !git::is_example(&file.path));
+        .filter(|file| !is_boilerplate(&file.path) && !git::is_example(&file.path));
     let (count, bytes) = docs.fold((0, 0), |(count, bytes), file| (count + 1, bytes + file.bytes));
     count < config.docs_site_thin_files || bytes < config.docs_site_thin_bytes
+}
+
+/// A README, licence or changelog, wherever it is, as `count_docs` of
+/// `scripts/seed-candidates.py` leaves them out.
+fn is_boilerplate(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", &path));
+    let first_word = name.split(['-', '_', '.']).next().unwrap_or_default();
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    folders
+        .split('/')
+        .any(|folder| matches!(folder, "changelog" | "changelog.d" | "relnotes"))
+        || matches!(first_word, "readme" | "changelog")
+        || matches!(stem, "changes" | "history")
+        || license::is_file(name)
 }
 
 /// The site the owner declares: `context9.json` `docsUrl`, else the library's `docs_url`, as

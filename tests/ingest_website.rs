@@ -1102,6 +1102,23 @@ fn is_thin_counts_only_docs(_app: Application) {
         docs_site::is_thin(&padded, &config),
         "a README and examples do not count"
     );
+    for path in [
+        "crates/widget/README.md",
+        "LICENSE",
+        "docs/licence.txt",
+        "packages/a/MIT-LICENSE.txt",
+        "CHANGELOG.md",
+        "packages/a/CHANGELOG-2.x.md",
+        "docs/changes.rst",
+        "changelog/1.2.md",
+    ] {
+        let mut padded: Vec<DocFile> = (0..7).map(|index| doc(&format!("docs/{index}.md"), 9000)).collect();
+        padded.push(doc(path, 90_000));
+        assert!(docs_site::is_thin(&padded, &config), "{path} does not count");
+    }
+    let mut named_alike: Vec<DocFile> = (0..7).map(|index| doc(&format!("docs/{index}.md"), 9000)).collect();
+    named_alike.push(doc("docs/history-api.md", 7500));
+    assert!(!docs_site::is_thin(&named_alike, &config), "a guide counts");
 
     let small: Vec<DocFile> = (0..20).map(|index| doc(&format!("docs/{index}.md"), 100)).collect();
     assert!(docs_site::is_thin(&small, &config), "too few bytes");
