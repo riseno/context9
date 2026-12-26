@@ -5,6 +5,8 @@
 #
 #   scripts/public-scan.sh [--tree]   every tracked file of the repository in the current directory
 #   scripts/public-scan.sh --diff     only the lines that the uncommitted changes add
+#   scripts/public-scan.sh --history  every commit message and added line of every ref, each
+#                                     match prefixed with its commit
 set -euo pipefail
 allow=$(cd "$(dirname "$0")" && pwd)/public-scan.allow
 cd "$(git rev-parse --show-toplevel)"
@@ -28,7 +30,7 @@ scan='
         my ($path, $line, $match) = @_;
         my $found = "$path:$line: $match";
         return if grep { $found =~ $_ } @allowed;
-        print "$found\n";
+        print $commit ? "$commit $found\n" : "$found\n";
         $failed = 1;
     }
     sub scan {
@@ -44,9 +46,12 @@ scan='
             report($path, $line, $email);
         }
     }
-    if ($mode eq "--diff") {
+    if ($mode ne "--tree") {
         while (<STDIN>) {
-            if (/^\+\+\+ (?:b\/)?(.*?)\t?$/) { $path = $1 }
+            # Only --history has these two: a commit, then its message indented by a space.
+            if (/^\x01(\S+)/) { ($commit, $path, $line) = ($1, "message", 1) }
+            elsif (/^ (.*)/) { scan($path, $line++, $1) }
+            elsif (/^\+\+\+ (?:b\/)?(.*?)\t?$/) { $path = $1 }
             elsif (/^\@\@ \S+ \+(\d+)/) { $line = $1 }
             elsif (/^\+(.*)/) { scan($path, $line++, $1) }
         }
@@ -70,5 +75,8 @@ case ${1:---tree} in
     --tree) git ls-files -z | perl -e "$scan" -- --tree "$allow" ;;
     --diff) git diff -U0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ HEAD |
         perl -e "$scan" -- --diff "$allow" ;;
-    *) echo "usage: public-scan.sh [--tree|--diff]" >&2; exit 2 ;;
+    --history) git log --all --diff-merges=first-parent -p -U0 --no-color --no-ext-diff \
+        --src-prefix=a/ --dst-prefix=b/ --format='%x01%h%n%w(0,1,1)%B' |
+        perl -e "$scan" -- --history "$allow" ;;
+    *) echo "usage: public-scan.sh [--tree|--diff|--history]" >&2; exit 2 ;;
 esac

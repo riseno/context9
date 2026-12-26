@@ -1,0 +1,22 @@
+# The default rules and ours. No allowlist: the history has no finding to excuse
+# (docs/m6/HISTORY-SCAN.md). Add one only for a fixture, by path and regex, with a description.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "context9-api-key"
+description = "context9 API key"
+regex = '''ctx9sk-[A-Za-z0-9_-]{43}'''
+keywords = ["ctx9sk-"]
+
+[[rules]]
+id = "openrouter-api-key"
+description = "OpenRouter API key"
+regex = '''sk-or-v1-[a-f0-9]{64}'''
+keywords = ["sk-or-v1-"]
+
+[[rules]]
+id = "laravel-cloud-api-token"
+description = "Laravel Cloud API token (Sanctum shape: number, pipe, secret)"
+regex = '''\b[0-9]{1,12}\|[A-Za-z0-9]{40,64}\b'''
+keywords = ["|"]
