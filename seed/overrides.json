@@ -13,6 +13,10 @@
     "title": "NestJS",
     "note": "Docs of nestjs/nest, which keeps none."
   },
+  "microsoft/typescript": {
+    "docsUrl": null,
+    "note": "Its site is built from microsoft/TypeScript-website, CC-BY-4.0, which is not indexed."
+  },
   "huggingface/transformers": { "docsUrl": "https://huggingface.co/docs/transformers/" },
   "langchain-ai/langchain": { "docsUrl": "https://docs.langchain.com/oss/python/langchain/" },
   "laravel/pint": { "docsUrl": "https://laravel.com/php/docs/pint/" },

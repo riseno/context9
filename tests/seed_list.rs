@@ -195,6 +195,14 @@ fn the_docs_repositories_are_titled_after_their_libraries() {
     }
 }
 
+/// Its site is built from `microsoft/TypeScript-website`, whose licence is not indexed.
+#[test]
+fn typescript_has_no_docs_site() {
+    let list = list::parse(&read("seed/libraries.json")).expect("the list parses");
+    let entry = list.entries.iter().find(|entry| entry.repo == "microsoft/typescript");
+    assert_eq!(entry.expect("typescript").docs_url, None);
+}
+
 #[test]
 fn costs_md_shows_the_seed_arithmetic() {
     let costs = include_str!("../docs/COSTS.md");

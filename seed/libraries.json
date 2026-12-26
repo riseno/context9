@@ -1,7 +1,7 @@
 {
   "generated": "2026-12-26",
   "entries": [
-    {"repo": "microsoft/typescript", "registries": [{"registry": "npm", "name": "typescript", "rank": 2}], "docsUrl": "https://www.typescriptlang.org/", "license": "Apache-2.0", "stars": 112201},
+    {"repo": "microsoft/typescript", "registries": [{"registry": "npm", "name": "typescript", "rank": 2}], "license": "Apache-2.0", "stars": 112201, "note": "Its site is built from microsoft/TypeScript-website, CC-BY-4.0, which is not indexed."},
     {"repo": "boto/boto3", "registries": [{"registry": "pypi", "name": "boto3", "rank": 1}], "docsUrl": "https://aws.amazon.com/sdk-for-python/", "license": "Apache-2.0", "stars": 9953},
     {"repo": "serde-rs/serde", "registries": [{"registry": "crates", "name": "serde", "rank": 2}], "docsUrl": "https://serde.rs/", "license": "Apache-2.0", "stars": 11289},
     {"repo": "eslint/eslint", "registries": [{"registry": "npm", "name": "eslint", "rank": 6}], "docsUrl": "https://eslint.org/", "license": "MIT", "stars": 27816},
