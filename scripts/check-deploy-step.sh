@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Checks the Laravel Cloud deploy command, `context9-server migrate --force`, against a scratch
-# database on the test Postgres (container context9-m5-test-pg, port 55470): a first run migrates,
-# a second does nothing, and a database where a migration cannot run makes it exit non-zero (Cloud
-# then cancels the rollout). Drops the database afterwards. CONTEXT9_BIN is the binary.
+# database on the test Postgres: a first run migrates, a second does nothing, and a database where a
+# migration cannot run makes it exit non-zero (Cloud then cancels the rollout). Drops the database
+# afterwards. CONTEXT9_BIN is the binary; CONTEXT9_PG_CONTAINER and CONTEXT9_PG_PORT name the test
+# Postgres (default: context9-m6-test-pg on 55490).
 set -euo pipefail
 
 bin=${CONTEXT9_BIN:-context9-server}
-pg=context9-m5-test-pg
+pg=${CONTEXT9_PG_CONTAINER:-context9-m6-test-pg}
 db=context9_buildcheck
-url=postgres://postgres:password@127.0.0.1:55470/$db
+url=postgres://postgres:password@127.0.0.1:${CONTEXT9_PG_PORT:-55490}/$db
 psql() { docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -q "$@"; }
 deploy() { DATABASE_URL=$url APP_ENV=production "$bin" migrate --force; }
 trap 'psql -c "DROP DATABASE IF EXISTS $db" >/dev/null' EXIT
