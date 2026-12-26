@@ -754,7 +754,7 @@ async fn one_bad_field_does_not_fail_the_library(app: Application) -> laravel::R
     ]);
     // A default branch whose name is longer than the column holds.
     let branch = format!("{}/{}", "b".repeat(200), "c".repeat(100));
-    let status = std::process::Command::new("git")
+    let status = support::isolated::command("git")
         .args(["branch", "-m", "main", &branch])
         .current_dir(&repo.path)
         .status()?;

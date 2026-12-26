@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use super::isolated;
 
 /// A bare repository built from `files`, cloned as `file://{path}`. It serves filtered clones,
 /// as GitHub does.
@@ -144,7 +145,7 @@ impl Repo {
     }
 
     pub fn head(&self) -> String {
-        let output = Command::new("git")
+        let output = isolated::command("git")
             .args(["rev-parse", "HEAD"])
             .current_dir(&self.path)
             .output()
@@ -160,7 +161,7 @@ impl Drop for Repo {
 }
 
 fn rev_parse(dir: &Path, name: &str) -> String {
-    let output = Command::new("git")
+    let output = isolated::command("git")
         .args(["rev-parse", name])
         .current_dir(dir)
         .output()
@@ -169,6 +170,6 @@ fn rev_parse(dir: &Path, name: &str) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git").args(args).current_dir(dir).status().unwrap();
+    let status = isolated::command("git").args(args).current_dir(dir).status().unwrap();
     assert!(status.success(), "git {args:?} failed");
 }

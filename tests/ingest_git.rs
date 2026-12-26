@@ -2,7 +2,6 @@ mod support;
 
 use std::io::Read;
 use std::net::TcpListener;
-use std::process::Command;
 
 use app::config::ingest::Ingest;
 use app::ingest::git::{self, Remote, SizePoll, Verdict};
@@ -165,7 +164,7 @@ async fn clone_fetches_and_checks_out_only_doc_files_within_the_cap(_app: Applic
     assert!(checkout.dir.join("docs/a.md").exists());
     assert!(!checkout.dir.join("docs/notes.txt").exists());
     assert!(!checkout.dir.join("docs/big.md").exists());
-    let objects = Command::new("git")
+    let objects = support::isolated::command("git")
         .args(["rev-list", "--objects", "--missing=print", "HEAD"])
         .current_dir(&checkout.dir)
         .env("GIT_NO_LAZY_FETCH", "1")
@@ -377,7 +376,10 @@ fn counting_listener() -> (u16, std::sync::Arc<std::sync::atomic::AtomicUsize>) 
 
 #[laravel::test]
 async fn git_connects_to_the_pinned_address_not_a_fresh_lookup(_app: Application) {
-    let version = Command::new("git").arg("--version").output().expect("git");
+    let version = support::isolated::command("git")
+        .arg("--version")
+        .output()
+        .expect("git");
     let version = String::from_utf8_lossy(&version.stdout).into_owned();
     let (major, minor) = version
         .split_whitespace()

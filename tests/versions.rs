@@ -1,7 +1,7 @@
 mod support;
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use app::ingest::versions::{self, VersionError};
 use app::ingest::{git, pipeline, register, source};
@@ -226,7 +226,7 @@ async fn discover_stays_within_the_version_cap(_app: Application) -> laravel::Re
 async fn list_tags_caps_the_count_and_drops_odd_names(_app: Application) -> laravel::Result<()> {
     let repo = repo();
     let head = repo.head();
-    let mut update = Command::new("git")
+    let mut update = support::isolated::command("git")
         .args(["update-ref", "--stdin"])
         .current_dir(&repo.path)
         .stdin(Stdio::piped())

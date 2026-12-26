@@ -236,7 +236,7 @@ async fn tag_and_branch_versions_use_their_own_ref(app: Application) -> laravel:
     assert_eq!(refresh::check(&release, &library, false).await?, Checked::Unchanged);
     let work = repo.path.parent().unwrap().join("work");
     let git = |args: &[&str]| {
-        let status = std::process::Command::new("git")
+        let status = support::isolated::command("git")
             .args(args)
             .current_dir(&work)
             .status()

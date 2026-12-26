@@ -1,7 +1,5 @@
 mod support;
 
-use std::process::Command;
-
 use app::ingest::versions;
 use app::ingest::{embedding, pipeline, refresh, register};
 use app::models::{
@@ -454,7 +452,7 @@ async fn failed_version_run_keeps_its_generation(app: Application) -> laravel::R
         .expect("v1");
     index(&app, latest.id).await;
     index(&app, v1.id).await;
-    let status = Command::new("git")
+    let status = support::isolated::command("git")
         .args(["tag", "-d", "v1"])
         .current_dir(&repo.path)
         .output()?;
@@ -484,7 +482,11 @@ async fn default_branch_rename_is_followed(app: Application) -> laravel::Result<
     let (library, latest) = library_for(&repo).await?;
     index(&app, latest.id).await;
     let git = |args: &[&str]| {
-        let output = Command::new("git").args(args).current_dir(&repo.path).output().unwrap();
+        let output = support::isolated::command("git")
+            .args(args)
+            .current_dir(&repo.path)
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{args:?}");
     };
     git(&["branch", "-m", "main", "trunk"]);

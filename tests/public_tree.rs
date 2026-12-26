@@ -5,11 +5,14 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "support/isolated.rs"]
+mod isolated;
+
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 /// The script's exit code and what it printed, run in `dir`.
 fn scan(dir: &Path, mode: &str) -> (Option<i32>, String) {
-    let output = Command::new(Path::new(ROOT).join("scripts/public-scan.sh"))
+    let output = isolated::command(Path::new(ROOT).join("scripts/public-scan.sh"))
         .arg(mode)
         .current_dir(dir)
         .output()
@@ -20,9 +23,9 @@ fn scan(dir: &Path, mode: &str) -> (Option<i32>, String) {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let done = Command::new("git")
+    let done = isolated::command("git")
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
-        .args(["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(dir)
         .status()
@@ -98,7 +101,7 @@ fn history_scan_script_exits_nonzero_on_a_planted_secret() {
     fs::create_dir(&repo).unwrap();
     // The exit code, and everything it printed and reported.
     let history_scan = || {
-        let output = Command::new(Path::new(ROOT).join("scripts/history-scan.sh"))
+        let output = isolated::command(Path::new(ROOT).join("scripts/history-scan.sh"))
             .args(["--repo".as_ref(), repo.as_os_str()])
             .args(["--out".as_ref(), out.as_os_str()])
             .output()
@@ -125,7 +128,7 @@ fn history_scan_script_exits_nonzero_on_a_planted_secret() {
     ];
     let [in_file, also_in_file, in_message, in_tag] = &secrets;
     let head = || {
-        let output = Command::new("git")
+        let output = isolated::command("git")
             .args(["rev-parse", "HEAD"])
             .current_dir(&repo)
             .output()
