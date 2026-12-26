@@ -235,7 +235,7 @@ Operator controls:
 
 ### GitHub token
 
-On-demand lookups ask the GitHub API to weigh, search and check repositories. Without `GITHUB_TOKEN` the API allows 60 requests an hour per server address; with a token, 5,000 an hour per token (each answer's `x-ratelimit-remaining` header says what is left). A name several registries know costs about 3 calls, one per repository they name. A lookup the API could not answer (out of requests, a 5xx, a timeout) is `Busy`: the caller is told to try again (`503 busy`) and nothing is remembered, so a name is never stored as unknown because GitHub was out of requests (`88e1599`). The token is sent only to `api.github.com`.
+On-demand lookups ask the GitHub API to weigh, search and check repositories. Without `GITHUB_TOKEN` the API allows 60 requests an hour per server address; with a token, 5,000 an hour per token (each answer's `x-ratelimit-remaining` header says what is left). A name several registries know costs about 3 calls, one per repository they name. A lookup the API could not answer (out of requests, a 5xx, a timeout) is `Busy`: the caller is told to try again (`503 busy`) and nothing is remembered, so a name is never stored as unknown because GitHub was out of requests (`393a85a`). The token is sent only to `api.github.com`.
 
 Give it **no scopes** (public repositories only): a scoped token lets `precheck` see private repositories its owner can read, which it then refuses as not public. In production (`APP_ENV=production`) with `ONDEMAND_ENABLED=true`, an empty `GITHUB_TOKEN` stops the server, the workers and the scheduler from starting.
 

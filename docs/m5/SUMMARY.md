@@ -6,7 +6,7 @@ Verification at the close (`cargo fmt --all --check`, `cargo clippy --workspace 
 
 ## The independent review's fixes (2026-12-25)
 
-The review of `497df5f..b4eda0d` found no auth bypass, secret leak or cache poisoning, and four Medium, eight Low findings and some nits; all but the nits listed below are fixed, each code fix with a test.
+The review of `016868b..886bdb7` found no auth bypass, secret leak or cache poisoning, and four Medium, eight Low findings and some nits; all but the nits listed below are fixed, each code fix with a test.
 
 | Finding | Fix | Test |
 | --- | --- | --- |

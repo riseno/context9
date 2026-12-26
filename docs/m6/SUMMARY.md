@@ -6,32 +6,32 @@
 
 | Task | Built | Evidence | Commits |
 | --- | --- | --- | --- |
-| 1 | CI installs rustfmt and clippy; Node pinned to 22 | `tests/deploy_files.rs`; `actionlint` | `42aa5cb` |
-| 2 | `hostile.sh` check 1 allows for the refill during its own run | `hostile_check_1_allows_for_the_time_it_took` | `c2ffdf2`, `cefb43e` |
-| 3 | `library:adopt` | `tests/library_commands.rs` | `76719b2` |
-| 4 | `/admin` moderation actions as resources | `tests/moderation.rs` | `34d76c8` |
-| 5 | Self-host trusts Caddy's address only | `self_host_trusts_only_the_edge`; transcript below | `8c6fd64` |
-| 6 | HNSW recall for a small-share version, measured | [COSTS.md](../COSTS.md), `bench_small_share_hnsw` | `1fd2a0d`, `3092faf` |
-| 7 | `eval:run --strict`, answer tokens, an eval stack of its own | `tests/eval_run.rs`, `scripts/eval-m6.sh` | `27c7ca7`, `c92013e` |
-| 8 | The answer is capped by rendered tokens; `tokens` raises it | [RESULTS.md](../eval/RESULTS.md) | `88f648d` |
-| 9 | `docs_url` and `docs_folder` | one migration | `517997d` |
-| 10 | The seed list's schema and validator | `tests/seed_list.rs` | `a4b794d` |
-| 11 | A snippet without a heading takes its document's title | 16 untitled snippets to 0 | `7e513b3` |
-| 12 | The text answer has one block per section | `crates/context9-core/tests/format.rs`; Context7's client read it | `a12624f` |
-| 13 | A versioned doc folder is an older version | zod rows below | `dc92f41`, `a583f61` |
-| 14 | A docs site is indexed beside thin repository docs | [DOCS-SITE.md](DOCS-SITE.md) | `1992cf4` |
-| 15 | The 300-library seed list | `seed/README.md`, `seed/EXCLUDED.md` | `9017041`, `11a7fcf`, `f034381` |
-| 16 | `library:seed`, resumable and capped | `tests/seed_command.rs` | `42d1af9`, `9e6434a` |
-| 17 | `seed:check` | 300 entries, 0 stale ([SEED-REHEARSAL.md](SEED-REHEARSAL.md)) | `d017f1c`, `1f33361` |
-| 18 | Seeding rehearsed on 30 entries | [SEED-REHEARSAL.md](SEED-REHEARSAL.md) | `e6a475f`, `f4857d1`, `35e2b18`, `c5f0f27` |
-| 19 | A release workflow that only makes drafts | `tests/release_files.rs` | `8f6fe84`, `26167d9` |
-| 20 | [RELEASING.md](../RELEASING.md), rehearsed locally | [RELEASE-REHEARSAL.md](RELEASE-REHEARSAL.md) | `a12f47e`, `814b9af` |
-| 21 | The seeded corpus's cost | [COSTS.md](../COSTS.md#the-seeded-launch-corpus) | `925379d`, `f241c7c` |
-| 22, 23 | LICENSE, README, client guides, policies, templates, dependabot | `tests/public_docs.rs`; quickstart below | `a49cbd0`, `1b63d03`, `bd880c2` |
-| 24 | The tree scrubbed for publication | `tests/public_tree.rs` | `6514b3e`, `97d6563`, `044232a` |
-| 25 | History scan and author check: no secret found | [HISTORY-SCAN.md](HISTORY-SCAN.md) | `d3c4dfb`, `81a4f6f` |
-| 26 | Dependency audit | [AUDIT.md](AUDIT.md) | `64f75af`, `fd9e1f7` |
-| F1 to F5 | FUNDING.yml, funding.json, `/funding`, `/sponsors`, the pitch | `tests/funding.rs` | `9b517b9`, `49556c8`, `3004a68`, `f8588e2`, `cd2b726`, `e8ea2bb`, `1224f66` |
+| 1 | CI installs rustfmt and clippy; Node pinned to 22 | `tests/deploy_files.rs`; `actionlint` | `c28a0fd` |
+| 2 | `hostile.sh` check 1 allows for the refill during its own run | `hostile_check_1_allows_for_the_time_it_took` | `681f829`, `40ab031` |
+| 3 | `library:adopt` | `tests/library_commands.rs` | `1a4c748` |
+| 4 | `/admin` moderation actions as resources | `tests/moderation.rs` | `6602648` |
+| 5 | Self-host trusts Caddy's address only | `self_host_trusts_only_the_edge`; transcript below | `9f659fb` |
+| 6 | HNSW recall for a small-share version, measured | [COSTS.md](../COSTS.md), `bench_small_share_hnsw` | `f901572`, `3065549` |
+| 7 | `eval:run --strict`, answer tokens, an eval stack of its own | `tests/eval_run.rs`, `scripts/eval-m6.sh` | `6fcdb86`, `b689ec8` |
+| 8 | The answer is capped by rendered tokens; `tokens` raises it | [RESULTS.md](../eval/RESULTS.md) | `bbdb4ce` |
+| 9 | `docs_url` and `docs_folder` | one migration | `a60a4ca` |
+| 10 | The seed list's schema and validator | `tests/seed_list.rs` | `c3f3ee2` |
+| 11 | A snippet without a heading takes its document's title | 16 untitled snippets to 0 | `be72147` |
+| 12 | The text answer has one block per section | `crates/context9-core/tests/format.rs`; Context7's client read it | `c85a88d` |
+| 13 | A versioned doc folder is an older version | zod rows below | `bf89726`, `759043d` |
+| 14 | A docs site is indexed beside thin repository docs | [DOCS-SITE.md](DOCS-SITE.md) | `f168684` |
+| 15 | The 300-library seed list | `seed/README.md`, `seed/EXCLUDED.md` | `61098e9`, `7655cb7`, `ec1aa8e` |
+| 16 | `library:seed`, resumable and capped | `tests/seed_command.rs` | `141bc37`, `0ec6490` |
+| 17 | `seed:check` | 300 entries, 0 stale ([SEED-REHEARSAL.md](SEED-REHEARSAL.md)) | `75e9a90`, `ce90725` |
+| 18 | Seeding rehearsed on 30 entries | [SEED-REHEARSAL.md](SEED-REHEARSAL.md) | `6ca22e9`, `be941d5`, `1572df4`, `302fa4b` |
+| 19 | A release workflow that only makes drafts | `tests/release_files.rs` | `6b2f0d5`, `8a12146` |
+| 20 | [RELEASING.md](../RELEASING.md), rehearsed locally | [RELEASE-REHEARSAL.md](RELEASE-REHEARSAL.md) | `edee2e8`, `05a5dae` |
+| 21 | The seeded corpus's cost | [COSTS.md](../COSTS.md#the-seeded-launch-corpus) | `acc7b9a`, `b09ef05` |
+| 22, 23 | LICENSE, README, client guides, policies, templates, dependabot | `tests/public_docs.rs`; quickstart below | `b0eeb62`, `abf48fc`, `5f030ef` |
+| 24 | The tree scrubbed for publication | `tests/public_tree.rs` | `5fc158c`, `dafeebe`, `63483ab` |
+| 25 | History scan and author check: no secret found | [HISTORY-SCAN.md](HISTORY-SCAN.md) | `a6415d5`, `4c8a781` |
+| 26 | Dependency audit | [AUDIT.md](AUDIT.md) | `e344941`, `a7d3d37` |
+| F1 to F5 | FUNDING.yml, funding.json, `/funding`, `/sponsors`, the pitch | `tests/funding.rs` | `f4b6e01`, `7f721c0`, `9ac3eca`, `9391289`, `55538ab`, `9dbf428`, `25f34f7` |
 | 27 | The owner's lists, the ledger, this summary | `tests/m6_ledger.rs` | the commit that adds this file |
 
 ## Eval, before and after
@@ -143,7 +143,7 @@ Source: https://github.com/pinojs/pino/blob/1cb7c3aeab6883cfa5b7ecdfc1cff6ecd590
 - **The seed reserve.** The list is 300, seeding stops at 260 under `LIBRARY_CAP=300`. 260 libraries at the sample's mean are 104 % of 1 CU's memory, and the dump no longer fits a Starter instance's disk.
 - **The docs site scope:** only for libraries the operator added with thin docs; a site's content licence is not checked (accepted risk R7). A repository's READMEs, licences and changelogs do not count towards "thin", which would have denied 28 seeds their site.
 - **Seed entries carry an optional title**, so that `laravel/docs` and `nestjs/docs.nestjs.com` are found by name.
-- **Task 8's `eval:run --rendered` was dropped** (answer tokens are always rendered), and a description de-duplication was tried and reverted (`43436cb`, `52ee012`).
+- **Task 8's `eval:run --rendered` was dropped** (answer tokens are always rendered), and a description de-duplication was tried and reverted (`f218570`, `1d67136`).
 - **The seed rehearsal** ran 25 libraries with a native Ollama on the GPU, not a container, so it measured no CPU rate.
 - **The client guides** are Markdown, not a docs site. Only Claude Code, the stdio binary (against a local stack) and Context7's client (at first boot) were run; the others follow vendor documentation.
 - **The release was rehearsed locally**, one platform, with `gh` stubbed. Windows binaries and the extracted crates are not published.
@@ -170,7 +170,7 @@ Source: https://github.com/pinojs/pino/blob/1cb7c3aeab6883cfa5b7ecdfc1cff6ecd590
 
 ## Verification at the close
 
-Run on 2026-12-26 on the final tree (documents and `tests/m6_ledger.rs` on top of `1224f66`), with `-j2`.
+Run on 2026-12-26 on the final tree (documents and `tests/m6_ledger.rs` on top of `25f34f7`), with `-j2`.
 
 ```
 $ cargo fmt --all --check

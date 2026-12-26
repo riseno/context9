@@ -23,7 +23,7 @@ All five phases (`setup`, `verify`, `build`, `tag`, `stops`) in one run. `DATABA
 
 ```
 4afe8af chore: version 0.1.0-rehearsal for the rehearsal
-f4b070f fix(test): isolate test git repositories from the caller's environment
+9756350 fix(test): isolate test git repositories from the caller's environment
 origin	$SCRATCH/context9-m6-release/origin.git (fetch)
 origin	$SCRATCH/context9-m6-release/origin.git (push)
 
@@ -286,7 +286,7 @@ git status:
 ?? stray
 git log -3:
 4afe8af chore: version 0.1.0-rehearsal for the rehearsal
-f4b070f fix(test): isolate test git repositories from the caller's environment
-d4d401e docs(ops): the address count after the merge, and stop on a failed fast-forward
+9756350 fix(test): isolate test git repositories from the caller's environment
+79eaeaf docs(ops): the address count after the merge, and stop on a failed fast-forward
 Not done: steps 4 to 12. Nothing tagged, pushed or changed by me.
 ```

@@ -10,7 +10,7 @@
 
 **Spec:** the design calls in the task brief (restated under [Decisions](#decisions-this-plan-makes)); `docs/PLAN.md` (§5 abuse and submission rules, §7 decisions 2, 6, 8); `docs/CONTRACT.md` (MCP and `/api/v2` shapes this must keep); `docs/DEMO.md`; `docs/superpowers/plans/2026-12-23-context9-m3.md` (format, and the code this extends). Upstream behaviour read in `$SCRATCH/context9-ref` (commit `58bb4de`): see [Upstream client facts](#upstream-client-facts).
 
-**Base:** branch `m3-versions-freshness` (this branch is cut from it, at `228758e`).
+**Base:** branch `m3-versions-freshness` (this branch is cut from it, at `eed0e43`).
 
 ## Upstream client facts
 

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/PLAN.md` §6 M4 (T26–T30) and §7 (decisions 4, 10), `docs/CONTRACT.md` (the shapes this must keep), `docs/superpowers/plans/2026-12-23-context9-ondemand-ingestion.md` (format, and the code this extends), and the review history: `$SCRATCH/context9-m3-review-report/report.md`, `$SCRATCH/context9-od-review-report/report.md` (including "Re-review", findings N1–N7). The findings this plan must fix are restated under [Problems and the number each is tied to](#problems-and-the-number-each-is-tied-to), so the implementer needs neither report.
 
-**Base:** branch `on-demand-ingestion` (milestone 3 plus on-demand ingestion and the JSON-404 fix, head `85affa8`); this branch is cut from it.
+**Base:** branch `on-demand-ingestion` (milestone 3 plus on-demand ingestion and the JSON-404 fix, head `248bb88`); this branch is cut from it.
 
 ## Global Constraints
 

@@ -12,7 +12,7 @@
 
 **Amendments at execution (2026-12-25):** the seven changes this plan makes to the brief are accepted. The cap decision is made: seed 260, `LIBRARY_CAP` stays 300, 40 slots for on-demand and approvals (LAUNCH.md states it; the list stays 300, ranked). Funding tasks F1 to F5 are added before Task 27. Builds use `CARGO_TARGET_DIR=$SCRATCH/context9-target`, `CARGO_PROFILE_DEV_DEBUG=0` and `-j2`.
 
-**Base:** `origin/main` at `9670ecd` ("docs(ops): 29 migrations on an empty database"), which is the newest commit on `origin/main` (fetched 2026-12-25) and is what runs at `https://context9.example.com`. Branch `m6-launch` is cut from it; nothing is pushed.
+**Base:** `origin/main` at `c529583` ("docs(ops): 29 migrations on an empty database"), which is the newest commit on `origin/main` (fetched 2026-12-25) and is what runs at `https://context9.example.com`. Branch `m6-launch` is cut from it; nothing is pushed.
 
 ## Global Constraints
 
