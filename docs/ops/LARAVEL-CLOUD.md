@@ -11,7 +11,7 @@ The hosted profile: what to click and type in Laravel Cloud, with the values. No
 | Postgres | up to 1 CU | up to 4 CU |
 | Logs kept | 1 day | 7 days |
 
-**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$47 a month** for the launch corpus (100 libraries) and 10,000 queries a day, against about $86 on Growth for the same corpus. The arithmetic, the measured capacity (about 360 libraries on 1 CU, so `LIBRARY_CAP=300`) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
+**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$50 a month** for the seed list (260 libraries) and 10,000 queries a day; Growth starts at about $86. The arithmetic, the measured capacity (about 250 libraries in 1 CU's memory, which the decided `LIBRARY_CAP=300` passes) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
 
 Worker clusters and autoscaling are Growth features, so on Starter one cluster does everything and a hostile on-demand clone shares CPU, memory and disk with the web server; Growth separates them.
 
@@ -94,7 +94,7 @@ If OpenRouter is down or the key is exhausted, a query's embedding fails within 
 
 ## Postgres
 
-Attach **Serverless Postgres**, version **17** (the version the tests run against; Cloud offers 17, 18 and 19), in the **same region as the compute**, with the **Prod** history preset: 7 days of point-in-time restore. The CU range is 0.25 to 1 on Starter and 0.25 to 4 on Growth ([COSTS.md](../COSTS.md)); set `LIBRARY_CAP` to match what the maximum holds.
+Attach **Serverless Postgres**, version **17** (the version the tests run against; Cloud offers 17, 18 and 19), in the **same region as the compute**, with the **Prod** history preset: 7 days of point-in-time restore. The CU range is 0.25 to 1 on Starter and 0.25 to 4 on Growth ([COSTS.md](../COSTS.md)); [COSTS.md](../COSTS.md#the-seeded-launch-corpus) says how `LIBRARY_CAP` compares with what the maximum holds.
 
 Use the direct host that Cloud injects as `DATABASE_URL`, not the `-pooler` host: the pooler is PgBouncer in transaction mode and would need `statement_cache_capacity=0` on every connection. Cloud's TLS certificate is public (Let's Encrypt), so `sslmode=require` works as is.
 

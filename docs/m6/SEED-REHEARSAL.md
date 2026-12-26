@@ -255,7 +255,7 @@ Thin:
 | --- | --- | --- |
 | Added, served, failed | 25, 25, 0 | 25, 23, 2 |
 | Snippets | 38,570 | 145,506 |
-| Snippets a library: mean, median | **1,543**, 700 | 6,326, 1,573 (without `aws-sdk-go-v2`'s 88,456: 2,593) |
+| Snippets a library: mean, median | **1,543**, 700 | 6,326, 1,573 (without `aws-sdk-go-v2`'s 88,456: 2,593, 1,449) |
 | Source documents a library | 2.53 MB | 4.13 MB |
 | `snippets` table and indexes | 231.8 MB, 6.0 KB a snippet, 9.3 MB a library | 818.9 MB, 5.6 KB a snippet |
 | Tokens (`token_count`) | 4,527,904, 117 a snippet | 10,201,661, 70 a snippet |

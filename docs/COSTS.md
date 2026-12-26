@@ -1,8 +1,8 @@
 # Capacity and cost
 
-What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (raw output in `/tmp/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
+What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (the seed sample: 2026-12-26) (raw output in `/tmp/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
 
-**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$47 a month** after the plan's $5 credits, with 10,000 queries a day included. That holds about **360 libraries** at the eval corpus's mean size (1,058 snippets), a number set by Postgres's memory, so set `LIBRARY_CAP=300`. Growth costs about $86 a month for the same corpus and buys isolation, not capacity, until the corpus passes the 1 CU ceiling.
+**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$50 a month** after the plan's $5 credits with the seed list, 10,000 queries a day included. Postgres's memory sets how many libraries fit: about **250** at the seed sample's mean (1,543 snippets), not the 360 first estimated from the eval corpus's 1,058. The owner decided to seed 260 with `LIBRARY_CAP=300` all the same: see [The seeded launch corpus](#the-seeded-launch-corpus) for what that means and the ways out. Growth starts at about $86 a month and reaches 4 CU.
 
 Two findings change the plan's assumptions and are worth reading before the tables:
 
@@ -131,13 +131,73 @@ A box holds `min(storage budget, the latency bound, RAM, indexing time)` librari
 | Indexing time, hosted (23.5 a second) | 1,058 ÷ 23.5 = 45 s a library, 80 libraries an hour | the same | the same |
 | Indexing time, Ollama (1.41 a second) | 750 s a library, 4.8 libraries an hour: 100 libraries take 21 hours, 500 take 4.3 days | the same | the same |
 
-The memory bound is the one that binds: **about 360 libraries on 1 CU, 90 on 0.25 CU**, if every library is queried evenly. Queries are skewed in practice (a few popular libraries get most of them), so the hot set is smaller than the whole corpus, but nothing measured here says by how much, so the cap uses the even case. Set **`LIBRARY_CAP=300`** on Starter (the 1 CU memory bound with a fifth of margin: 360 × 0.83) and `LIBRARY_CAP=75` while the database is held at 0.25 CU. On-demand libraries have their own share of it, `ONDEMAND_LIBRARY_CAP` (100 by default), so lookups never fill the cap: past either figure a new lookup is turned away, and an approval is turned away only when `LIBRARY_CAP` libraries other than on-demand ones are held (an approved library counts among those, not in the share). Operator-added libraries are never refused. The total can therefore pass 300, to 400 at most through lookups and approvals, only when the operator and the approvals hold 300 themselves; keep those under 200 to stay inside the memory bound. `context9_libraries` is the gauge, and the RUNBOOK says what to do on the alert.
+The memory bound is the one that binds: **about 360 libraries on 1 CU, 90 on 0.25 CU**, if every library is queried evenly. Queries are skewed in practice (a few popular libraries get most of them), so the hot set is smaller than the whole corpus, but nothing measured here says by how much, so the cap uses the even case. These are at the eval corpus's 1,058; the seed sample's 1,543 makes them about 250 on 1 CU and 62 on 0.25 CU (96,000 ÷ 1,543). `LIBRARY_CAP=300` on Starter is the owner's decision, past that bound ([below](#the-seeded-launch-corpus)); use `LIBRARY_CAP=60` while the database is held at 0.25 CU. On-demand libraries have their own share of it, `ONDEMAND_LIBRARY_CAP` (100 by default), so lookups never fill the cap: past either figure a new lookup is turned away, and an approval is turned away only when `LIBRARY_CAP` libraries other than on-demand ones are held (an approved library counts among those, not in the share). Operator-added libraries are never refused. The total can therefore pass 300, to 400 at most through lookups and approvals, only when the operator and the approvals hold 300 themselves; keep those under 200 to stay inside the memory bound. `context9_libraries` is the gauge, and the RUNBOOK says what to do on the alert.
+
+## The seeded launch corpus
+
+**Decided by the owner:** seed **260** libraries, `LIBRARY_CAP=300` (`SEED_RESERVE` 40 keeps 40 places for on-demand and approvals). **At the measured sample it does not fit in the memory of 1 CU**: 1 CU holds about **250** libraries at the sample's mean, and the 260 seeds alone are 104 % of that. Outgrowing memory is expected to make the database slower, not to lose data or refuse writes (below).
+
+Figures are **measured** ([SEED-REHEARSAL.md](m6/SEED-REHEARSAL.md), "Numbers": 25 libraries, or this document's tables above), **priced** (Cloud's rates below) or **assumed**. Everything scaled to 260 or 300 libraries assumes the other libraries look like the 25 and none fail.
+
+### The mean
+
+The memory bound is a sum, so the mean is what counts; the median only says what a typical library is.
+
+| Sample of served libraries | Snippets ÷ libraries | Mean | Median |
+| --- | --- | --- | --- |
+| The representative sample (second run), **used below** | 38,570 ÷ 25 | **1,543** | 700 |
+| The same without its largest, `/petgraph/petgraph` (8,754) | 29,816 ÷ 24 | 1,242 | 682 |
+| The first run (skewed towards npm and Go) | 145,506 ÷ 23 | 6,326 | 1,573 |
+| The same without its largest, `aws-sdk-go-v2` (88,456, 98 % changelogs) | 57,050 ÷ 22 | 2,593 | 1,449 |
+
+The Go SDK whose changelogs inflate a mean is in the **first** run only; the 1,543 does not contain it. It is on the seed list, though, so production will hold it: alone it is 88,456 × 11,185 B = 0.99 GB, 23 % of 1 CU's memory, and the 1,543 does not allow for it.
+
+**Docs-site pages** are already in the 1,543 where the sample crawled one (`serde`: 38 pages, the whole library 166 snippets and 40,993 tokens). The `docsUrl` fixes made after the run add more: `langchain` went from 236 to 1,575 snippets with 60 site pages, 1,339 × 117 = 156,663 tokens (**assumed** at the sample's mean tokens), which alone moves the sample's mean to (38,570 + 1,339) ÷ 25 = 1,596. The other fixed entries were not re-indexed in that sample, and how many of the 300 are thin enough to be crawled is not measured. So 1,543 is more likely low than high.
+
+### Both options
+
+11,185 B a snippet at 1024 dimensions (measured, above); 1 CU is 4 GB = 4,294,967,296 B, which is 384,000 snippets.
+
+| | (a) seed 260, `LIBRARY_CAP=300` (**decided**) | (b) seed 300, `LIBRARY_CAP=340` |
+| --- | --- | --- |
+| Snippets, seeds only | 260 × 1,543 = 401,180 | 300 × 1,543 = 462,900 |
+| Memory for the seeds | 401,180 × 11,185 = 4.49 GB, **104 %** of 1 CU | 462,900 × 11,185 = 5.18 GB, **121 %** |
+| Snippets at the full cap | 300 × 1,543 = 462,900 (**121 %**, 5.18 GB) | 340 × 1,543 = 524,620 (**137 %**, 5.87 GB) |
+| Left by the reserve for on-demand | 40 places; in memory, 384,000 − 401,180 = **−17,180 snippets** | 40 places; 384,000 − 462,900 = −78,900 |
+| What those 40 add | 40 × 1,543 = 61,720 at the mean; 40 × 5,000 (`ONDEMAND_MAX_SNIPPETS`) = 200,000 at most | the same |
+| Hosted indexing (23.5 a second) | 401,180 ÷ 23.5 = 17,071 s = 4.7 h | 462,900 ÷ 23.5 = 19,698 s = 5.5 h |
+| OpenRouter, once (130 tokens a snippet, $0.01 a million) | 401,180 × 130 = 52.2M tokens = $0.52 ($2.09 at $0.04) | 462,900 × 130 = 60.2M = $0.60 ($2.41) |
+| A month on Starter (below) | **about $50** | about $50 |
+
+The month, from the launch table below with the corpus swapped in: (a) its $52.19 of usage, less $0.89 of storage and history for 100 libraries, plus 4.49 GB × ($0.50 + $0.25) = $3.36, $0.04 more refresh embedding and $0.04 of backup bucket (4,516 B × 401,180 = 1.81 GB a day × 7 = 12.7 GB, 2.7 GB past R2's free 10 at $0.015) = $54.74, less $5 credits = $49.74. (b) 52.19 − 0.89 + 5.18 × 0.75 + 0.05 + 0.07 = $55.30, less $5 = $50.30. Both stay under the $60 spending limit.
+
+### What the owner can do about the memory
+
+Costs are for the 260 seeds unless said, at the mean of 1,543, and are a month after credits.
+
+| Option | Fits in memory? | A month | What it costs besides money |
+| --- | --- | --- | --- |
+| Keep (a) on Starter, 0.25 to 1 CU | No: 104 % seeded, 121 % at the cap | about $50 | slower reads of libraries not in memory |
+| Seed fewer: `LIBRARY_CAP=248`, so 208 seeds | Yes at the cap: 248 × 1,543 = 382,664 (99.7 %), with no margin | about $50 (208 seeds: $49) | 52 seeds fewer. With this document's fifth of margin, about 200 as the cap and 160 seeds |
+| Growth, Postgres up to 2 CU (8 GB; Starter stops at 1) | Yes: 768,000 snippets = 497 libraries | about $89 at the cap, with Postgres hours as the launch table assumes; $127 with 30 % of hours at 2 CU; $222 held at 2 CU (730 × 2 × $0.106 = $154.76) | the $20 plan |
+| Leave changelogs out at ingest | The seeds yes: 15 % of the sample's snippets are history files (5,792 of 38,570), mean 32,778 ÷ 25 = 1,311, 260 × 1,311 = 340,860 (89 %). The cap just not: 393,300 (102 %) | about $50 | a code change, not made; release notes are no longer answerable |
+| `halfvec`, or 512 dimensions: 9,137 B a snippet | Just: 4 GB ÷ 9,137 = 470,000 snippets = 304 libraries | about $50 | `halfvec` is a code change; `EMBEDDINGS_REQUEST_DIMENSIONS=512` is a setting, to be made before seeding (else all is embedded again). Retrieval quality with either is not measured |
+
+**Autoscaling.** A database at 0.25 CU has 1 GB, so every "fits" above assumes it scales to its maximum when the working set needs it (**assumed**; not measured on Cloud). Holding Starter at 1 CU all month makes sure: 730 × $0.106 = $77.38 of compute instead of $22.25, **about $105** a month.
+
+### If the database outgrows memory
+
+**Slower, not failing**, as far as it was measured. A query reads one version through its index, so only what is queried has to be in memory: on 1 CU a table of 14 GB, 3.5 times the memory, answered for one warm 10,000-snippet version in 44 ms (p50; p95 75 ms). A single version of 7.2 GB ran 3 times slower than the fits-in-memory rate, without errors. **Not measured:** the first read of a library that is not in memory, from Cloud's storage, and indexing into such a database. The one way it turns into failures: the web server cancels a statement after `DB_WEB_STATEMENT_TIMEOUT_MS` (8 s) and answers `503 timeout`.
+
+**Seeding in two steps** keeps the decided cap and puts off the choice: `library:seed --limit 200` (200 × 1,543 = 308,600 snippets, 80 % of 1 CU), then read the database's size and `library:seed --report` before running `library:seed` for the other 60. Production's own mean replaces the sample's. **Raise Postgres (Growth) when the database passes 4.3 GB and `/api/v2/context` p95 is over 1 s.** Above 4.3 GB with p95 holding, only the queried part matters and Starter can stay.
 
 ## What it costs on Laravel Cloud
 
 Rates from Cloud's pricing page (us-east-1, 2026-12-25): Flex compute $0.00893 an hour per 512 MiB (1 GiB $0.01786, 2 GiB $0.03571, each with 1 vCPU), billed per second and capped at 28 days, **672 hours**, per replica a month; Serverless Postgres compute **$0.106 per CU-hour** (a CU is 1 vCPU and 4 GB), storage **$0.50 per GB-month**; extra bandwidth $0.10 per GB; Starter $5 a month and Growth $20, each with $5 of usage credits; Starter's Postgres reaches 1 CU and Growth's 4. The other regions on the page are priced about 17 % higher. The history storage of point-in-time restore has **no published rate** (**assumed**: $0.10 to $0.35 per GB-month, as RESTORE-DRILL.md derives from Neon's).
 
 **Always on.** Scale to zero is off for both plans (LARAVEL-CLOUD.md): a sleeping App cluster would stop the queue workers, and the workers' polling keeps Postgres awake anyway, so every resource below bills its 672 hours.
+
+These lines price the corpus PLAN.md first planned; the seeded one is [above](#the-seeded-launch-corpus).
 
 **The launch corpus (a):** 100 libraries × 1,058 snippets = 105,800 snippets; 105,800 × 11,185 B = 1.18 GB.
 **(b)** the same plus **10,000 queries a day**, 300,000 a month.
@@ -180,11 +240,12 @@ Each is a number the owner can watch; the first to fire decides.
 
 | Signal | Value | Do |
 | --- | --- | --- |
-| `context9_libraries` | 240 (80 % of the cap) | decide: raise `LIBRARY_CAP` and Postgres to 4 CU on Growth, or stop adding libraries |
+| `context9_libraries` | 285 (15 places left under the cap) | decide: raise `LIBRARY_CAP` and Postgres on Growth, or stop adding libraries |
 | Largest version of any library | 100,000 snippets (a query costs 0.6 s of a 1 CU CPU there); `INGEST_MAX_LIBRARY_SNIPPETS` is 100,000 by default, so this fires only after you raise that cap | measure HNSW again with the eval (see above; it needs iterative scan set explicitly, `relaxed_order`), or `halfvec` |
 | Postgres at the 1 CU ceiling | CPU at 1 CU sustained, or `/api/v2/context` p95 over 1 s at the access log | Growth, 2 to 4 CU: uncached queries over 10 a second sustained (two thirds of 1 CU's 16 a second; 864,000 a day) |
-| Database size | 8 GB on Starter (about 700 libraries; before that the memory bound has fired) | Growth |
-| Backup dump | 1.43 GB a day (about 316,000 snippets) | R2's free 10 GB with 7 days stops fitting; RESTORE-DRILL.md has the choices |
+| Database size | 4.3 GB (1 CU's memory, about 250 libraries at 1,543) | watch p95; over 1 s, Growth ([above](#if-the-database-outgrows-memory)) |
+| Database size | 8 GB on Starter (about 460 libraries at 1,543) | Growth |
+| Backup dump | 1.43 GB a day (about 316,000 snippets, so during seeding) | R2's free 10 GB with 7 days stops fitting; RESTORE-DRILL.md has the choices |
 | Worker disk | an index run failing with "no space left" | give that cluster the next size up (LARAVEL-CLOUD.md) |
 | OpenRouter spend | the low balance alert, or $5 in a month | find the cause (a re-embed loop, a flood) before raising it |
 
