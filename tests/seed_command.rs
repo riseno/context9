@@ -117,13 +117,19 @@ struct List(PathBuf);
 
 impl List {
     fn new(test: &str, names: &[&str]) -> List {
+        let npm: Vec<_> = names.iter().map(|name| (*name, "npm")).collect();
+        List::of(test, &npm)
+    }
+
+    /// Entries of `(name, registry)`.
+    fn of(test: &str, names: &[(&str, &str)]) -> List {
         let entries: Vec<Value> = names
             .iter()
             .enumerate()
-            .map(|(place, name)| {
+            .map(|(place, (name, registry))| {
                 json!({
                     "repo": format!("acme/{name}"),
-                    "registries": [{ "registry": "npm", "name": name, "rank": place + 1 }],
+                    "registries": [{ "registry": registry, "name": name, "rank": place + 1 }],
                     "docsUrl": format!("https://{name}.test/"),
                     "license": "MIT",
                     "stars": 2000,
@@ -571,6 +577,23 @@ async fn sample_spreads_evenly(app: Application) -> laravel::Result<()> {
         .await
         .assert_successful()
         .assert_output_contains("1 waiting");
+    Ok(())
+}
+
+/// Taking every second entry of an interleaved list would take one registry's only.
+#[laravel::test(app = seeding)]
+async fn sample_takes_each_registrys_share(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let names = EIGHT.iter().zip(["npm", "pypi"].into_iter().cycle());
+    let list = List::of(
+        "shares",
+        &names.map(|(name, registry)| (*name, registry)).collect::<Vec<_>>(),
+    );
+
+    app.command(&list.command("--sample 4")).await.assert_successful();
+
+    assert_eq!(slugs().await?, acme(&["a", "b", "e", "f"]));
     Ok(())
 }
 

@@ -3,6 +3,8 @@
 //! list still holds.
 
 use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashSet};
 
 use laravel::console::{Console, command};
 use laravel::model::update;
@@ -58,7 +60,7 @@ pub async fn seed(
     /// Queue the failed first runs again.
     #[arg(long = "retry-failed")]
     retry_failed: bool,
-    /// Take this many entries, spread evenly through the list.
+    /// Take this many entries, each registry's share spread evenly through the list.
     #[arg(long)]
     sample: Option<usize>,
     /// Print where each entry stands and do nothing else.
@@ -299,17 +301,35 @@ fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
     }
 }
 
-/// `count` entries spread evenly through the list, or all of them.
+/// `count` entries, each registry's share of them (largest remainders) spread evenly through its
+/// own, in list order; all of them when the list holds no more. One stride over the whole list
+/// would keep step with its interleaving and miss registries.
 fn spread(entries: Vec<Entry>, count: Option<usize>) -> Vec<Entry> {
     let total = entries.len();
     let Some(count) = count.filter(|count| *count < total) else {
         return entries;
     };
-    let mut wanted = (0..count).map(|index| index * total / count).peekable();
+    let mut groups = BTreeMap::<_, Vec<usize>>::new();
+    for (place, entry) in entries.iter().enumerate() {
+        groups.entry(entry.registry()).or_default().push(place);
+    }
+    let mut shares: Vec<_> = groups
+        .values()
+        .map(|places| (places.len() * count / total, places))
+        .collect();
+    let left = count - shares.iter().map(|(share, _)| share).sum::<usize>();
+    shares.sort_by_key(|(_, places)| Reverse(places.len() * count % total));
+    for (share, _) in shares.iter_mut().take(left) {
+        *share += 1;
+    }
+    let wanted: HashSet<usize> = shares
+        .into_iter()
+        .flat_map(|(share, places)| (0..share).map(move |index| places[index * places.len() / share]))
+        .collect();
     entries
         .into_iter()
         .enumerate()
-        .filter(|(place, _)| wanted.next_if_eq(place).is_some())
+        .filter(|(place, _)| wanted.contains(place))
         .map(|(_, entry)| entry)
         .collect()
 }

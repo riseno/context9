@@ -39,6 +39,16 @@ pub struct Entry {
     pub note: Option<String>,
 }
 
+impl Entry {
+    /// The registry that ranks it highest, which its quota counts; equal ranks: the one named first.
+    pub fn registry(&self) -> Option<Registry> {
+        self.registries
+            .iter()
+            .min_by_key(|ranked| ranked.rank)
+            .map(|ranked| ranked.registry)
+    }
+}
+
 /// A package the repository publishes, and its place in that registry's popularity ranking (from 1).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -141,9 +151,8 @@ pub fn check(list: &SeedList, expect: Expect) -> Vec<Problem> {
                 url: url.clone(),
             });
         }
-        // Equal ranks: the registry named first.
-        if let Some(best) = entry.registries.iter().min_by_key(|ranked| ranked.rank) {
-            *counts.entry(best.registry).or_default() += 1;
+        if let Some(registry) = entry.registry() {
+            *counts.entry(registry).or_default() += 1;
         }
     }
     for (registry, found) in counts {
