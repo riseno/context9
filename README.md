@@ -16,7 +16,7 @@ Over HTTP, for example with Claude Code:
 claude mcp add --transport http context9 https://context9.example.com/mcp
 ```
 
-or in a client that reads an `mcpServers` object:
+or in the `.mcp.json` of Claude Code or VS Code (other clients spell it differently, Gemini CLI takes `url` to mean SSE: see [docs/CLIENTS.md](docs/CLIENTS.md)):
 
 ```json
 {
