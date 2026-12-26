@@ -29,6 +29,7 @@ fn release_is_always_a_draft() {
 fn release_job_alone_can_write() {
     let text = workflow();
     assert_eq!(text.matches(": write").count(), 1);
+    assert!(!text.contains("write-all"));
     assert!(text.contains("\npermissions:\n    contents: read\n"));
     let release = &text[text.find("\n    release:\n").unwrap()..];
     assert!(release.contains("contents: write"));
@@ -54,14 +55,27 @@ fn no_secret_but_the_github_token() {
 #[test]
 fn the_matrix_names_three_targets() {
     let text = workflow();
-    for (target, runner) in [
-        ("x86_64-unknown-linux-gnu", "ubuntu-latest"),
-        ("aarch64-unknown-linux-gnu", "ubuntu-24.04-arm"),
-        ("aarch64-apple-darwin", "macos-latest"),
+    for (target, runner, container) in [
+        ("x86_64-unknown-linux-gnu", "ubuntu-24.04", "rust:1.100-bookworm"),
+        ("aarch64-unknown-linux-gnu", "ubuntu-24.04-arm", "rust:1.100-bookworm"),
+        ("aarch64-apple-darwin", "macos-latest", "''"),
     ] {
-        assert!(text.contains(&format!("- target: {target}\n                      runner: {runner}\n")));
+        let entry = format!(
+            "- target: {target}\n                      runner: {runner}\n                      container: {container}\n"
+        );
+        assert!(text.contains(&entry), "{entry}");
     }
     assert_eq!(text.matches("- target:").count(), 3);
+    assert!(text.contains("container: ${{ matrix.container }}"));
+    // The label moves to a new release, and the binaries' glibc with it.
+    assert!(!text.contains("ubuntu-latest"));
+}
+
+/// The Linux binaries are built where the release image is, so both need the same glibc.
+#[test]
+fn linux_builds_in_the_dockerfiles_image() {
+    let dockerfile = std::fs::read_to_string(Path::new(ROOT).join("Dockerfile")).unwrap();
+    assert!(dockerfile.contains("FROM rust:1.100-bookworm AS build"));
 }
 
 struct Repo(TempDir);
@@ -209,6 +223,34 @@ fn notes_never_execute_a_subject() {
 
     assert!(notes.contains(&format!("- {subject} (")), "{notes}");
     assert!(!repo.0.path().join("pwned").exists());
+}
+
+#[test]
+fn notes_mention_nobody() {
+    let repo = Repo::new();
+    for subject in [
+        "chore: bump `@types/node`",
+        "fix: thanks @octocat, @org/team and (@hubot)",
+        "fix: a stray ` before @octocat",
+        "fix: escaped \\@octocat",
+        "docs: write to someone@example.invalid",
+        "@octocat did it",
+    ] {
+        repo.commit(subject);
+    }
+
+    let notes = repo.notes("", "v0.1.0");
+
+    for line in [
+        "- chore: bump `@types/node` (",
+        "- fix: thanks `@octocat`, `@org/team` and (`@hubot`) (",
+        "- fix: a stray  before `@octocat` (",
+        "- fix: escaped `@octocat` (",
+        "- docs: write to someone@example.invalid (",
+        "- `@octocat` did it (",
+    ] {
+        assert!(notes.contains(line), "{line}\n{notes}");
+    }
 }
 
 #[test]

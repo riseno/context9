@@ -46,4 +46,4 @@ The failing migration is `create_api_keys` run again on a database where `api_ke
 
 ## Release builds
 
-A `v*` tag runs `.github/workflows/release.yml`: `scripts/release-check.sh` and CI's checks, then `cargo build --release --locked` natively on Linux x86_64, Linux arm64 and macOS arm64, and a **draft** release with the tarballs and `SHA256SUMS`. The Linux binaries need the glibc of the runner that built them (Ubuntu 24.04) or newer. None of this is measured: the workflow has not run on GitHub yet.
+A `v*` tag runs `.github/workflows/release.yml`: `scripts/release-check.sh` and CI's checks, then `cargo build --release --locked` natively on Linux x86_64, Linux arm64 and macOS arm64, and a **draft** release with the tarballs and `SHA256SUMS`. The Linux ones are built in the self-host image's `rust:1.100-bookworm`, so they need glibc 2.36 or newer (Debian 12, Ubuntu 24.04). Run the server from the unpacked directory: it reads `.env`, `public/` and `resources/views/` there and makes `storage/` as it needs it (checked with a macOS tarball built locally). None of this is measured: the workflow has not run on GitHub yet.

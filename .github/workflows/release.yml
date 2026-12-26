@@ -26,7 +26,7 @@ env:
 jobs:
     verify:
         name: Verify
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         outputs:
             tag: ${{ steps.check.outputs.tag }}
         services:
@@ -100,12 +100,17 @@ jobs:
             matrix:
                 include:
                     - target: x86_64-unknown-linux-gnu
-                      runner: ubuntu-latest
+                      runner: ubuntu-24.04
+                      container: rust:1.100-bookworm
                     - target: aarch64-unknown-linux-gnu
                       runner: ubuntu-24.04-arm
+                      container: rust:1.100-bookworm
                     - target: aarch64-apple-darwin
                       runner: macos-latest
+                      container: ''
         runs-on: ${{ matrix.runner }}
+        # The Dockerfile's image, so the Linux binaries need its glibc and no newer; empty: none.
+        container: ${{ matrix.container }}
         env:
             TAG: ${{ needs.verify.outputs.tag }}
             TARGET: ${{ matrix.target }}
@@ -147,7 +152,7 @@ jobs:
     release:
         name: Draft release
         needs: [verify, build]
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         permissions:
             contents: write
         env:
