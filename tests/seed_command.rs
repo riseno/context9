@@ -573,3 +573,143 @@ async fn sample_spreads_evenly(app: Application) -> laravel::Result<()> {
         .assert_output_contains("1 waiting");
     Ok(())
 }
+
+/// GitHub as the list recorded it, but for what the repository's name says has changed since.
+fn upstream() -> HttpFake {
+    let repo = |full_name: &str| {
+        let name = full_name.rsplit('/').next().unwrap_or_default();
+        let spdx = if name == "relicensed" { "GPL-3.0" } else { "MIT" };
+        let body = json!({
+            "full_name": full_name,
+            "license": { "spdx_id": spdx },
+            "stargazers_count": if name == "faded" { 999 } else { 2000 },
+            "archived": name == "archived",
+            "private": name == "private",
+        });
+        client::response()
+            .header("content-type", "application/json")
+            .header("x-ratelimit-resource", "core")
+            .header("x-ratelimit-remaining", "4000")
+            .body(body.to_string())
+    };
+    client::fake()
+        .with("api.github.com/repositories/7", move |_: &Request| repo("Acme/Fresh"))
+        .with("api.github.com/repos/*", move |request: &Request| {
+            match request.url().rsplit('/').next().unwrap_or_default() {
+                "old" => client::response()
+                    .status(301)
+                    .header("location", "https://api.github.com/repositories/7"),
+                "gone" => client::response().status(404),
+                "limited" => client::response().status(403),
+                name => repo(&format!("Acme/{name}")),
+            }
+        })
+}
+
+impl List {
+    /// `seed:check` on this list.
+    fn check(&self) -> String {
+        format!("seed:check --file {}", self.0.display())
+    }
+}
+
+#[laravel::test(app = seeding)]
+async fn check_passes_a_list_that_still_holds(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-ok", &["a", "b"]);
+
+    app.command(&list.check())
+        .await
+        .assert_successful()
+        .assert_output_contains("2 entries, 0 stale.");
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn check_finds_a_renamed_repository(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-renamed", &["old", "b"]);
+
+    app.command(&list.check())
+        .await
+        .assert_failed()
+        .assert_output_contains("acme/old")
+        .assert_output_contains("renamed to acme/fresh")
+        .assert_output_contains("2 entries, 1 stale.");
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn check_finds_a_changed_licence(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-licence", &["relicensed"]);
+
+    app.command(&list.check())
+        .await
+        .assert_failed()
+        .assert_output_contains("licence MIT is now GPL-3.0");
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn check_finds_an_archived_repository(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-archived", &["archived", "gone", "private", "faded"]);
+
+    app.command(&list.check())
+        .await
+        .assert_failed()
+        .assert_output_contains("archived")
+        .assert_output_contains("not found")
+        .assert_output_contains("not public")
+        .assert_output_contains("999 stars")
+        .assert_output_contains("4 entries, 4 stale.");
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn check_does_not_pass_what_it_could_not_ask(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-limited", &["limited", "b"]);
+
+    app.command(&list.check())
+        .await
+        .assert_failed()
+        .assert_output_contains("not checked")
+        .assert_output_contains("2 entries, 0 stale, 1 not checked.");
+    Ok(())
+}
+
+fn database_cache() -> Application {
+    app_with(&[("CACHE_STORE", "database")])
+}
+
+#[laravel::test(app = database_cache)]
+async fn check_writes_nothing(app: Application) -> laravel::Result<()> {
+    let _http = upstream();
+    let list = List::new("check-writes", &["a", "old", "gone"]);
+
+    app.command(&list.check()).await.assert_failed();
+
+    app.assert_database_count("libraries", 0).await;
+    app.assert_database_count("jobs", 0).await;
+    app.assert_database_count("cache", 0).await;
+    Ok(())
+}
+
+fn without_token() -> Application {
+    app_with(&[("GITHUB_TOKEN", "")])
+}
+
+#[laravel::test(app = without_token)]
+async fn check_needs_a_token(app: Application) -> laravel::Result<()> {
+    let http = upstream();
+    let list = List::new("check-token", &["a"]);
+
+    app.command(&list.check())
+        .await
+        .assert_failed()
+        .assert_error_output_contains("set GITHUB_TOKEN");
+    http.assert_nothing_sent();
+    Ok(())
+}

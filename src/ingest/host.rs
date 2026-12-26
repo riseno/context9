@@ -13,6 +13,8 @@ use crate::ingest::{license, net};
 use crate::observability::ops;
 
 const MAX_BYTES: u64 = 1_000_000;
+/// Between the calls of a survey of many repositories.
+pub const SURVEY_PAUSE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Host {
@@ -68,6 +70,8 @@ pub struct RepoMeta {
     pub private: bool,
     /// GitHub only: the whole history's size, in KiB.
     pub size_kb: Option<i64>,
+    /// GitHub only: the `owner/name` it goes by.
+    pub full_name: Option<String>,
 }
 
 /// The repository's description, stars, default branch, license and creation time from its host's
@@ -79,6 +83,28 @@ pub async fn metadata(repo_url: &str) -> laravel::Result<RepoMeta> {
 
 /// [`metadata`], or `None` when the host's API says there is no such repository.
 pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
+    look_up(repo_url, Ask::Serve).await
+}
+
+/// [`find`] for a check that writes nothing: it follows a renamed GitHub repository to where it is
+/// now, and keeps no count of the token's calls.
+pub async fn survey(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
+    look_up(repo_url, Ask::Survey).await
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    Serve,
+    Survey,
+}
+
+/// What GitHub answered.
+enum Answer {
+    Found(Option<Value>),
+    Moved(String),
+}
+
+async fn look_up(repo_url: &str, ask: Ask) -> laravel::Result<Option<RepoMeta>> {
     let host = Host::from_url(repo_url);
     let Some((owner, name)) = owner_and_name(repo_url) else {
         return Ok(Some(RepoMeta::default()));
@@ -90,7 +116,16 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
         Host::Other => return Ok(Some(RepoMeta::default())),
     };
     let body = match host {
-        Host::GitHub => github_api(&api).await?,
+        Host::GitHub => match github_request(&api, ask).await? {
+            Answer::Found(body) => body,
+            Answer::Moved(to) => {
+                task::sleep(SURVEY_PAUSE).await;
+                match github_request(&to, ask).await? {
+                    Answer::Found(body) => body,
+                    Answer::Moved(_) => return Err(laravel::Error::msg("the repository moved twice")),
+                }
+            }
+        },
         _ => match net::fetch_optional(&api, MAX_BYTES).await? {
             Some(page) => Some(serde_json::from_slice(&page.body)?),
             None => None,
@@ -117,6 +152,7 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
             created_at: created_at(&body["created_at"]),
             private: body["private"].as_bool().unwrap_or(false),
             size_kb: body["size"].as_i64(),
+            full_name: text(&body["full_name"]),
         },
         Host::GitLab => RepoMeta {
             description: text(&body["description"]),
@@ -145,12 +181,19 @@ pub async fn find(repo_url: &str) -> laravel::Result<Option<RepoMeta>> {
 /// `INGEST_HTTP_TIMEOUT_SECONDS` in all; the calls GitHub says the token has left this hour are
 /// kept for the operator (`ops::snapshot`). Without one, through `net` like any other request.
 pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
+    match github_request(url, Ask::Serve).await? {
+        Answer::Found(body) => Ok(body),
+        Answer::Moved(_) => Err(laravel::Error::msg("the request was redirected")),
+    }
+}
+
+async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
     let token = OnDemand::current().github_token;
     if token.is_empty() {
-        return match net::fetch_optional(url, MAX_BYTES).await? {
-            Some(page) => Ok(Some(serde_json::from_slice(&page.body)?)),
-            None => Ok(None),
-        };
+        return Ok(Answer::Found(match net::fetch_optional(url, MAX_BYTES).await? {
+            Some(page) => Some(serde_json::from_slice(&page.body)?),
+            None => None,
+        }));
     }
     if !url.starts_with("https://api.github.com/") {
         return Err(laravel::Error::msg("the GitHub token is only sent to api.github.com"));
@@ -165,7 +208,8 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
             .stream()
             .await?;
         // The search API has a limit of its own, of 30 a minute.
-        if response.header("x-ratelimit-resource") == Some("core")
+        if ask == Ask::Serve
+            && response.header("x-ratelimit-resource") == Some("core")
             && let Some(left) = response
                 .header("x-ratelimit-remaining")
                 .and_then(|left| left.parse().ok())
@@ -174,11 +218,15 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
             ops::note_github_remaining(left, resets_at).await;
         }
         match response.status().as_u16() {
-            404 => Ok(None),
+            404 => Ok(Answer::Found(None)),
+            301 if ask == Ask::Survey => match response.header("location") {
+                Some(to) => Ok(Answer::Moved(to.to_owned())),
+                None => Err(laravel::Error::msg("moved, to nowhere named")),
+            },
             status if status >= 300 => Err(laravel::Error::msg(format!("request failed with status {status}"))),
-            _ => Ok(Some(serde_json::from_slice(
+            _ => Ok(Answer::Found(Some(serde_json::from_slice(
                 &net::body_within(response, MAX_BYTES).await?,
-            )?)),
+            )?))),
         }
     };
     // The client's timeout bounds each wait for more of a streamed body, not the whole of it.

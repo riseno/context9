@@ -12,7 +12,7 @@ use crate::ondemand::registry::Registry;
 
 /// Repository names that are never a library. `*` stands for the rest of the name.
 pub const EXCLUDED_NAMES: [&str; 5] = ["awesome-*", "*-tutorial", "*-examples", "learn-*", "*-book"];
-const MIN_STARS: i64 = 1000;
+pub const MIN_STARS: i64 = 1000;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

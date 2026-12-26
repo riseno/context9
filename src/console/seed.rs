@@ -1,19 +1,23 @@
 //! `library:seed`: registers the seed list's libraries, a few indexing runs at a time. All its state
-//! is the database's, so it may be stopped and run again.
+//! is the database's, so it may be stopped and run again. `seed:check`: asks the host whether the
+//! list still holds.
 
 use std::borrow::Cow;
 
 use laravel::console::{Console, command};
 use laravel::model::update;
 use laravel::prelude::Inject;
+use laravel::task;
 
 use crate::config::limits::Limits;
+use crate::config::ondemand::OnDemand;
 use crate::config::seed::Seed;
+use crate::ingest::host::{self, RepoMeta};
+use crate::ingest::license;
 use crate::ingest::register::{self, Named, RegisterError, Repo};
-use crate::ingest::{host, license};
 use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState};
 use crate::seed::Throttle;
-use crate::seed::list::{self, Entry, Expect, Problem};
+use crate::seed::list::{self, Entry, Expect, MIN_STARS, Problem};
 use crate::workflows::IndexLibraryVersion;
 
 /// Fewer snippets than this is a thin library in `--report`.
@@ -64,8 +68,7 @@ pub async fn seed(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let config = Seed::current();
-    let file = file.or(Some(config.file).filter(|file| !file.is_empty()));
-    let entries = load(file.as_deref())?;
+    let entries = load(list_file(file).as_deref())?;
     let entries = spread(entries, sample);
     if report {
         return print_report(&entries, console).await;
@@ -171,6 +174,78 @@ pub async fn seed(
     Ok(())
 }
 
+/// Print the seed list's entries that no longer hold on their host. Changes nothing.
+#[command("seed:check")]
+pub async fn check(
+    /// The seed list (default: `SEED_FILE`, else the committed list this build holds).
+    #[arg(long)]
+    file: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    if OnDemand::current().github_token.is_empty() {
+        return Err(laravel::Error::msg("set GITHUB_TOKEN"));
+    }
+    let entries = load(list_file(file).as_deref())?;
+    let (mut rows, mut stale, mut unchecked) = (Vec::new(), 0, 0);
+    for (place, entry) in entries.iter().enumerate() {
+        if place > 0 {
+            task::sleep(host::SURVEY_PAUSE).await;
+        }
+        let found = match host::survey(&repo(entry)?.url).await {
+            Ok(meta) => {
+                let found = changes(entry, meta);
+                stale += usize::from(!found.is_empty());
+                found
+            }
+            Err(error) => {
+                unchecked += 1;
+                vec![format!("not checked: {error}")]
+            }
+        };
+        rows.extend(found.into_iter().map(|change| [entry.repo.clone(), change]));
+    }
+    if !rows.is_empty() {
+        console.table(["Repository", "Change"], rows);
+    }
+    let mut summary = format!("{} entries, {stale} stale", entries.len());
+    if unchecked > 0 {
+        summary.push_str(&format!(", {unchecked} not checked"));
+    }
+    console.line(format!("{summary}."));
+    match stale + unchecked {
+        0 => Ok(()),
+        _ => Err(laravel::Error::msg("the seed list needs attention")),
+    }
+}
+
+/// How the repository differs from what the list records of it.
+fn changes(entry: &Entry, meta: Option<RepoMeta>) -> Vec<String> {
+    let Some(meta) = meta else {
+        return vec!["not found".to_owned()];
+    };
+    let mut changes = Vec::new();
+    if let Some(name) = meta.full_name.map(|name| name.to_ascii_lowercase())
+        && name != entry.repo
+    {
+        changes.push(format!("renamed to {name}"));
+    }
+    if meta.private {
+        changes.push("not public".to_owned());
+    }
+    if meta.archived {
+        changes.push("archived".to_owned());
+    }
+    let license = meta.license.as_deref().unwrap_or("none");
+    if license::known(license) != license::known(&entry.license) {
+        changes.push(format!("licence {} is now {license}", entry.license));
+    }
+    let stars = meta.stars.unwrap_or(0);
+    if stars < MIN_STARS {
+        changes.push(format!("{stars} stars"));
+    }
+    changes
+}
+
 fn skipped(held: &Held) -> &'static str {
     match held {
         Held::Withdrawn => "skipped (withdrawn)",
@@ -193,6 +268,11 @@ async fn print_stopped(rest: &[Entry], added: usize, console: &mut Console) -> l
     }
     console.line(format!("stopped at the cap: {added} added, {waiting} waiting"));
     Ok(())
+}
+
+/// `--file`, else `SEED_FILE`; `None` is the committed list.
+fn list_file(option: Option<String>) -> Option<String> {
+    option.or_else(|| Some(Seed::current().file).filter(|file| !file.is_empty()))
 }
 
 /// The list's entries, of `path` or the committed list. The count and the quotas are the committed list's own rules, not a
