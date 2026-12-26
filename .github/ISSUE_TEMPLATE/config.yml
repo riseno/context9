@@ -1,0 +1,6 @@
+# Blank issues stay on: a takedown request (docs/TAKEDOWN.md) is one.
+blank_issues_enabled: true
+contact_links:
+    - name: Report a vulnerability
+      url: https://github.com/riseno/context9/security/advisories/new
+      about: Privately, never in a public issue.

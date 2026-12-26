@@ -1,9 +1,28 @@
 # Quickstart
 
+## Self-host quickstart
+
+Only Docker with Compose is needed:
+
+```shell
+git clone https://github.com/riseno/context9 && cd context9
+cp .env.example .env
+docker compose --profile app build
+sed -i.bak "s|^APP_KEY=.*|APP_KEY=$(docker run --rm context9 key:generate --show)|" .env && rm .env.bak
+docker compose --profile app up -d --wait
+scripts/pull-embedding-model.sh
+docker compose --profile app exec server context9-server library:add pinojs/pino --sync
+curl 'http://127.0.0.1:8000/api/v2/context?libraryId=/pinojs/pino&query=redact'
+```
+
+The server now answers MCP at `http://127.0.0.1:8000/mcp`. It stores its database and models under `./storage/docker`. If ports 8000, 5432 or 11434 are taken, set `SERVER_PORT`, `POSTGRES_PORT` or `OLLAMA_PORT` in `.env` (and use your port in the `curl`). Stop it with `docker compose --profile app down`.
+
+## Develop on the host
+
 From a clone to MCP answers about one indexed library, [pino](https://github.com/pinojs/pino), on your machine. You need Docker, a Rust toolchain (1.99 or newer), git 2.37 or newer (an older git cannot pin the address context9 checked, so context9 refuses to contact a remote with it) and, for the last steps, [Claude Code](https://claude.com/claude-code) or another MCP client.
 
 ```shell
-git clone <this repository> context9 && cd context9
+git clone https://github.com/riseno/context9 && cd context9
 cp .env.example .env && cargo run -- key:generate
 docker compose up -d --wait && scripts/pull-embedding-model.sh
 cargo run -- migrate
@@ -101,6 +120,8 @@ Two profiles, both behind HTTPS and neither started by this repository:
 
 - **Laravel Cloud**, the hosted path: [docs/ops/LARAVEL-CLOUD.md](ops/LARAVEL-CLOUD.md) gives every setting, and `deploy/cloud.env.example` the variables and secrets. Cloud's proxy sits in front of the app, so leave `TRUSTED_PROXIES` unset there. Embeddings come from OpenRouter.
 - **Self-host**: `deploy/compose.prod.yaml` (project `context9-selfhost`) runs Caddy, the server, both queue workers, the scheduler, Postgres and two Ollama instances on one machine of up to 8 GB and 4 CPUs. build the image once with `docker build -t context9:selfhost .`, then `deploy/gen-secrets.sh` writes `deploy/.env.production` (mode 0600, never overwritten); set `C9_HOST` and the GitHub values in it, then `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production up -d`. `deploy/check-compose.sh` validates the file without starting anything. Only Caddy publishes ports (80 and 443); `TRUSTED_PROXIES` is Caddy's own fixed address, `172.28.0.2/32`, on the internal `172.28.0.0/24` network (if the host already uses that range, change the subnet, the `ip_range`, Caddy's `ipv4_address` and `TRUSTED_PROXIES` together).
+
+**Alerts.** `ALERT_WEBHOOK_URL` is optional. Without it there is no push notification: `alerts:check` still runs and prints the rules that hold, `/admin/status` still shows the server's state, and `docs/ops/alerts.yml` has the same rules (but `ready_degraded`) for a Prometheus of your own.
 
 **Backups.** Two copies, for two losses ([docs/ops/RESTORE-DRILL.md](ops/RESTORE-DRILL.md)): on Laravel Cloud, point-in-time restore (7 days) is the primary; and `context9-server backup:run`, which the scheduler runs daily at 03:15 UTC when `BACKUP_S3_ENDPOINT` is set, writes a gpg-encrypted `pg_dump` to an S3-compatible bucket you own (`BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`, `BACKUP_GPG_PUBLIC_KEY`). `deploy/restore-drill.sh <object> <private-key-file>` proves a dump serves. The self-host compose runs the same command.
 

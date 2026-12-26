@@ -4,9 +4,10 @@ context9 indexes the public documentation of open-source projects so that coding
 
 ## Who may ask
 
-The owner of the repository, or someone authorised to act for them (a maintainer with admin rights on it, a member of the organization that owns it, or their legal representative). Ask in either of two ways:
+The owner of the repository, or someone authorised to act for them (a maintainer with admin rights on it, a member of the organization that owns it, or their legal representative). The owner of a documentation site that context9 crawled may ask the same way, naming the site. Ask in any of these ways:
 
 - open an issue on this project's GitHub repository naming the library ID (such as `/owner/name`) or the repository's URL, from an account that can show it speaks for the repository;
+- report it privately with "Report a vulnerability" on the Security tab of `https://github.com/riseno/context9`, if the request should not be public;
 - or send a report from the library's page (reason `licence`, `private` or `other`), signed in with GitHub.
 
 We may ask you to show that you speak for the repository, for instance with a comment on an issue in it.

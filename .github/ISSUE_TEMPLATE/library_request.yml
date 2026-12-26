@@ -1,0 +1,25 @@
+name: Library request
+description: Ask for a library to be indexed on the hosted server
+labels: [library]
+body:
+    - type: markdown
+      attributes:
+          value: You can also submit it yourself at https://context9.example.com/submit. Do not paste secrets or API keys.
+    - type: input
+      attributes:
+          label: Repository URL
+          description: A public repository
+      validations:
+          required: true
+    - type: input
+      attributes:
+          label: Licence
+          description: An OSI-approved licence, such as MIT or Apache-2.0
+      validations:
+          required: true
+    - type: input
+      attributes:
+          label: Docs location
+          description: A folder in the repository, or the documentation site
+      validations:
+          required: true

@@ -137,7 +137,7 @@ jobs:
                   name=context9-$TAG-$TARGET
                   mkdir -p "stage/$name/resources" dist
                   cp "target/$TARGET/release/context9-server" "target/$TARGET/release/context9" \
-                      LICENSE.md README.md .env.example "stage/$name/"
+                      LICENSE README.md .env.example "stage/$name/"
                   cp -R public "stage/$name/"
                   cp -R resources/views "stage/$name/resources/"
                   tar -czf "dist/$name.tar.gz" -C stage "$name"

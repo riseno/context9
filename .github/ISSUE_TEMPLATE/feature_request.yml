@@ -1,0 +1,17 @@
+name: Feature request
+description: Something context9 should do
+labels: [enhancement]
+body:
+    - type: markdown
+      attributes:
+          value: Do not paste secrets or API keys.
+    - type: textarea
+      attributes:
+          label: What do you need it for?
+      validations:
+          required: true
+    - type: textarea
+      attributes:
+          label: What should happen?
+      validations:
+          required: true

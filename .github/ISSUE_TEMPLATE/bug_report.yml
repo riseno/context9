@@ -1,0 +1,28 @@
+name: Bug report
+description: Something in context9 does not work as documented
+labels: [bug]
+body:
+    - type: markdown
+      attributes:
+          value: Do not paste secrets or API keys. A vulnerability is reported privately (see SECURITY.md), not here.
+    - type: input
+      attributes:
+          label: Version
+          description: Release or commit, or "hosted"
+      validations:
+          required: true
+    - type: textarea
+      attributes:
+          label: Steps to reproduce
+      validations:
+          required: true
+    - type: textarea
+      attributes:
+          label: Expected
+      validations:
+          required: true
+    - type: textarea
+      attributes:
+          label: Actual
+      validations:
+          required: true

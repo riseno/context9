@@ -1,7 +1,7 @@
 name: context9
 
 # Local services for context9. Data lives under CONTEXT9_DATA_DIR (default ./storage/docker),
-# so nothing is kept in Docker's own volume store. Every long-running service comes back after a
+# so only the ingest scratch space is kept in Docker's own volume store. Every long-running service comes back after a
 # crash or a restart of Docker until `docker compose stop` or `down`.
 services:
   postgres:
@@ -12,7 +12,7 @@ services:
       POSTGRES_DB: context9
     # Loopback only, like the server below: the example password must never face a network.
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - ${CONTEXT9_DATA_DIR:-./storage/docker}/postgres:/var/lib/postgresql/data
     healthcheck:
@@ -30,7 +30,7 @@ services:
     environment:
       OLLAMA_NUM_PARALLEL: "1"
     ports:
-      - "127.0.0.1:11434:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ${CONTEXT9_DATA_DIR:-./storage/docker}/ollama:/root/.ollama
 
@@ -82,8 +82,10 @@ services:
     # Loopback only, as the server listens when run on the host.
     ports:
       - "127.0.0.1:${SERVER_PORT:-8000}:8000"
+    # Scratch clones, in a named volume: it takes the image's owner (uid 10001), where Linux
+    # creates a missing bind directory as root.
     volumes: &app-volumes
-      - ${CONTEXT9_DATA_DIR:-./storage/docker}/ingest:/var/lib/context9/ingest
+      - ingest:/var/lib/context9/ingest
     depends_on: &app-depends-on
       migrate:
         condition: service_completed_successfully
@@ -122,3 +124,6 @@ services:
     env_file: .env
     environment: *app-environment
     depends_on: *app-depends-on
+
+volumes:
+  ingest:

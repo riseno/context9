@@ -4,7 +4,7 @@ This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVE
 
 ## Operating on Laravel Cloud
 
-**Deploy.** Push to the connected branch (or press Deploy). Cloud builds with `npm ci --audit false`, `npm run build`, `cargo build --release` (2 to 4 minutes cold, [BUILD.md](BUILD.md)), runs the deploy command `context9-server migrate --force` once, and only then moves traffic to the new version; a failing migration cancels the rollout and leaves the old version serving (a failed migration exits non-zero: `scripts/check-deploy-step.sh`). The rehearsal's deploy step ran it against the eval database as it was before this milestone and applied 7 migrations; a second run answers `No pending migrations found.` Then check `/up`, `/ready` (`ready: true`) and the status page, and in the Commands tab `context9-server config:check`, which prints nothing wrong with the environment, or what is.
+**Deploy.** Push to the connected branch (or press Deploy). Cloud builds with `node -v && npm ci --audit false`, `npm run build`, `cargo build --release` (2 to 4 minutes cold, [BUILD.md](BUILD.md)), runs the deploy command `context9-server migrate --force` once, and only then moves traffic to the new version; a failing migration cancels the rollout and leaves the old version serving (a failed migration exits non-zero: `scripts/check-deploy-step.sh`). The rehearsal's deploy step ran it against the eval database as it was before this milestone and applied 7 migrations; a second run answers `No pending migrations found.` Then check `/up`, `/ready` (`ready: true`) and the status page, and in the Commands tab `context9-server config:check`, which prints nothing wrong with the environment, or what is.
 
 **Roll back.** Redeploy an earlier commit from Cloud's Deployments page. Migrations only go forward, so a rollback changes the code and never the schema: it works while the older code runs on the newer schema, which holds for a migration that only adds. Every migration of this milestone adds (a table, a column, a trigger); read `database/migrations` for the ones since the commit you return to before you rely on it, and expect to restore from a backup (below) for one that does not. Not rehearsed: the rehearsal has one build. Before rolling back past the release that added versioned doc folders, set `INGEST_VERSIONED_FOLDERS=false` (so no run adds them again) and run `DELETE FROM library_versions WHERE source = 'folder';` on the database (their documents and snippets go with them): the older build does not know that value.
 
@@ -69,7 +69,7 @@ gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `
 
 **Read the status page.** `/admin/status` (operators only) is the first stop: queue depth by queue, the oldest waiting job, runs queued, indexing, failed and overdue, the failed runs of the last 24 hours with their reasons, GitHub's calls left this hour, whether queries are being answered from full text, submissions waiting for review, and the `/ready` checks that are not ok. [Metrics and alerts](#metrics-and-alerts) says what each means. Cloud's own pages cover CPU, memory and logs (1 day kept on Starter, 7 on Growth).
 
-**Alerts.** Each rule `alerts:check` posts to `ALERT_WEBHOOK_URL`, and `backup_failed`, is in the table under [Metrics and alerts](#metrics-and-alerts), with what to look at.
+**Alerts.** `ALERT_WEBHOOK_URL` is optional: without it there is no push notification, while `/admin/status`, the printed rules of `alerts:check` and [alerts.yml](alerts.yml) remain. Each rule `alerts:check` posts to it, and `backup_failed`, is in the table under [Metrics and alerts](#metrics-and-alerts), with what to look at.
 
 ## Health
 
@@ -172,3 +172,5 @@ A database outage raises no webhook alert: `alerts:check` reads its figures from
 ## Self-host
 
 On the one machine of `deploy/compose.prod.yaml` (project `context9-selfhost`; QUICKSTART, "Hosting"): `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production ps` shows it, `logs -f server` follows the server, and a deploy is `build` then `up -d`: the one-shot `migrate` service runs `migrate --force` before the server starts. `backup:run` runs from the compose `scheduler` and needs the `BACKUP_*` settings in `deploy/.env.production`; the restore drill and point-in-time history do not apply the same way: the dump is the only backup. Caddy keeps its certificates in the `caddy-data` volume (back it up, or it asks Let's Encrypt again). A secret is rotated by editing `deploy/.env.production` and `up -d`.
+
+**Upgrading** a stack created on the old `172.30.0.0/24` network: the next `up -d` recreates the network as `172.28.0.0/24` and restarts the whole stack; the volumes are kept.

@@ -1,0 +1,13 @@
+# context9
+
+> Free, open-source, up-to-date library documentation for AI coding agents, over MCP and a Context7-compatible HTTP API.
+
+- MCP (Streamable HTTP): https://context9.example.com/mcp
+- API: https://context9.example.com/api/v2/libs/search and https://context9.example.com/api/v2/context
+
+## Docs
+
+- [README](https://github.com/riseno/context9/blob/main/README.md): what it is and how to use it
+- [Client guides](https://github.com/riseno/context9/blob/main/docs/CLIENTS.md): MCP configuration per client
+- [API contract](https://github.com/riseno/context9/blob/main/docs/CONTRACT.md): routes, parameters, errors and limits
+- [Quickstart](https://github.com/riseno/context9/blob/main/docs/QUICKSTART.md): self-hosting and configuration
