@@ -1,3 +1,5 @@
+use std::cell::LazyCell;
+
 use crate::{ContextSnippet, SearchResult};
 
 pub const NOT_FOUND_TEXT: &str =
@@ -56,7 +58,8 @@ pub fn reputation(trust_score: Option<f64>) -> &'static str {
 }
 
 /// The `query-docs` text, after the version note if there is one: one block per section (a source
-/// URL and a title), its prose before its code, in the order of each section's first snippet.
+/// URL and a title), its prose before its code, in the order of each section's first snippet. A
+/// code snippet's description is left out when the section's prose already says it.
 pub fn format_context(snippets: &[ContextSnippet], note: Option<&str>) -> String {
     let mut sections: Vec<Vec<&ContextSnippet>> = Vec::new();
     for snippet in snippets {
@@ -85,12 +88,21 @@ fn format_section(mut snippets: Vec<&ContextSnippet>) -> String {
         format!("### {}", snippets[0].title),
         format!("Source: {}", snippets[0].source_url),
     ];
+    // Spacing aside, as parsers wrap a description and its prose differently. An empty description
+    // is in any prose.
+    let prose: Vec<&str> = snippets
+        .iter()
+        .filter(|snippet| snippet.code.is_none())
+        .map(|snippet| snippet.content.as_str())
+        .collect();
+    // Lazy, as most sections have no code to compare it with.
+    let prose = LazyCell::new(|| one_line(&prose.join(" ")));
     for snippet in snippets {
         let Some(code) = &snippet.code else {
             parts.push(snippet.content.clone());
             continue;
         };
-        if !snippet.description.is_empty() {
+        if !prose.contains(&one_line(&snippet.description)) {
             parts.push(snippet.description.clone());
         }
         let language = snippet.language.as_deref().unwrap_or_default();

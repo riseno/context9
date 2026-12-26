@@ -78,3 +78,24 @@ fn rank_order_follows_the_best_snippet() {
         )
     );
 }
+
+#[test]
+fn a_description_its_prose_already_says_is_left_out() {
+    let code = code("Routing", "https://a", "get();");
+    let prose = prose(
+        "Routing",
+        "https://a",
+        "Routes map paths.\nDefine  a\nroute. Then serve.",
+    );
+
+    assert_eq!(
+        format_context(&[code.clone(), prose.clone()], None),
+        "### Routing\n\nSource: https://a\n\nRoutes map paths.\nDefine  a\nroute. Then serve.\n\n```rust\nget();\n```"
+    );
+    // Another section's prose does not count.
+    let elsewhere = ContextSnippet {
+        source_url: "https://b".into(),
+        ..prose
+    };
+    assert!(format_context(&[code, elsewhere], None).contains("Define a route.\n\n```rust"));
+}
