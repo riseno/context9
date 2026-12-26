@@ -64,6 +64,10 @@ What these numbers do not show (the M4 review, M5):
 | M6 task 12 (one block per section) | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.910 | 0.193 | 0.044 | 36 | 60 | 4226 | 4994 |
 | M6 task 12 (one block per section) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.908 | 0.194 | 0.042 | 36 | 62 | 4244 | 4995 |
 | M6 task 12 (one block per section) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.922 | 0.190 | 0.055 | 36 | 43 | 4135 | 4992 |
+| M6 close (final) | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.910 | 0.193 | 0.044 | 72 | 99 | 4226 | 4994 |
+| M6 close (final) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.908 | 0.194 | 0.042 | 72 | 99 | 4244 | 4995 |
+| M6 close (final) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.922 | 0.190 | 0.055 | 72 | 95 | 4135 | 4992 |
+| M6 close (final, with zod) | all | 137 | 0.591 | 0.774 | 0.839 | 0.927 | 0.810 | 0.708 | 0.775 | 0.913 | 0.192 | 0.042 | 73 | 99 | 4266 | 4995 |
 
 ### Task 13: versioned doc folders (2026-12-26)
 
@@ -82,6 +86,28 @@ zod at `v4.6.7` joins the corpus (10 questions: 7 about Zod 4, 3 about Zod 3 ask
 | zod, on | /colinhacks/zod | 10 | 0.200 | 0.600 | 0.700 | 0.700 | 0.550 | 0.429 | 0.556 | 0.944 | 0.182 | 0.022 | 41 | 47 | 4773 | 5000 |
 
 The 127 original questions equal Task 12's in every metric but latency (`--strict --baseline eval/runs/m6-task12.json` exits 0, zod's ten listed as `only_in_new`). Against `m6-before.json` they fail the same duplicate and history share ratios as after Task 12.
+
+### M6 close: the deviation from the no-drop rule (2026-12-26)
+
+The final run (`EVAL_M6_PREPARE='<library:reindex --sync those six>' scripts/eval-m6.sh --strict --baseline eval/baseline.json --out eval/runs/m6-final.json`) **exits 1, on duplicate share and history share only**: every rank metric equals the baseline's and token waste is better. The owner accepted this on 2026-12-26 and kept the rendered-token cap. In every row below the duplicate or history tokens are at or below the baseline's; the answers hold fewer tokens, so the ratio rose. `eval/baseline.json` and the gate are not changed: a baseline is replaced only when every metric is at least as good.
+
+| group | metric | baseline share | now | baseline tokens (part / all) | now (part / all) |
+| --- | --- | --- | --- | --- | --- |
+| all | duplicate | 0.1924 | 0.1930 | 87,923 / 456,881 | 81,386 / 421,725 |
+| all | history | 0.0419 | 0.0440 | 17,507 / 417,583 | 17,009 / 386,964 |
+| split holdout | duplicate | 0.1850 | 0.1896 | 13,850 / 74,851 | 13,055 / 68,838 |
+| split holdout | history | 0.0550 | 0.0551 | 3,843 / 69,869 | 3,573 / 64,821 |
+| split tune | history | 0.0393 | 0.0417 | 13,664 / 347,714 | 13,436 / 322,143 |
+| /burntsushi/ripgrep | history | 0.0172 | 0.0192 | 853 / 49,573 | 832 / 43,355 |
+| /django/django | duplicate | 0.1068 | 0.1098 | 7,537 / 70,576 | 6,612 / 60,242 |
+| /pallets/click | duplicate | 0.1956 | 0.2002 | 9,889 / 50,550 | 9,254 / 46,226 |
+| /pallets/itsdangerous | duplicate | 0.2509 | 0.2524 | 9,243 / 36,842 | 9,243 / 36,614 |
+| /pallets/itsdangerous | history | 0.0479 | 0.0483 | 1,608 / 33,535 | 1,608 / 33,307 |
+| /psf/requests | duplicate | 0.3255 | 0.3263 | 16,101 / 49,473 | 14,394 / 44,115 |
+| /sindresorhus/ky | duplicate | 0.2712 | 0.2796 | 13,548 / 49,952 | 12,438 / 44,490 |
+| /tj/commander.js | duplicate | 0.1520 | 0.1628 | 6,210 / 40,864 | 6,210 / 38,148 |
+
+zod's ten questions are not in the baseline and are not compared, nor is answer_tokens, which the baseline did not measure. Latency is not gated; this run used a Docker engine with 2 CPUs.
 
 ## Changes
 

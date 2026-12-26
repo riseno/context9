@@ -2,7 +2,7 @@
 
 Free, MIT, self-hostable alternative to [Context7](https://github.com/upstash/context7): up-to-date library docs for AI coding agents, served over MCP. Stack: **Laravel for Rust** (Laravel Rust).
 
-Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready on Laravel Cloud, not deployed**: [docs/m5/SUMMARY.md](m5/SUMMARY.md) has the evidence, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md) is the owner's step list. Going public is decided at go-live (see [Decisions](#7-decisions-owner-resolved)).
+Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready on Laravel Cloud, not deployed**: [docs/m5/SUMMARY.md](m5/SUMMARY.md) has the evidence, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md) is the owner's step list. Going public is decided at go-live (see [Decisions](#7-decisions-owner-resolved)). **M6 is built on the `m6-launch` branch; neither launched nor public**: [docs/m6/SUMMARY.md](m6/SUMMARY.md) has the evidence and the deviations, [docs/ops/LAUNCH.md](ops/LAUNCH.md) and [docs/ops/GO-PUBLIC.md](ops/GO-PUBLIC.md) are the owner's steps.
 
 ## 0. Findings this plan rests on
 
@@ -131,7 +131,7 @@ Sizing rule of thumb (to be measured in T37): ~7 KB per snippet at 768-d float4 
 | **M3** versions and freshness (done) | Tags/branches as versions, version resolution, embedding reuse, scheduled refresh, optional LLM enrichment (dropped in M4) | T22–T25 |
 | **M4** ranking quality (done) | Eval harness first, then reranker, library trust score, tuning, HNSW, feedback; numbers in `docs/eval/RESULTS.md`, verdicts in `docs/eval/DECISIONS.md` | T26–T30 |
 | **M5** hosting (done, deploy-ready on Laravel Cloud, not deployed) | Accounts and free keys, web UI, community submission and moderation, caching and rate limits, observability, deploy, capacity report | T31–T37 |
-| **M6** public launch | Docs and client install guides, seeded corpus, security/licence review, open the repo, releases | T38–T41 |
+| **M6** public launch (done as prepared: not deployed, not public) | Docs and client install guides, seeded corpus, security/licence review, open the repo, releases | T38–T41 |
 
 Rule: M4's eval harness (T26) is cheap, so build it right after M1 if ranking feels off; it has no dependency beyond T09.
 
@@ -272,6 +272,8 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 **T40 Launch readiness.** Goal: safe to open. Scope: licence and takedown policy, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT`, issue templates, trademark/name check, dependency audit (`cargo audit`, `cargo deny`), release binaries for macOS/Linux/Windows, publish extracted `laravel-mcp`, `context9-parser`, `laravel-crawler` crates, then make the repo public. Deps: T37, T38, T39. Done when: checklist signed off by the owner; public repo and first release exist.
 
 **T41 (dropped).** SQLite lite mode, decision 7.
+
+**M6 as built** (`docs/superpowers/plans/2026-12-25-context9-m6-launch.md`; evidence in `docs/m6/SUMMARY.md`). Deviations from T38 to T40: the client guides are Markdown in the repository, not a docs site, and only Claude Code, the stdio binary and Context7's client were run; the seed list is 300 libraries, not 500, of which the owner seeds 260, and it was rehearsed on 25, not indexed in full; releases are Linux and macOS, not Windows, rehearsed locally and never run on GitHub; the three extracted crates are not published; going public, releasing and indexing context9's own docs are the owner's (`docs/ops/GO-PUBLIC.md`).
 
 ### On-demand ingestion (T42)
 

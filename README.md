@@ -2,6 +2,8 @@
 
 context9 gives AI coding agents up-to-date documentation for open-source libraries. It indexes the docs of public git repositories (Markdown, MDX, Jupyter notebooks, reStructuredText, HTML), `llms.txt` files, OpenAPI specs and documentation websites, and serves them over MCP (`resolve-library-id`, `query-docs`) and an HTTP API that is compatible with the Context7 API. It is free, MIT licensed, and you can host it yourself. It is built on Laravel for Rust with Postgres and pgvector.
 
+**Status:** young. There is no tagged release yet.
+
 ## Use it
 
 The hosted server is `https://context9.example.com`: free, rate-limited, no account needed to read. Its MCP endpoint is `https://context9.example.com/mcp`.

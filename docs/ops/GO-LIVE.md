@@ -76,6 +76,7 @@ Do these in this order after the first successful deploy. Anything that fails: [
 
 ## 9. Afterwards
 
-- Decide whether the repository becomes public. That is milestone 6, not this step.
+- Milestone 6's production steps (django, re-indexing, seeding, HSTS): [LAUNCH.md](LAUNCH.md).
+- Making the repository public, the first release and funding: [GO-PUBLIC.md](GO-PUBLIC.md).
 - Watch [COSTS.md](../COSTS.md#growth-triggers): `context9_libraries` against the cap, Postgres CPU, the month's bill against $60, and OpenRouter's low balance email (find the spender before topping up).
 - To host on your own machine instead of Cloud, see the Hosting section of [QUICKSTART.md](../QUICKSTART.md#hosting): `deploy/compose.prod.yaml` behind Caddy. These steps do not apply to it.

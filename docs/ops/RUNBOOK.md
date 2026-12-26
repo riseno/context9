@@ -1,6 +1,6 @@
 # context9 runbook
 
-This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md)), written from the rehearsal in Cloud-like containers ([REHEARSAL.md](../m5/REHEARSAL.md)): what is here as a command was run there. Where Cloud's own console is the tool (the deploy button, a database restore), the rehearsal could only stand in for what it does, and the text says so. A short self-host section ends the file.
+This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md)), written from the rehearsal in Cloud-like containers ([REHEARSAL.md](../m5/REHEARSAL.md)): what is here as a command was run there. Where Cloud's own console is the tool (the deploy button, a database restore), the rehearsal could only stand in for what it does, and the text says so. A short self-host section ends the file. The owner's one-off steps are elsewhere: [LAUNCH.md](LAUNCH.md) (deploying and seeding milestone 6) and [GO-PUBLIC.md](GO-PUBLIC.md) (opening the repository).
 
 ## Operating on Laravel Cloud
 
