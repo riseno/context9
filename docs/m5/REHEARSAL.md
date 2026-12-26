@@ -2,7 +2,7 @@
 
 **Result: 14 of 14 hostile-traffic checks pass, and nothing blocks the deploy that the rehearsal can see.** Two things it cannot settle are listed under [What the rehearsal cannot show](#what-the-rehearsal-cannot-show); `docs/ops/GO-LIVE.md` has the checks that settle them on the real deployment.
 
-The stack is `deploy/rehearsal/compose.yaml`, project `context9-m5-rehearsal`, driven by `deploy/rehearse.sh` and attacked by `deploy/hostile.sh`. Its data lives in `/tmp/context9-m5-rehearsal/`. Nothing in it leaves the Mac: the app has no route out, no real OAuth app, GitHub token, OpenRouter key or bucket exists, and the demo stack and the eval stack were not touched.
+The stack is `deploy/rehearsal/compose.yaml`, project `context9-m5-rehearsal`, driven by `deploy/rehearse.sh` and attacked by `deploy/hostile.sh`. Its data lives in `$SCRATCH/context9-m5-rehearsal/`. Nothing in it leaves the Mac: the app has no route out, no real OAuth app, GitHub token, OpenRouter key or bucket exists, and the eval stack was not touched.
 
 ## How it mimics Laravel Cloud
 
@@ -21,7 +21,7 @@ The stack is `deploy/rehearsal/compose.yaml`, project `context9-m5-rehearsal`, d
 
 Together the services take 5.75 CPUs and 6.75 GB (the brief allows 6 and 7). The on-demand worker and the database are smaller than the Cloud sizes they stand for (1 CPU, 1 GB; 1 CU is 1 vCPU and 4 GB), to fit.
 
-The stack's data is a copy of the eval corpus (12 libraries, 12,698 snippets at nomic's 768 dimensions), made with `cp -c` from `/tmp/context9-eval-data`. The first `up` gives the database a random password and the name `context9`.
+The stack's data is a copy of the eval corpus (12 libraries, 12,698 snippets at nomic's 768 dimensions), made with `cp -c` from `$SCRATCH/context9-eval-data`. The first `up` gives the database a random password and the name `context9`.
 
 ### Deviations and where it cannot be Cloud
 

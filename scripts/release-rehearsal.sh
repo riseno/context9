@@ -10,7 +10,7 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-scratch=${REHEARSAL_DIR:-/tmp/context9-m6-release}
+scratch=${REHEARSAL_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m6-release}
 tag=v0.1.0-rehearsal
 export PATH="$scratch/stub:$PATH" RELEASE_ALLOW_BRANCH=1 CARGO_INCREMENTAL=0
 export npm_config_cache=${npm_config_cache:-$scratch/npm-cache}
@@ -20,7 +20,8 @@ export GIT_COMMITTER_NAME=Rehearsal GIT_COMMITTER_EMAIL=rehearsal@example.invali
 
 # The command of step $1 of RELEASING.md, with the rehearsal's tag and directory.
 step_command() {
-    local command
+    # RELEASING.md's scratch directory, as its text spells it.
+    local command release='${SCRATCH:-${TMPDIR:-/tmp}}/context9-release'
     command=$(awk -v step="$1" '
         /^## / { on = index($0, "## Step " step ": ") == 1 }
         on && /^```/ { if (fence) exit; fence = 1; next }
@@ -28,7 +29,7 @@ step_command() {
     [ -n "$command" ] || { echo "no command for step $1" >&2; return 1; }
     command=${command//<tag>/$tag}
     command=${command//<prev>/\'\'}
-    printf '%s\n' "${command//\/Volumes\/T9\/tmp\/context9-release/$scratch/out}"
+    printf '%s\n' "${command//"$release"/$scratch/out}"
 }
 
 step() {

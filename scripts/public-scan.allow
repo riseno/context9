@@ -1,0 +1,5 @@
+^scripts/public-scan\.sh:  # the pattern list itself
+^scripts/public-scan\.allow:  # each allowance names what it allows
+^tests/public_tree\.rs:  # plants one line of every form
+^tests/fixtures/(registry|resolve)/[^:]+:\d+: \S+@\S+$  # authors' addresses in published package metadata
+^tests/auth_github\.rs:\d+: octocat@github\.com$  # GitHub's own placeholder account

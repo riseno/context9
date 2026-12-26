@@ -8,14 +8,14 @@
 #   scripts/eval-stack.sh env     print the export lines the eval commands need
 #   scripts/eval-stack.sh down    stop both containers; the data stays
 #
-# Data lives under EVAL_DATA_DIR (default /tmp/context9-eval-data). The Ollama container
+# Data lives under EVAL_DATA_DIR (default $SCRATCH/context9-eval-data). The Ollama container
 # gets EVAL_OLLAMA_CPUS CPUs (default 6), so indexing leaves the machine usable.
 # A second stack takes EVAL_PROJECT (the containers' prefix, default context9-eval), EVAL_PG_PORT,
 # EVAL_OLLAMA_PORT and an EVAL_DATA_DIR of its own.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-data=${EVAL_DATA_DIR:-/tmp/context9-eval-data}
+data=${EVAL_DATA_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-eval-data}
 project=${EVAL_PROJECT:-context9-eval}
 pg=$project-pg
 ollama=$project-ollama

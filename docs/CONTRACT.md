@@ -398,7 +398,7 @@ Upstream description facts context9 keeps, in its own words: call `resolve-libra
 
 ## Conformance check
 
-2026-12-23, Task 10: the published `@upstash/context7-mcp@4.9.19` (the same version as the reference clone, installed unmodified from npm) over stdio, with `CONTEXT7_API_URL=http://127.0.0.1:8091/api`, against context9 serving `/pinojs/pino` (457 snippets, real `nomic-embed-text` embeddings). The driver sent `initialize`, `tools/list` and four `tools/call` requests.
+2026-12-23, Task 10: the published `@upstash/context7-mcp@4.9.19` (the same version as the reference clone, installed unmodified from npm) over stdio, with `CONTEXT7_API_URL=http://127.0.0.1:<port>/api`, against context9 serving `/pinojs/pino` (457 snippets, real `nomic-embed-text` embeddings). The driver sent `initialize`, `tools/list` and four `tools/call` requests.
 
 | Call | Result |
 | --- | --- |

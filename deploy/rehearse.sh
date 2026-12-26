@@ -9,7 +9,7 @@
 #   deploy/rehearse.sh status           what runs
 #   deploy/rehearse.sh down             stop and remove the containers and networks; the data stays
 #
-# The first `up` makes the data under REHEARSAL_DIR (default /tmp/context9-m5-rehearsal):
+# The first `up` makes the data under REHEARSAL_DIR (default $SCRATCH/context9-m5-rehearsal):
 # a clone of the eval corpus's Postgres and Ollama data (12 libraries, nomic 768, indexed before
 # this milestone, so the deploy step migrates it), self-signed certificates, and rehearsal.env with
 # random secrets. Every compose command carries `-p context9-m5-rehearsal`; the edge is the only
@@ -17,8 +17,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export REHEARSAL_DIR=${REHEARSAL_DIR:-/tmp/context9-m5-rehearsal}
-eval_data=${EVAL_DATA_DIR:-/tmp/context9-eval-data}
+export REHEARSAL_DIR=${REHEARSAL_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-rehearsal}
+eval_data=${EVAL_DATA_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-eval-data}
 image=context9:m5-cloudlike
 compose=(docker compose -p context9-m5-rehearsal -f deploy/rehearsal/compose.yaml)
 

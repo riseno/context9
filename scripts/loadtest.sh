@@ -17,7 +17,7 @@
 #   EMBEDDINGS_CONTAINER   paused during `embedder-stalled`, which is skipped without it
 #   METRICS_TOKEN the hit rate comes from GET /metrics (context9_cache_total) when it is set
 #   SAMPLE        requests per scenario a curl sampler sends beside oha, for the degraded header
-#   OUT           raw results (default /tmp/context9-m5-loadtest)
+#   OUT           raw results (default $SCRATCH/context9-m5-loadtest)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,7 +33,7 @@ sources=${FLOOD_SOURCES:-8}
 flood_concurrency=${FLOOD_CONCURRENCY:-16}
 flood_seconds=${FLOOD_SECONDS:-60}
 sample=${SAMPLE:-100}
-out=${OUT:-/tmp/context9-m5-loadtest}
+out=${OUT:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-loadtest}
 doc=docs/m5/LOADTEST.md
 oha_image=ghcr.io/hatoo/oha:1.17.0
 curl_image=curlimages/curl:8.11.1

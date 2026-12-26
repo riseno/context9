@@ -14,7 +14,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-export REHEARSAL_DIR=${REHEARSAL_DIR:-/tmp/context9-m5-rehearsal}
+export REHEARSAL_DIR=${REHEARSAL_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-rehearsal}
 project=context9-m5-rehearsal
 net=${project}_internal
 tools=context9:m5-backup-tools

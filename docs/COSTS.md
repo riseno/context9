@@ -1,6 +1,6 @@
 # Capacity and cost
 
-What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (the seed sample: 2026-12-26) (raw output in `/tmp/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
+What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (the seed sample: 2026-12-26) (raw output in `$SCRATCH/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
 
 **The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$50 a month** after the plan's $5 credits with the seed list, 10,000 queries a day included. Postgres's memory sets how many libraries fit: about **250** at the seed sample's mean (1,543 snippets), not the 360 first estimated from the eval corpus's 1,058. The owner decided to seed 260 with `LIBRARY_CAP=300` all the same: see [The seeded launch corpus](#the-seeded-launch-corpus) for what that means and the ways out. Growth, with Postgres held at the 2 CU that keeps the seed list in memory, is about $222 a month, over the $60 spending limit.
 

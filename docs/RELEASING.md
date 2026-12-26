@@ -8,7 +8,7 @@ A release is a `v*` tag on `main`. The tag runs `.github/workflows/release.yml`,
 - The owner states two things together: `<tag>` (for example `v0.1.0`) and `<prev>`, the previous release's tag, or `''` for the first release. Put them where the commands say `<tag>` and `<prev>`. Change nothing else. If either is missing, ask before step 1.
 - When the output or the exit code is not what **Expect** says, STOP. Do not retry, fix, or go on. The hand-off goes to whoever started this release: the coordinator or the owner.
 - Step 7 ends your work until the owner says `release it`.
-- `/tmp` must be mounted.
+- Scratch files go under `$SCRATCH`, or the temporary directory when it is unset. A `SCRATCH` directory that is set must exist.
 
 ## Step 1: choose the version
 
@@ -17,7 +17,7 @@ The owner states `<tag>` and `<prev>`. `<tag>` is `v` followed by the version in
 **Run**
 
 ```sh
-mkdir /tmp/context9-release && grep -m1 '^version' Cargo.toml
+mkdir ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release && grep -m1 '^version' Cargo.toml
 ```
 
 **Expect**: `version = "X"`, where `v` followed by X is exactly `<tag>`.
@@ -55,7 +55,7 @@ The command fails when the notes are empty, lack the `## <tag>` heading, or have
 **Run**
 
 ```sh
-scripts/release-notes.sh <prev> <tag> > /tmp/context9-release/notes.md && awk '{ print } length > 300 { long = 1 } $0 == "## <tag>" { head = 1 } END { exit long || !head }' /tmp/context9-release/notes.md
+scripts/release-notes.sh <prev> <tag> > ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/notes.md && awk '{ print } length > 300 { long = 1 } $0 == "## <tag>" { head = 1 } END { exit long || !head }' ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/notes.md
 ```
 
 **Expect**: exit code 0, and the first line printed is `## <tag>`.
@@ -69,7 +69,7 @@ A manual run builds everything and creates no release. It takes longer than a us
 **Run**
 
 ```sh
-before=$(gh run list --workflow release.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0') && gh workflow run release.yml -f dry_run=true --ref main && sleep 20 && gh run list --workflow release.yml --commit "$(git rev-parse HEAD)" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0' > /tmp/context9-release/run-id && [ "$(cat /tmp/context9-release/run-id)" -gt "$before" ] && gh run watch "$(cat /tmp/context9-release/run-id)" --exit-status && gh run view "$(cat /tmp/context9-release/run-id)"
+before=$(gh run list --workflow release.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0') && gh workflow run release.yml -f dry_run=true --ref main && sleep 20 && gh run list --workflow release.yml --commit "$(git rev-parse HEAD)" --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // 0' > ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id && [ "$(cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id)" -gt "$before" ] && gh run watch "$(cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id)" --exit-status && gh run view "$(cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id)"
 ```
 
 **Expect**: exit code 0 (the run's conclusion is `success`), and under `ARTIFACTS` the name `dry-run` and three `context9-` targets.
@@ -81,7 +81,7 @@ before=$(gh run list --workflow release.yml --event workflow_dispatch --limit 1 
 **Run**
 
 ```sh
-gh run download "$(cat /tmp/context9-release/run-id)" -n dry-run -D /tmp/context9-release/dry && (cd /tmp/context9-release/dry/dist && [ "$(ls *.tar.gz | wc -l)" -eq 3 ] && shasum -a 256 -c SHA256SUMS && tar -xzf context9-<tag>-aarch64-apple-darwin.tar.gz && cd context9-<tag>-aarch64-apple-darwin && ./context9-server list > /dev/null && echo 'binary ok')
+gh run download "$(cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id)" -n dry-run -D ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/dry && (cd ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/dry/dist && [ "$(ls *.tar.gz | wc -l)" -eq 3 ] && shasum -a 256 -c SHA256SUMS && tar -xzf context9-<tag>-aarch64-apple-darwin.tar.gz && cd context9-<tag>-aarch64-apple-darwin && ./context9-server list > /dev/null && echo 'binary ok')
 ```
 
 **Expect**: three lines ending `: OK`, then `binary ok`.
@@ -93,7 +93,7 @@ gh run download "$(cat /tmp/context9-release/run-id)" -n dry-run -D /tmp/context
 **Run**
 
 ```sh
-cat /tmp/context9-release/notes.md && (cd /tmp/context9-release/dry/dist && ls SHA256SUMS *.tar.gz)
+cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/notes.md && (cd ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/dry/dist && ls SHA256SUMS *.tar.gz)
 ```
 
 **Expect**: exit code 0: the notes, then `SHA256SUMS` and three `.tar.gz` files.
@@ -111,7 +111,7 @@ Then send the owner that output, end with this sentence, and stop:
 **Run**
 
 ```sh
-[ "$(git rev-parse HEAD)" = "$(gh run view "$(cat /tmp/context9-release/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh <tag> && git tag -a <tag> -m <tag> && git push origin <tag>
+[ "$(git rev-parse HEAD)" = "$(gh run view "$(cat ${SCRATCH:-${TMPDIR:-/tmp}}/context9-release/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh <tag> && git tag -a <tag> -m <tag> && git push origin <tag>
 ```
 
 **Expect**: `ok <tag>`, then a line containing `[new tag]` and `<tag> -> <tag>`.
@@ -170,7 +170,7 @@ gh release view <tag> --json isDraft,assets --jq '.isDraft, .assets[].name'
 
 **If different**: STOP. Do not retry or fix. Send the Sonnet hand-off below.
 
-Then delete `/tmp/context9-release`.
+Then delete `${SCRATCH:-${TMPDIR:-/tmp}}/context9-release`.
 
 ## Sonnet hand-off
 

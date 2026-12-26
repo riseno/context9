@@ -9,11 +9,11 @@
 #   scripts/cloud-build-time.sh clean                         removes the caches and the clones
 #
 # One measuring container at a time, `--memory 6g`, 4 CPUs unless told. Cloud's builder size is not
-# documented, so run it at --cpus 4 and --cpus 2. Raw logs: /tmp/context9-m5-buildtime/.
+# documented, so run it at --cpus 4 and --cpus 2. Raw logs: $SCRATCH/context9-m5-buildtime/.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-scratch=/tmp/context9-m5-buildtime
+scratch=${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-buildtime
 image=context9:m5-cloudbuild
 container=context9-m5-buildtime
 volumes=(context9-m5-bt-cargo context9-m5-bt-target)

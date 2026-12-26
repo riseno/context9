@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 export EVAL_PROJECT=context9-m6-eval EVAL_PG_PORT=55492 EVAL_OLLAMA_PORT=55493
-export EVAL_DATA_DIR=${EVAL_M6_DATA_DIR:-/tmp/context9-m6-eval}
+export EVAL_DATA_DIR=${EVAL_M6_DATA_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m6-eval}
 pg=$EVAL_PROJECT-pg
 dump=$EVAL_DATA_DIR/eval.dump
 

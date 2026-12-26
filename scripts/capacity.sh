@@ -9,13 +9,13 @@
 #   scripts/capacity.sh ram      one docker stats sample of every context9 container
 #   add --dry-run to print what a mode would do
 #
-# Raw output goes under $OUT (default /tmp/context9-m5-capacity). The latency database is the throwaway
+# Raw output goes under $OUT (default $SCRATCH/context9-m5-capacity). The latency database is the throwaway
 # container context9-m5-cap-pg (pgvector/pgvector:pg17, data under $OUT/pgdata), whose CPU and memory are set with
 # `docker update` to Serverless Postgres's 1 CU (1 vCPU, 4 GB) and 0.25 CU (0.25 vCPU, 1 GB). The query is the one
 # in src/retrieval/search.rs (vector and full-text candidates, joined), run by pgbench inside the container.
 set -euo pipefail
 
-out=${OUT:-/tmp/context9-m5-capacity}
+out=${OUT:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-capacity}
 rehearsal=${REHEARSAL_PROJECT:-context9-m5-rehearsal}
 pg=$rehearsal-postgres-1
 cap=context9-m5-cap-pg

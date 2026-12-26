@@ -259,7 +259,7 @@ async fn clone_times_out_and_errors_cleanly(_app: Application) {
     assert!(error.to_string().contains("timeout"), "{error}");
 }
 
-/// Found in the demo stack: a failed `ls-tree -z` put its NUL-separated output in the step's
+/// Found on a running stack: a failed `ls-tree -z` put its NUL-separated output in the step's
 /// error, which Postgres refused, so the run was never recorded and was tried again and again.
 #[laravel::test]
 async fn a_failed_command_leaves_no_nul_in_its_error(_app: Application) -> laravel::Result<()> {

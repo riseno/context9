@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 1.99 / edition 2024, `laravel-rust` 0.5 (`database-postgres`, `ai`), Postgres 17 + pgvector, Ollama (`nomic-embed-text`), Inertia v3, React 19, Tailwind 4, Vite Plus (`vp`), Caddy 2, `age` + `rclone` for backups. One optional Rust dependency (`sentry`, behind a cargo feature that is off in the release image). No other new crate.
 
-**Spec:** `docs/PLAN.md` §6 M5 (T31–T37), "Website quality (a later milestone)", §5 and §7 (decisions 2, 3, 6, 9, 10); `docs/CONTRACT.md` (shapes to keep); `docs/superpowers/plans/2026-12-23-context9-m4-ranking.md` (format) and the review history, restated in [Review ledger](#review-ledger) so the implementer needs neither report: `/tmp/context9-od-review-report/report.md` (on-demand, incl. Re-review) and `/tmp/context9-m4-review-report/report.md`.
+**Spec:** `docs/PLAN.md` §6 M5 (T31–T37), "Website quality (a later milestone)", §5 and §7 (decisions 2, 3, 6, 9, 10); `docs/CONTRACT.md` (shapes to keep); `docs/superpowers/plans/2026-12-23-context9-m4-ranking.md` (format) and the review history, restated in [Review ledger](#review-ledger) so the implementer needs neither report: `$SCRATCH/context9-od-review-report/report.md` (on-demand, incl. Re-review) and `$SCRATCH/context9-m4-review-report/report.md`.
 
 **Base:** branch `ranking-quality` at `497df5f` (M4 plus its review fixes, `laravel-rust` 0.5). This plan's branch is cut from it.
 
@@ -17,9 +17,9 @@
 - Rust 1.99, edition 2024; `laravel-rust = "0.5"`; the app crate's `[lib] name = "app"`. The compatibility surface keeps its shape (`resolve-library-id`, `query-docs`, `/api/v2/libs/search`, `/api/v2/context`, `/mcp`); everything new is an addition. No "Context7" branding in user-visible text.
 - Laravel Rust APIs come from the docs bundled with the crate, `~/.cargo/registry/src/*/laravel-rust-0.5.0/docs/*.md`. Read the doc named in each task first; never guess from PHP Laravel or other Rust frameworks. Docs used: `social-login.md` (Adding providers, Testing), `authentication.md` (Stateless authentication, Fallback guards, Optional authentication), `session.md`, `rate-limiting.md` (How requests are counted, Choosing a limit for each request, Limiting your own code), `middleware.md` (Trusting proxies, Trusting hosts), `cache.md` (Retrieve and store, Atomic locks, Testing), `inertia.md` (Shared data, `error_page`, Testing, SSR), `head.md`, `errors.md` (Error pages, Rendering errors), `logging.md` (Formats, Sentry, Request context), `deployment.md`, `scheduling.md`, `http-client.md` (Faking responses, Timeouts), `validation.md`, `testing.md`, `migrations.md`, `schema.md`, `queues.md`, `workflows.md`, `console.md`.
 - Follow `AGENTS.md` and the skills under `.agents/skills/` for the area you touch (`inertia-frontend` for every page, `auth-and-authorization` for Tasks 6–8, `database-and-models`, `testing-laravel-rust-apps`, `queues-and-workflows`). Lean handlers, one resource per module, comments only for a non-obvious why, `ponytail:` comments for deliberate corner-cuts that name the ceiling. Frontend: `npm run types:check` and `npm run check` pass, no external fonts, scripts or images (self-hosted assets only).
-- **Tests wipe the database they run against.** Never point `DATABASE_URL` at the demo stack (compose project `context9`, Postgres on 5432, server on 8091, which must not be touched: no restart, no signal, no use of its Postgres, Ollama or worker). Own test database:
+- **Tests wipe the database they run against.** Never point `DATABASE_URL` at a database you keep. Own test database:
   `docker run -d --name context9-m5-test-pg -p 127.0.0.1:55470:5432 -e POSTGRES_PASSWORD=password -e POSTGRES_DB=context9_test --tmpfs /var/lib/postgresql/data pgvector/pgvector:pg17`
-  `export DATABASE_URL=postgres://postgres:password@127.0.0.1:55470/context9_test CARGO_TARGET_DIR=/tmp/context9-m5-target TMPDIR=/tmp` (a target directory of this worktree's own; a shared one gives stale artifacts and ICEs). All scratch (clones, rehearsal data, backups, load-test output, node caches) under `/tmp/context9-m5-*`; if `/tmp` is not mounted, stop and ask. Delete what you created when done and report it.
+  `export DATABASE_URL=postgres://postgres:password@127.0.0.1:55470/context9_test CARGO_TARGET_DIR=$SCRATCH/context9-m5-target TMPDIR=$SCRATCH` (a target directory of this worktree's own; a shared one gives stale artifacts and ICEs). All scratch (clones, rehearsal data, backups, load-test output, node caches) under `$SCRATCH/context9-m5-*`; if `$SCRATCH` is not available, stop and ask. Delete what you created when done and report it.
 - Baseline: run `cargo test --workspace` before Task 1 and record the passed/ignored counts in the Task 1 commit message (the base had 550+ passed, 2 ignored; use what you measure). A task never lowers the passed count.
 - Every task ends green on `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (plus `npm run types:check && npm run check` once Task 1 has landed and the task touches `resources/js`), then the ai-slop-cleaner pass over the files it touched, then a commit. Frequent commits: one per task, conventional-commit style as in `git log`.
 - **Privacy rule.** The only personal data stored is the GitHub numeric id and login. No email, name, avatar or OAuth token is read into a model, a log line or a metric. Full client IPs appear in no log line and no table; the client *network* (IPv4 /32, IPv6 /48 as `ip_network()` returns it, see Task 2) is used for limits and never persisted except as hashed rate-limit keys.
@@ -142,7 +142,7 @@ Fixes L12 and "GET / must stop returning 500; every error page must render".
 - [ ] **Step 2: Run** `cargo test --test web_shell` — Expected: FAIL (`/` answers 500 without `public/build`; fonts link to bunny.net).
 - [ ] **Step 3: Implement.** (a) `Dockerfile`: add a `node:22-bookworm-slim` stage that runs `npm ci && npm run build`; copy `resources/views`, `public/` and `public/build` into the final image; the final stage runs as a non-root user `context9` (uid 10001) owning `storage` and `/var/lib/context9`. (b) `resources/views/app.html`: delete the bunny.net `<link>`s; `app.css` declares `@font-face` from `/fonts/*.woff2`. (c) `security_headers.rs` as above, appended in `src/app.rs` `middleware.web`. (d) `web::routes`: `route.fallback(web_not_found)` rendering the Inertia error page for a request that does not start with `/api/` or `/mcp`; keep `handlers::not_found` (JSON) for those. (e) `errors.render` in `src/app.rs` returns the Inertia `Error` page for web requests (docs: `errors.md`, Error pages; `HandleInertiaRequests::error_page` already returns `Some("Error")`). (f) `Error.tsx` renders `error.status`, a one-line message per status (404, 403, 429 with the wait from the `Retry-After` header passed as a prop, 500, 503) and a link home.
 - [ ] **Step 4: Run** `npm ci && npm run build && cargo test --test web_shell && cargo test -p app --test not_found --test welcome` — Expected: PASS.
-- [ ] **Step 5: Image check.** `docker build -t context9:m5 .` then `scripts/image-smoke.sh context9:m5 18092` — Expected: `/` 200 HTML, `/nope` 404 HTML page, `/up` 200, an `Accept: application/json` `/nope` is JSON. (Build cache and `docker save` output go under `/tmp/context9-m5-*`.)
+- [ ] **Step 5: Image check.** `docker build -t context9:m5 .` then `scripts/image-smoke.sh context9:m5 18092` — Expected: `/` 200 HTML, `/nope` 404 HTML page, `/up` 200, an `Accept: application/json` `/nope` is JSON. (Build cache and `docker save` output go under `$SCRATCH/context9-m5-*`.)
 - [ ] **Step 6: Commit** `fix(web): the release image builds the frontend, every web error renders a page, and no asset is fetched from another host`.
 
 **Done when:** the three commands above pass; `scripts/image-smoke.sh` is in the commit; the baseline test counts are in the message.
@@ -355,7 +355,7 @@ Fixes od L6 (IPv6 flood half), decision 4, brief item 2.
 - [ ] **Step 4: Run** `cargo test --test web_pages --test web_shell && npm run types:check && npm run check && npm run build` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(web): home, about and the published takedown policy`.
 
-**Done when:** tests and the three npm commands pass; screenshots of Home in light and dark are saved to `/tmp/context9-m5-shots/` (browser via the `agent-tool-cli` skill if available) and one is linked from the commit body.
+**Done when:** tests and the three npm commands pass; screenshots of Home in light and dark are saved to `$SCRATCH/context9-m5-shots/` (with a browser tool if one is available) and one is linked from the commit body.
 
 ---
 
@@ -375,7 +375,7 @@ Fixes od L6 (IPv6 flood half), decision 4, brief item 2.
 - [ ] **Step 4: Run** `cargo test --test web_pages && npm run types:check && npm run check` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(web): library search and library pages with versions, trust, last indexed and run status`.
 
-**Done when:** tests pass and the pages are reachable from the demo-seeded data in your own `npm run dev` session (note the check in the commit body; do not use the demo stack's database).
+**Done when:** tests pass and the pages are reachable from the demo-seeded data in your own `npm run dev` session (note the check in the commit body).
 
 ---
 
@@ -537,7 +537,7 @@ Fixes od N7.
 - [ ] **Step 4: Run** `cargo test --test deploy_files && deploy/check-compose.sh` — Expected: PASS.
 - [ ] **Step 5: Commit** `feat(deploy): a production compose stack behind Caddy, nothing published but 80 and 443`.
 
-**Done when:** tests pass and `compose.yaml` no longer publishes 5432 or 11434 on every interface (the demo stack running from it is not restarted; the change takes effect on its next `up` — note that in the commit body and in `docs/DEMO.md`).
+**Done when:** tests pass and `compose.yaml` no longer publishes 5432 or 11434 on every interface (a stack already running from it takes the change on its next `up` — note that in the commit body and in `docs/DEMO.md`).
 
 ---
 
@@ -552,7 +552,7 @@ Fixes od N7.
 - Consumes: Task 20.
 
 - [ ] **Step 1: Write the failing check:** `deploy/restore-drill.sh --selftest` (creates a small database with fixture rows, backs it up to a local MinIO container's bucket via `rclone`, restores, compares counts) — Expected before implementing: script missing.
-- [ ] **Step 2: Implement** both scripts; rehearsal uses MinIO (`quay.io/minio/minio`) as the S3 target, scratch data under `/tmp/context9-m5-backup/`.
+- [ ] **Step 2: Implement** both scripts; rehearsal uses MinIO (`quay.io/minio/minio`) as the S3 target, scratch data under `$SCRATCH/context9-m5-backup/`.
 - [ ] **Step 3: Run** `deploy/restore-drill.sh --selftest` — Expected: prints counts equal before and after, exit 0.
 - [ ] **Step 4: Backup size.** Dump the rehearsal database after Task 24's sample has been indexed (or after Task 23 seeds it); record compressed bytes per snippet in `docs/ops/RESTORE-DRILL.md`. If the projected 1M-snippet dump exceeds the free object-storage tier (10 GB at Backblaze B2 and Cloudflare R2, 20 GB at Oracle), write the consequence (shorter retention, or exclude `embedding` and re-embed on restore, with its cost from Task 24) as a decision in that file.
 - [ ] **Step 5: Commit** `feat(deploy): nightly encrypted dumps to an S3-compatible bucket, and a restore drill`.
@@ -589,7 +589,7 @@ Clears the od "no-go for anything reachable from outside" verdict (or says exact
 - Modify: `docs/m5/LOADTEST.md` (fill the tables), `docs/ops/RUNBOOK.md` (written *from* this run), `docs/ops/RESTORE-DRILL.md` (drill record)
 
 **Interfaces:**
-- Produces: `deploy/rehearse.sh up|down|status` brings `deploy/compose.prod.yaml` up on this Mac under project `context9-rehearsal`, data in `/tmp/context9-m5-rehearsal/`, host ports 8080/8443 (never 80, 443, 8091, 5432, 11434, so the demo stack is untouched), `C9_HOST=context9.localtest.me`, Caddy `tls internal`, services limited to `cpus: 4` / `mem_limit: 8g` in total, fake GitHub OAuth app values (login tested with `social::fake` in the feature tests, and by hand only if the owner has created a dev OAuth app). `deploy/hostile.sh` runs the scenarios below against it and prints PASS/FAIL per line.
+- Produces: `deploy/rehearse.sh up|down|status` brings `deploy/compose.prod.yaml` up on this Mac under project `context9-rehearsal`, data in `$SCRATCH/context9-m5-rehearsal/`, host ports 8080/8443 (never 80, 443, 8091, 5432, 11434), `C9_HOST=context9.localtest.me`, Caddy `tls internal`, services limited to `cpus: 4` / `mem_limit: 8g` in total, fake GitHub OAuth app values (login tested with `social::fake` in the feature tests, and by hand only if the owner has created a dev OAuth app). `deploy/hostile.sh` runs the scenarios below against it and prints PASS/FAIL per line.
 - Consumes: everything above.
 
 - [ ] **Step 1: Write `deploy/hostile.sh`** (each scenario is one function with an expected outcome): (1) `curl -H 'X-Forwarded-For: 9.9.9.9' https://…:8443/…` 100 times: the quota counts the real client network, not 9.9.9.9, and `X-RateLimit-Remaining` counts down for the caller; (2) a direct request to `server:8000` from outside the compose network is impossible (`docker run --network host curlimages/curl 127.0.0.1:8000` fails; the host has nothing on 8000); (3) `nmap`-free port check: `docker compose ps --format json` shows only caddy with published ports; (4) `/metrics` from outside is 404 even with the right token; (5) 80 distinct lookup names of a fake registry from one network: the 11th is `Throttled`; from 31 keys: the global hourly stops at 60; (6) a fixture git repo served by a local git daemon container (`git daemon`) with 9 `previousVersions` and 100k sections: run ends `failed: over the limit` within the cap, the operator queue keeps moving (a `library:refresh` job started during it completes); (7) a 10 MB body to `/mcp`, `/api/v2/feedback`, `/submit`: 413 at Caddy; (8) 500 identical `context` queries: 1 embedding, the rest hits (read from `/metrics`); (9) pause the `query-embeddings` container: `context` answers lexical with the header, `/ready` says degraded, `/` still renders; (10) a revoked key: 401; a malformed `ctx9sk-` key: 401; (11) 600 keyed requests/minute pass, 601st is 429; (12) CSRF-less POST to `/account/keys`: 419; (13) `kill -9` the server and worker containers: they return and `/ready` is 200 within 60 s; (14) a takedown during traffic: the cached answer is gone on the next request.
@@ -598,7 +598,7 @@ Clears the od "no-go for anything reachable from outside" verdict (or says exact
 - [ ] **Step 4: Run** `cargo test --workspace && npm run check` — Expected: PASS.
 - [ ] **Step 5: Commit** `docs(ops): the rehearsal, the hostile-traffic results, the runbook`.
 
-**Done when:** `docs/m5/REHEARSAL.md` shows 14/14 PASS (or lists the blockers), the runbook sections (start, stop, update, rollback, backup, restore, rotate a secret, handle a takedown, read the status page, what each alert means and what to do) are written from commands that worked, and `docker ps` shows the demo stack untouched.
+**Done when:** `docs/m5/REHEARSAL.md` shows 14/14 PASS (or lists the blockers), the runbook sections (start, stop, update, rollback, backup, restore, rotate a secret, handle a takedown, read the status page, what each alert means and what to do) are written from commands that worked.
 
 ---
 
@@ -613,7 +613,7 @@ Clears the od "no-go for anything reachable from outside" verdict (or says exact
 - Consumes: Tasks 15, 16, 23.
 
 - [ ] **Step 1: Write `scripts/capacity.sh`** with the four modes and a `--dry-run` that prints the plan.
-- [ ] **Step 2: Run it** on the rehearsal stack; raw output under `/tmp/context9-m5-capacity/`, summary tables in the report.
+- [ ] **Step 2: Run it** on the rehearsal stack; raw output under `$SCRATCH/context9-m5-capacity/`, summary tables in the report.
 - [ ] **Step 3: Write `docs/COSTS.md`**: the measured table (snippets/s at the best batch size, bytes/snippet, p50/p95/p99 at each size and concurrency, RAM per service), then the **answer**: how many libraries the $0 box holds, as `min(disk, RAM-bound latency, indexing-time)` with the arithmetic, using the measured median snippets per library; the recommended box size; what changes if the embedding rate is far below §5's assumption (decision 12), as an option list with costs (a seed corpus indexed on a faster machine and restored, a smaller launch corpus, `halfvec` storage, a paid CPU box); the growth trigger numbers (alert at 70 % disk, library cap setting `LIBRARY_CAP`, see the next step).
 - [ ] **Step 4: Add the cap.** `LIBRARY_CAP` (default 0 = none) refuses new on-demand and approved libraries when `count(libraries) >= cap`, with a test in `tests/ondemand_caps.rs` (`the_library_cap_stops_new_libraries`) and a metric `context9_libraries`; the report names the value to set.
 - [ ] **Step 5: Run** `cargo test --test ondemand_caps && cargo test --workspace` — Expected: PASS. Update PLAN §5's table with the measured figures.
@@ -636,7 +636,7 @@ Clears the od "no-go for anything reachable from outside" verdict (or says exact
 - [ ] **Step 1: Tick the ledger.** `docs/m5/REVIEW-LEDGER.md` lists every row of the table in this plan with the commit that fixed it or the accepted-risk entry; a test `tests/ledger.rs` (`every_open_item_is_closed_or_accepted`) reads the file and fails on an empty "Fixed in" cell.
 - [ ] **Step 2: Docs.** CONTRACT (authentication, limits, caching headers, `X-Context9-Degraded`, 401 on a bad key, submissions endpoint), QUICKSTART (running behind a proxy, GitHub token, operator ids, submissions and moderation, backups), PLAN (statuses; T31–T37 marked done with the numbers from `COSTS.md`), `.env.example` (every new setting with its default and a comment).
 - [ ] **Step 3: Final verification.** `cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && npm run types:check && npm run check && npm run build && deploy/check-compose.sh` — Expected: all green, test count at or above the baseline plus the new tests.
-- [ ] **Step 4: Clean up.** Delete the scratch under `/tmp/context9-m5-*` that you created (target, rehearsal data, capacity runs) after copying the report artefacts that are cited into `docs/`; stop and remove the rehearsal and test containers; list what you deleted and what you kept.
+- [ ] **Step 4: Clean up.** Delete the scratch under `$SCRATCH/context9-m5-*` that you created (target, rehearsal data, capacity runs) after copying the report artefacts that are cited into `docs/`; stop and remove the rehearsal and test containers; list what you deleted and what you kept.
 - [ ] **Step 5: Commit** `docs: milestone 5 done and deploy-ready, with the owner's go-live checklist`. Do not push, tag or open a PR.
 
 **Done when:** the verification command passes, `docs/m5/SUMMARY.md` lists each T31–T37 done-when and the evidence, and `GO-LIVE.md` is the only place a cloud account, a domain or a secret from outside is mentioned as a to-do.

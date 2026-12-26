@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-root=${SEED_DATA_DIR:-/tmp/context9-m6-seed}
+root=${SEED_DATA_DIR:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m6-seed}
 data=$root/rehearsal
 models=$root/ollama-models
 logs=$data/logs
@@ -58,8 +58,8 @@ export LIBRARY_CAP=30 SEED_RESERVE=5 SEED_MAX_INFLIGHT=2
 cargo build --quiet --bin context9-server
 bin=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)/debug/context9-server
 
-if [ ! -d "$models/manifests" ] && [ -d /tmp/context9-m6-eval/ollama/models ]; then
-    cp -R /tmp/context9-m6-eval/ollama/models/. "$models"
+if [ ! -d "$models/manifests" ] && [ -d "${SCRATCH:-${TMPDIR:-/tmp}}/context9-m6-eval/ollama/models" ]; then
+    cp -R "${SCRATCH:-${TMPDIR:-/tmp}}/context9-m6-eval/ollama/models/." "$models"
 fi
 OLLAMA_HOST=127.0.0.1:$ollama_port OLLAMA_MODELS=$models OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 \
     nohup "$ollama_bin" serve >"$logs/ollama.log" 2>&1 &

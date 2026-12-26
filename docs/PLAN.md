@@ -6,7 +6,7 @@ Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready
 
 ## 0. Findings this plan rests on
 
-### 0.1 Context7 contract (read from `upstash/context7`, clone at `/tmp/context9-ref`)
+### 0.1 Context7 contract (read from `upstash/context7`, clone at `$SCRATCH/context9-ref`)
 
 - The open-source part is clients only. `packages/mcp` is a thin MCP server; every tool calls the hosted API. **The API base URL is overridable (`CONTEXT7_API_URL`, default `https://context7.com/api`), so the unmodified upstream MCP server and CLI will work against context9 if we serve the same `/v2` routes.** That is our conformance test and a free fallback client.
 - MCP tools that matter (the "drop-in" surface). Same names, argument names, annotations (`readOnlyHint`, `idempotentHint`, `openWorldHint`):
@@ -163,7 +163,7 @@ Levers: response cache keyed on (library, version, query hash) behind a free CDN
 
 ## 6. Task breakdown
 
-Each task is sized for one implementing agent. Conventions for every task: follow `AGENTS.md` conventions of the `origin` app (read the matching bundled Laravel Rust doc first), write tests with `#[laravel::test]`, run `cargo fmt`, `cargo clippy --all-targets`, `cargo test`, scratch/target dirs under `/tmp/context9-*`, and run the ai-slop-cleaner pass on touched files. "Deps" are the tasks that must be merged first.
+Each task is sized for one implementing agent. Conventions for every task: follow `AGENTS.md` conventions of the `origin` app (read the matching bundled Laravel Rust doc first), write tests with `#[laravel::test]`, run `cargo fmt`, `cargo clippy --all-targets`, `cargo test`, scratch/target dirs under `$SCRATCH/context9-*`, and run the ai-slop-cleaner pass on touched files. "Deps" are the tasks that must be merged first.
 
 ### M1: first usable
 

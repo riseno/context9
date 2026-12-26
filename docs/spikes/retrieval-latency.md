@@ -2,7 +2,7 @@
 
 `bench_100k` in `tests/retrieval.rs` (`cargo test --test retrieval bench_100k -- --ignored --nocapture`) seeds one version with 100,000 snippets (random 768-d embeddings, three-word texts from a 40-word vocabulary), runs `query_context` 200 times over five queries, and logs one plan through `auto_explain` (`docker compose logs postgres`). One version holding every snippet is the worst case for the exact vector scan, which reads every embedding of the served generation.
 
-Setup, 2026-12-23: Apple M5 Pro, Docker Desktop (18 CPUs, 8 GB), `pgvector/pgvector:pg17` with default settings and its data on the T9 drive, embeddings faked (no model time).
+Setup, 2026-12-23: Apple M5 Pro, Docker Desktop (18 CPUs, 8 GB), `pgvector/pgvector:pg17` with default settings and its data on an external drive, embeddings faked (no model time).
 
 | Run | p50 | p95 | max |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Findings:
 
 ## M4: HNSW measured, not added (Task 16, 2026-12-24)
 
-Setup: Apple M5 Pro, Docker Desktop (18 CPUs, 8 GB), `pgvector/pgvector:pg17` with pgvector 1.0.0, whose `hnsw.iterative_scan` is `off`, `relaxed_order` or `strict_order` (the default since 1.0; `hnsw.max_scan_tuples` 20,000, `hnsw.ef_search` 40). The index is `USING hnsw (embedding vector_cosine_ops)` with the defaults (m 16, ef_construction 64), built with `maintenance_work_mem` 256 MB and no parallel workers: a 1 GB build ran the Docker VM out of memory, and parallel workers need more than Docker's 64 MB `/dev/shm`. The machine was never idle: the demo stack's indexing ran beside every run, with a load average up to 33.
+Setup: Apple M5 Pro, Docker Desktop (18 CPUs, 8 GB), `pgvector/pgvector:pg17` with pgvector 1.0.0, whose `hnsw.iterative_scan` is `off`, `relaxed_order` or `strict_order` (the default since 1.0; `hnsw.max_scan_tuples` 20,000, `hnsw.ef_search` 40). The index is `USING hnsw (embedding vector_cosine_ops)` with the defaults (m 16, ef_construction 64), built with `maintenance_work_mem` 256 MB and no parallel workers: a 1 GB build ran the Docker VM out of memory, and parallel workers need more than Docker's 64 MB `/dev/shm`. The machine was never idle: another stack's indexing ran beside every run, with a load average up to 33.
 
 `bench_100k_hnsw` (`tests/retrieval.rs`, ignored; `BENCH_SNIPPETS` sets the size) seeds the bench's version, takes the exact 50 nearest to five axis vectors, times the 200 `query_context` calls, builds the index, takes the 50 nearest again and times again. The 300k row comes from the same seeding and queries run by hand in `psql` (the harness wraps a test in a transaction, and its 300k run outlived the two hours a background job gets); the 100k `psql` row repeats them on the same container for a slope measured one way.
 

@@ -1,6 +1,6 @@
 # The release rehearsal, 2026-12-26
 
-`scripts/release-rehearsal.sh` follows `docs/RELEASING.md` and runs the `run:` blocks of `.github/workflows/release.yml`, read out of those two files, in throwaway clones under `/tmp/context9-m6-release`. The only remote there is a bare repository in the same directory, and `gh` is a stub that records its arguments. **Nothing published, nothing pushed to GitHub.** The real repository got no tag and no remote.
+`scripts/release-rehearsal.sh` follows `docs/RELEASING.md` and runs the `run:` blocks of `.github/workflows/release.yml`, read out of those two files, in throwaway clones under `$SCRATCH/context9-m6-release`. The only remote there is a bare repository in the same directory, and `gh` is a stub that records its arguments. **Nothing published, nothing pushed to GitHub.** The real repository got no tag and no remote.
 
 Run as its five phases (`setup`, `verify`, `build`, `tag`, `stops`); after the review fixes to steps 5 to 9 and 12, every phase but `verify` was run again (`verify`'s output is from the run before them). `DATABASE_URL` pointed at the test Postgres and `REHEARSAL_SEED_TARGET` at a copy of a warm cargo cache. The clone's version was set to `0.1.0-rehearsal`, because the release check wants the tag to be the version.
 
@@ -23,11 +23,11 @@ Run as its five phases (`setup`, `verify`, `build`, `tag`, `stops`); after the r
 ```
 5565ec7 chore: version 0.1.0-rehearsal for the rehearsal
 2ce5ac5 docs(release): tag only the dry-run commit, and keep the worker's shell and runs intact
-origin	/tmp/context9-m6-release/origin.git (fetch)
-origin	/tmp/context9-m6-release/origin.git (push)
+origin	$SCRATCH/context9-m6-release/origin.git (fetch)
+origin	$SCRATCH/context9-m6-release/origin.git (push)
 
 --- RELEASING step 1
-$ mkdir /tmp/context9-m6-release/out && grep -m1 '^version' Cargo.toml
+$ mkdir $SCRATCH/context9-m6-release/out && grep -m1 '^version' Cargo.toml
 version = "0.1.0-rehearsal"
 [exit 0]
 
@@ -42,7 +42,7 @@ ok v0.1.0-rehearsal
 [exit 0]
 
 --- RELEASING step 4
-$ scripts/release-notes.sh '' v0.1.0-rehearsal > /tmp/context9-m6-release/out/notes.md && awk '{ print } length > 300 { long = 1 } $0 == "## v0.1.0-rehearsal" { head = 1 } END { exit long || !head }' /tmp/context9-m6-release/out/notes.md
+$ scripts/release-notes.sh '' v0.1.0-rehearsal > $SCRATCH/context9-m6-release/out/notes.md && awk '{ print } length > 300 { long = 1 } $0 == "## v0.1.0-rehearsal" { head = 1 } END { exit long || !head }' $SCRATCH/context9-m6-release/out/notes.md
 ## v0.1.0-rehearsal
 
 [... 257 commit lines left out ...]
@@ -78,11 +78,11 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 --- output
 [...]
-    Checking context9-parser v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/context9-parser)
-    Checking context9-core v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/context9-core)
-    Checking laravel-crawler v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/laravel-crawler)
-   Compiling context9 v0.1.0-rehearsal (/tmp/context9-m6-release/ci)
-    Checking context9-cli v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/context9-cli)
+    Checking context9-parser v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/context9-parser)
+    Checking context9-core v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/context9-core)
+    Checking laravel-crawler v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/laravel-crawler)
+   Compiling context9 v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci)
+    Checking context9-cli v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/context9-cli)
     Finished `dev` profile [unoptimized] target(s) in 19.44s
 [exit 0]
 
@@ -137,8 +137,8 @@ cargo build --release --locked --target "$TARGET" -p context9 -p context9-cli
 --- output
 [...]
    Compiling mimalloc v0.1.52
-   Compiling laravel-crawler v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/laravel-crawler)
-   Compiling context9-cli v0.1.0-rehearsal (/tmp/context9-m6-release/ci/crates/context9-cli)
+   Compiling laravel-crawler v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/laravel-crawler)
+   Compiling context9-cli v0.1.0-rehearsal ($SCRATCH/context9-m6-release/ci/crates/context9-cli)
     Finished `release` profile [optimized] target(s) in 3m 24s
 [exit 0]
 
@@ -176,13 +176,13 @@ context9-v0.1.0-rehearsal-aarch64-apple-darwin/public/favicon.ico
 context9-v0.1.0-rehearsal-aarch64-apple-darwin/public/robots.txt
 
 --- RELEASING step 6 (one tarball)
-$ (cd /tmp/context9-m6-release/out/dry/dist && [ "$(ls *.tar.gz | wc -l)" -eq 1 ] && shasum -a 256 -c SHA256SUMS && tar -xzf context9-v0.1.0-rehearsal-aarch64-apple-darwin.tar.gz && cd context9-v0.1.0-rehearsal-aarch64-apple-darwin && ./context9-server list > /dev/null && echo 'binary ok')
+$ (cd $SCRATCH/context9-m6-release/out/dry/dist && [ "$(ls *.tar.gz | wc -l)" -eq 1 ] && shasum -a 256 -c SHA256SUMS && tar -xzf context9-v0.1.0-rehearsal-aarch64-apple-darwin.tar.gz && cd context9-v0.1.0-rehearsal-aarch64-apple-darwin && ./context9-server list > /dev/null && echo 'binary ok')
 context9-v0.1.0-rehearsal-aarch64-apple-darwin.tar.gz: OK
 binary ok
 [exit 0]
 
 --- RELEASING step 7
-$ cat /tmp/context9-m6-release/out/notes.md && (cd /tmp/context9-m6-release/out/dry/dist && ls SHA256SUMS *.tar.gz)
+$ cat $SCRATCH/context9-m6-release/out/notes.md && (cd $SCRATCH/context9-m6-release/out/dry/dist && ls SHA256SUMS *.tar.gz)
 ## v0.1.0-rehearsal
 
 [... 257 commit lines left out ...]
@@ -199,13 +199,13 @@ The push goes to the bare repository. `is not a commit!` is git's note on clonin
 
 ```
 --- RELEASING step 8, the dry run was of another commit
-$ [ "$(git rev-parse HEAD)" = "$(gh run view "$(cat /tmp/context9-m6-release/out/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh v0.1.0-rehearsal && git tag -a v0.1.0-rehearsal -m v0.1.0-rehearsal && git push origin v0.1.0-rehearsal
+$ [ "$(git rev-parse HEAD)" = "$(gh run view "$(cat $SCRATCH/context9-m6-release/out/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh v0.1.0-rehearsal && git tag -a v0.1.0-rehearsal -m v0.1.0-rehearsal && git push origin v0.1.0-rehearsal
 [exit 1, no tag here or in the origin]
 
 --- RELEASING step 8
-$ [ "$(git rev-parse HEAD)" = "$(gh run view "$(cat /tmp/context9-m6-release/out/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh v0.1.0-rehearsal && git tag -a v0.1.0-rehearsal -m v0.1.0-rehearsal && git push origin v0.1.0-rehearsal
+$ [ "$(git rev-parse HEAD)" = "$(gh run view "$(cat $SCRATCH/context9-m6-release/out/run-id)" --json headSha --jq .headSha)" ] && scripts/release-check.sh v0.1.0-rehearsal && git tag -a v0.1.0-rehearsal -m v0.1.0-rehearsal && git push origin v0.1.0-rehearsal
 ok v0.1.0-rehearsal
-To /tmp/context9-m6-release/origin.git
+To $SCRATCH/context9-m6-release/origin.git
  * [new tag]         v0.1.0-rehearsal -> v0.1.0-rehearsal
 [exit 0]
 v0.1.0-rehearsal

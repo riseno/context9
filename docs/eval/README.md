@@ -17,7 +17,7 @@ scripts/eval-stack.sh index             # library:add --ref <tag> --sync for eac
 scripts/eval-stack.sh down              # stops both containers; the data stays
 ```
 
-Data lives under `EVAL_DATA_DIR` (default `/tmp/context9-eval-data`): `pg/`, `ollama/` (the model) and `ingest/` (scratch checkouts). `index` skips a library whose default version is finalized and re-indexes one whose last run failed, so it can be run again after an interruption; it then works the queue, which holds the versions a run started (zod's `v3`, from its `docs-v3` folder). A re-index of your own that should build those needs `queue:work --queue=indexing --stop-when-empty` after it.
+Data lives under `EVAL_DATA_DIR` (default `$SCRATCH/context9-eval-data`): `pg/`, `ollama/` (the model) and `ingest/` (scratch checkouts). `index` skips a library whose default version is finalized and re-indexes one whose last run failed, so it can be run again after an interruption; it then works the queue, which holds the versions a run started (zod's `v3`, from its `docs-v3` folder). A re-index of your own that should build those needs `queue:work --queue=indexing --stop-when-empty` after it.
 
 **Pinned tags.** Every library is indexed at a release tag, never a branch tip: reproducible numbers beat fresh docs. To move a library to a newer tag, change `ref`, re-index it (`library:remove`, then `index`), and start a new corpus version in `RESULTS.md`; a row compares only with rows of the same corpus version. The tags were the newest releases on 2026-12-23.
 
@@ -36,7 +36,7 @@ cargo run --bin context9-server -- eval:run --baseline eval/baseline.json --max-
 
 `--strict --baseline <report>` is the gate for a change that may cost nothing: it prints before and after rows in `RESULTS.md`'s format and exits 1 listing every metric but latency that is worse at all, overall, per split and per library, over the questions both reports scored. It also exits 1 when the reports share no question, when a question of the baseline was not scored (`only_in_baseline`; `--library` and `--split` filter the baseline too), when a query failed and when a question expects another number of sections than before. Questions only the new run scored are listed (`only_in_new`) and not compared, and a baseline without `answer_tokens` is said not to be compared on it.
 
-`scripts/eval-m6.sh [eval:run arguments]` does all of it on a second stack (`context9-m6-eval-pg` on 127.0.0.1:55492, `context9-m6-eval-ollama` on 55493, data in `/tmp/context9-m6-eval`): it restores a fresh `pg_dump` of the eval stack's database (reading only), migrates, runs `eval:check` and then `eval:run`, in about a minute once built. Every run replaces that database, so nothing indexed into it survives. If the eval stack is down the last dump is used, and with no dump the corpus is indexed there (about an hour).
+`scripts/eval-m6.sh [eval:run arguments]` does all of it on a second stack (`context9-m6-eval-pg` on 127.0.0.1:55492, `context9-m6-eval-ollama` on 55493, data in `$SCRATCH/context9-m6-eval`): it restores a fresh `pg_dump` of the eval stack's database (reading only), migrates, runs `eval:check` and then `eval:run`, in about a minute once built. Every run replaces that database, so nothing indexed into it survives. If the eval stack is down the last dump is used, and with no dump the corpus is indexed there (about an hour).
 
 ```shell
 scripts/eval-m6.sh --strict --baseline eval/runs/m6-before.json --out eval/runs/m6-taskN.json

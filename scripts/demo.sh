@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The M3 demo (docs/DEMO.md): starts Postgres and Ollama with Docker Compose, indexes
+# The demo (docs/QUICKSTART.md, "Try it locally"): starts Postgres and Ollama with Docker
+# Compose, indexes
 # pallets/itsdangerous at its default branch and at tag 2.1.2, asks it through MCP with an exact
 # version, a range and no version, shows a refresh that finds nothing to do, runs the upstream
 # Context7 MCP client against the API, asks that client for markupsafe, which nobody added, until
