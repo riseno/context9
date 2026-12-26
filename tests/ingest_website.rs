@@ -858,6 +858,45 @@ async fn an_on_demand_library_never_crawls_a_site(app: Application) -> laravel::
     Ok(())
 }
 
+fn no_site_pages() -> Application {
+    capped("DOCS_SITE_MAX_PAGES", "0")
+}
+
+#[laravel::test(app = no_site_pages)]
+async fn a_page_budget_of_zero_crawls_no_site(app: Application) -> laravel::Result<()> {
+    let http = five_pages();
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    assert_not_requested(&http);
+    assert_eq!(paths().await?.len(), 4);
+    Ok(())
+}
+
+/// A first run that took no site (here: on demand, as with `DOCS_SITE_MAX_PAGES=0`) does not
+/// keep a later `library:reindex` of the same commit from taking it.
+#[laravel::test]
+async fn a_reindex_of_the_same_commit_adds_the_site(app: Application) -> laravel::Result<()> {
+    let _http = five_pages();
+    let repo = thin_repo();
+    index_repo(&app, &repo, LibraryOrigin::OnDemand).await?;
+    assert_eq!(site_paths().await?, [""; 0]);
+    let mut library = Library::query().first_or_fail().await?;
+    update!(library {
+        origin: LibraryOrigin::Operator
+    })
+    .await?;
+
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+
+    assert_eq!(site_paths().await?.len(), 5);
+    Ok(())
+}
+
 /// The git docs are indexed, no page of the site is, and the run says why.
 async fn only_git_docs_and_a_warning(version: &LibraryVersion, about: &str) -> laravel::Result<()> {
     assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
