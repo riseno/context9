@@ -209,6 +209,22 @@ a failing migration: exit non-zero, as Cloud needs
 
 `npm audit`, which no gate runs, reports two advisories in the lockfile's npm packages: `es-toolkit` 1.52.0 (high) and `semver` (moderate). Neither is changed here.
 
+## Review fixes
+
+The final review (Task 28) asked for these before the owner acts. Accepted follow-ups are in [REVIEW-LEDGER.md](REVIEW-LEDGER.md).
+
+| Finding | Fix | Test |
+| --- | --- | --- |
+| LAUNCH step 1 would merge as the employer address, onto a local `main` far behind `origin/main` | the author decision comes first; `main` is fast-forwarded; the merge's addresses are checked before the push | none: an owner's list |
+| Docs sites are crawled for the seed list by default, unmeasured, and LAUNCH did not say so | LAUNCH step 7 is a decision, with `DOCS_SITE_MAX_PAGES=0` and how to turn sites on later | `ingest_website::a_page_budget_of_zero_crawls_no_site`, `a_reindex_of_the_same_commit_adds_the_site` |
+| `typescript`'s `docsUrl` is the site of a CC-BY-4.0 repository left out on licence | removed by `seed/overrides.json` and from `seed/libraries.json`; no other `docsUrl` is the site of a repository the list rejected | `seed_list::typescript_has_no_docs_site` |
+| LAUNCH step 7's check could not fail | the seeder's dry run and the count of libraries must add up to 260 | none: an owner's list |
+| LAUNCH step 5 did not say what versioned folders take out of `latest` | warned, with the query for the runs' warnings | none: an owner's list |
+| GO-PUBLIC's tier names contradicted `/sponsors`; its funding email step broke CI; its history scan saw one branch | the names of `/sponsors`; the `public-scan.allow` line; `--repo` with the remote's URL | none: an owner's list |
+| The public scan missed Windows and `/home/<user>/` paths, JSON-escaped ones too | three patterns | `public_tree::the_scan_catches_each_form` |
+| `npm audit`: `es-toolkit` and `semver` | lockfile only: 1.54.0 and 7.8.6; `npm audit` reports 0 | `npm run types:check`, `check`, `build` |
+| `scripts/check-deploy-step.sh` named M5's container and port | `CONTEXT9_PG_CONTAINER`, `CONTEXT9_PG_PORT` | run against the M6 test Postgres |
+
 ## Scratch
 
 Cleanup: see the final report.
