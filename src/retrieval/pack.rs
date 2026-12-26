@@ -1,38 +1,42 @@
 use std::collections::HashSet;
 
-use context9_core::{ContextSnippet, SNIPPET_SEPARATOR, format_context};
+use context9_core::{ContextSnippet, format_context};
 use context9_parser::{count_tokens, truncate_to_tokens};
 
 /// Keeps snippets in rank order while the text [`format_context`] makes of them fits
 /// `token_budget`, skipping repeated content. The first snippet is always kept, cut to the budget
 /// if it is larger.
 pub fn pack(ranked: Vec<ContextSnippet>, token_budget: u32) -> Vec<ContextSnippet> {
-    let separator = count_tokens(SNIPPET_SEPARATOR);
     let mut seen = HashSet::new();
-    let mut used = 0;
     let mut packed = Vec::new();
     for mut snippet in ranked {
         let first = packed.is_empty();
         if first {
             cut(&mut snippet, token_budget);
         }
-        let cost = rendered_tokens(&snippet) + if first { 0 } else { separator };
-        if (first || used + cost <= token_budget) && seen.insert(snippet.content.clone()) {
-            used += cost;
-            packed.push(snippet);
+        let content = snippet.content.clone();
+        if seen.contains(&content) {
+            continue;
+        }
+        // Rendered together, as a section's heading and source line are sent once.
+        packed.push(snippet);
+        if !first && rendered_tokens(&packed) > token_budget {
+            packed.pop();
+        } else {
+            seen.insert(content);
         }
     }
     packed
 }
 
-fn rendered_tokens(snippet: &ContextSnippet) -> u32 {
-    count_tokens(&format_context(std::slice::from_ref(snippet), None))
+fn rendered_tokens(snippets: &[ContextSnippet]) -> u32 {
+    count_tokens(&format_context(snippets, None))
 }
 
 /// Shortens the code and content until the snippet renders within `budget`. Its title, source and
 /// description stay whole: the parsers bound them well under the smallest budget.
 fn cut(snippet: &mut ContextSnippet, budget: u32) {
-    let whole = rendered_tokens(snippet);
+    let whole = rendered_tokens(std::slice::from_ref(snippet));
     if whole <= budget {
         return;
     }
@@ -45,7 +49,7 @@ fn cut(snippet: &mut ContextSnippet, budget: u32) {
             .take()
             .map(|code| truncate_to_tokens(&code, keep).to_owned());
         // A fence grows with the backtick runs in its code, so one cut may not be enough.
-        let over = rendered_tokens(snippet).saturating_sub(budget);
+        let over = rendered_tokens(std::slice::from_ref(snippet)).saturating_sub(budget);
         if over == 0 || keep == 0 {
             break;
         }

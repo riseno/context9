@@ -326,6 +326,20 @@ fn pack_respects_budget_and_keeps_one() {
 }
 
 #[test]
+fn pack_charges_a_sections_heading_once() {
+    let prose = ranked(100, &"p".repeat(400));
+    let code = ContextSnippet {
+        kind: "code".into(),
+        code: Some("c".repeat(400)),
+        ..ranked(100, &"c".repeat(400))
+    };
+    let both = vec![prose, code];
+    let budget = rendered(&both);
+
+    assert_eq!(retrieval::pack(both, budget).len(), 2);
+}
+
+#[test]
 fn a_single_snippet_over_the_budget_is_cut_not_dropped() {
     let prose = ranked(250_000, &"x".repeat(1_000_000));
     let code = ContextSnippet {

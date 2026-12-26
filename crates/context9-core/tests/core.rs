@@ -96,12 +96,14 @@ fn snippet(kind: &str, description: &str) -> ContextSnippet {
 #[test]
 fn context_text_matches_contract() {
     let source = "Source: https://github.com/acme/demo/blob/abc/docs/routing.md#routing";
-    let code = format!("### Routing\n\n{source}\n\nDefine a route.\n\n```rust\nroute.get(\"/\", home);\n```");
-    let info = format!("### Routing\n\n{source}\n\nRoutes map paths to handlers.");
+    let source_block = format!("### Routing\n\n{source}");
+    let info = format!("{source_block}\n\nRoutes map paths to handlers.");
 
     assert_eq!(
         format_context(&[snippet("code", "Define a route."), snippet("info", "")], None),
-        format!("{code}\n\n--------------------------------\n\n{info}")
+        format!(
+            "{source_block}\n\nRoutes map paths to handlers.\n\nDefine a route.\n\n```rust\nroute.get(\"/\", home);\n```"
+        )
     );
     assert_eq!(
         format_context(&[snippet("info", "")], Some("version v9 is not indexed; showing v1")),

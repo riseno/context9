@@ -5,8 +5,8 @@ pub const NOT_FOUND_TEXT: &str =
 const NO_LIBRARIES_TEXT: &str = "No documentation libraries found matching your query.";
 
 const RESULT_SEPARATOR: &str = "\n----------\n";
-/// Between two snippets of [`format_context`].
-pub const SNIPPET_SEPARATOR: &str = "\n\n--------------------------------\n\n";
+/// Between two sections of [`format_context`].
+const SNIPPET_SEPARATOR: &str = "\n\n--------------------------------\n\n";
 
 /// The `resolve-library-id` text: one block of `- Key: value` lines per library.
 pub fn format_search_results(results: &[SearchResult]) -> String {
@@ -55,11 +55,22 @@ pub fn reputation(trust_score: Option<f64>) -> &'static str {
     }
 }
 
-/// The `query-docs` text: snippets in rank order, after the version note if there is one.
+/// The `query-docs` text, after the version note if there is one: one block per section (a source
+/// URL and a title), its prose before its code, in the order of each section's first snippet.
 pub fn format_context(snippets: &[ContextSnippet], note: Option<&str>) -> String {
-    let body = snippets
-        .iter()
-        .map(format_snippet)
+    let mut sections: Vec<Vec<&ContextSnippet>> = Vec::new();
+    for snippet in snippets {
+        let same = |section: &&mut Vec<&ContextSnippet>| {
+            section[0].source_url == snippet.source_url && section[0].title == snippet.title
+        };
+        match sections.iter_mut().find(same) {
+            Some(section) => section.push(snippet),
+            None => sections.push(vec![snippet]),
+        }
+    }
+    let body = sections
+        .into_iter()
+        .map(format_section)
         .collect::<Vec<_>>()
         .join(SNIPPET_SEPARATOR);
     match note {
@@ -68,21 +79,25 @@ pub fn format_context(snippets: &[ContextSnippet], note: Option<&str>) -> String
     }
 }
 
-fn format_snippet(snippet: &ContextSnippet) -> String {
-    let mut text = format!("### {}\n\nSource: {}\n\n", snippet.title, snippet.source_url);
-    match &snippet.code {
-        Some(code) => {
-            if !snippet.description.is_empty() {
-                text.push_str(&snippet.description);
-                text.push_str("\n\n");
-            }
-            let language = snippet.language.as_deref().unwrap_or_default();
-            // A fence longer than any backtick run in the code, so a ``` line inside doesn't close it.
-            let longest_run = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-            let fence = "`".repeat(longest_run.max(2) + 1);
-            text.push_str(&format!("{fence}{language}\n{code}\n{fence}"));
+fn format_section(mut snippets: Vec<&ContextSnippet>) -> String {
+    snippets.sort_by_key(|snippet| snippet.code.is_some());
+    let mut parts = vec![
+        format!("### {}", snippets[0].title),
+        format!("Source: {}", snippets[0].source_url),
+    ];
+    for snippet in snippets {
+        let Some(code) = &snippet.code else {
+            parts.push(snippet.content.clone());
+            continue;
+        };
+        if !snippet.description.is_empty() {
+            parts.push(snippet.description.clone());
         }
-        None => text.push_str(&snippet.content),
+        let language = snippet.language.as_deref().unwrap_or_default();
+        // A fence longer than any backtick run in the code, so a ``` line inside doesn't close it.
+        let longest_run = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+        let fence = "`".repeat(longest_run.max(2) + 1);
+        parts.push(format!("{fence}{language}\n{code}\n{fence}"));
     }
-    text
+    parts.join("\n\n")
 }

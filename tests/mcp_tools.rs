@@ -77,7 +77,7 @@ async fn query_docs_returns_snippets_text(app: Application) -> laravel::Result<(
     let text = result["content"][0]["text"].as_str().expect("text");
     assert!(text.starts_with("### Routing"), "{text}");
     assert!(text.contains("```rust\nroute.get(\"/\", home);\n```"), "{text}");
-    assert!(text.contains("\n\n--------------------------------\n\n"), "{text}");
+    assert_eq!(text.matches("### ").count(), 1, "{text}");
     assert_eq!(result["isError"], false);
     Ok(())
 }

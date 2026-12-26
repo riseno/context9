@@ -82,6 +82,25 @@ async fn context_defaults_to_text(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test(app = every_snippet)]
+async fn the_text_answer_has_one_heading_per_section(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    seed_sections(3, 40).await?;
+
+    for (library, sections) in [("/acme/demo", 1), ("/acme/big", 3)] {
+        let response = app
+            .get(format!("/api/v2/context?libraryId={library}&query=routing"))
+            .await;
+
+        response.assert_ok();
+        let text = response.text();
+        let headings = text.lines().filter(|line| line.starts_with("### ")).count();
+        assert_eq!(headings, sections, "{text}");
+    }
+    Ok(())
+}
+
+#[laravel::test(app = every_snippet)]
 async fn context_json_matches_fixture_keys(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     seed_demo().await?;
