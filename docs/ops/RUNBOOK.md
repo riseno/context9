@@ -27,6 +27,30 @@ It exits non-zero and raises `backup_failed` when it fails ([RESTORE-DRILL.md](R
 - `EMBEDDINGS_API_KEY`: make the new OpenRouter key (with its credit limit) first, set it, redeploy, then delete the old key. Queries embedded during the swap fall back to full text, never to an error.
 - `GITHUB_TOKEN`, `GITHUB_CLIENT_SECRET`, `ALERT_WEBHOOK_URL`, the bucket's keys: the same order. A GitHub OAuth secret change signs nobody out.
 
+### Seeding
+
+The owner runs this against production; it was not run while it was built (only in `tests/seed_command.rs`, with GitHub faked and runs left queued). Both queue workers must be up and `GITHUB_TOKEN` set. In the Commands tab, first:
+
+```
+context9-server library:seed --dry-run
+```
+
+It asks GitHub about every entry it would add and changes nothing. Then:
+
+```
+context9-server library:seed
+```
+
+It adds the entries of `seed/libraries.json` in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held. The whole list takes hours. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. `--limit 25` adds 25 and returns.
+
+`failed: …` names why an entry was not added (not found, private, archived, a licence not indexed); those are not stored, and are asked about again next time. `deferred: …` is a GitHub call that failed (a rate limit, a 5xx): run again later. A run that ended in an error is listed with it and queued again only with `--retry-failed`. A taken-down or disallowed repository is skipped. Then:
+
+```
+context9-server library:seed --report
+```
+
+gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `withdrawn`) from the database alone, then the failed runs and the thin libraries (fewer than 10 snippets, or only the README and examples). A `waiting` entry was not added: `--dry-run` says why.
+
 **Handle a takedown.** [TAKEDOWN.md](../TAKEDOWN.md) is what the owner is told. As an operator, signed in with GitHub, find the library in `/admin/queue` or its page and use "Take down", with the reason and who asked. It withdraws the library at once (its documents are deleted, its versions answer the takedown reason) and records its ID and repository URL so no lookup, submission or run adds it again. In the rehearsal, with a cached answer for a library, the next request after the takedown was a `404`, not the cached answer, and answers carry `Cache-Control: private, max-age=300`, which no shared cache keeps (the rehearsal applied the takedown's rows by SQL, as its page needs a GitHub session: the route itself is tested in `tests/moderation.rs`). Reports from `POST /api/v2/reports` wait in the same queue.
 
 **Lift an on-demand library's caps.** A served on-demand library whose runs fail with `over the limit of …` (`ONDEMAND_MAX_*`) is taken over with `context9-server library:adopt /owner/name` in the Commands tab: it becomes the operator's, under the `INGEST_MAX_*` caps, and a run of its default version is queued (`--sync` runs it in the command instead). Its other versions use those caps from their next run. It refuses a disallowed or taken-down library and one whose licence context9 does not index; a library withdrawn by a cap on its first run is disallowed, so it needs `library:remove` and then `library:add`.

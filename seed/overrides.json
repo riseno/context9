@@ -3,13 +3,15 @@
     "repo": "laravel/docs",
     "license": "MIT",
     "stars": 3525,
-    "note": "Docs of laravel/framework, which keeps none. library:seed must title it Laravel for the package name to resolve here."
+    "title": "Laravel",
+    "note": "Docs of laravel/framework, which keeps none."
   },
   "nestjs/nest": {
     "repo": "nestjs/docs.nestjs.com",
     "license": "MIT",
     "stars": 1375,
-    "note": "Docs of nestjs/nest, which keeps none. library:seed must title it NestJS for the package name to resolve here."
+    "title": "NestJS",
+    "note": "Docs of nestjs/nest, which keeps none."
   },
   "clap-rs/clap": { "docsUrl": "https://docs.rs/clap/latest/clap/" },
   "transact-rs/sqlx": { "docsUrl": "https://docs.rs/sqlx/latest/sqlx/" },

@@ -28,6 +28,9 @@ pub struct SeedList {
 pub struct Entry {
     /// `owner/name` on GitHub, lowercase.
     pub repo: String,
+    /// The library's title, where the repository's name would not name it (`laravel/docs`). A
+    /// `projectTitle` in the repository's `context9.json` still wins once a run reads it.
+    pub title: Option<String>,
     pub registries: Vec<Ranked>,
     pub docs_url: Option<String>,
     /// SPDX identifier.

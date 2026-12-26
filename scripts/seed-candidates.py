@@ -417,7 +417,7 @@ def choose(shortlists, excluded):
 
 def load_overrides(seed):
     """Hand corrections by repository: `docsUrl` (null: none), or another `repo` that holds the docs,
-    with its `license`, `stars` and a `note`."""
+    with its `license`, `stars`, a `title` for `library:seed` to give it and a `note`."""
     return json.loads((seed / "overrides.json").read_text())
 
 
@@ -483,8 +483,8 @@ def self_check():
     assert docs_url("https://pkg.go.dev/github.com/a/b") == "https://pkg.go.dev/github.com/a/b/"
     assert docs_url("https://a.dev/index.html") == "https://a.dev/index.html"
     moved = entry([{**dict(registry="npm", package="p", rank=1, repo="a/b", license="MIT", stars=1000),
-                    "docsUrl": "https://old.dev/"}], {"a/b": {"repo": "a/docs"}})
-    assert moved["repo"] == "a/docs" and "docsUrl" not in moved
+                    "docsUrl": "https://old.dev/"}], {"a/b": {"repo": "a/docs", "title": "B"}})
+    assert moved["repo"] == "a/docs" and moved["title"] == "B" and "docsUrl" not in moved
     assert [c["name"] for c in merge([{"name": "a"}, {"name": "b"}], [{"name": "c"}, {"name": "a"}])] == ["a", "c", "b"]
     row = lambda registry, n: {"registry": registry, "package": f"p{n}", "rank": n, "repo": f"{registry}/{n}"}
     lists = {r: [row(r, n) for n in range(1, q + 4)] for r, q in QUOTAS.items()}

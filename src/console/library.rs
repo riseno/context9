@@ -7,7 +7,7 @@ use laravel::workflow::Started;
 
 use crate::config::embeddings::Embeddings;
 use crate::ingest::license;
-use crate::ingest::register::{self, RegisterError, Registered};
+use crate::ingest::register::{self, Named, RegisterError, Registered};
 use crate::ingest::repo_config;
 use crate::ingest::versions::{self, VersionError};
 use crate::models::{
@@ -50,8 +50,12 @@ pub async fn add(
             })
         })
         .transpose()?;
-    let Registered { mut library, version } =
-        match register::register(kind, &target, git_ref.as_deref(), url.as_deref()).await {
+    let named = Named {
+        docs_url: docs_url.map(String::from),
+        ..Named::default()
+    };
+    let Registered { library, version } =
+        match register::register_named(kind, &target, git_ref.as_deref(), url.as_deref(), named).await {
             Ok(registered) => registered,
             Err(RegisterError::Exists(slug)) => {
                 return Err(laravel::Error::msg(format!(
@@ -61,12 +65,6 @@ pub async fn add(
             Err(RegisterError::Other(error)) => return Err(error),
             Err(invalid) => return Err(laravel::Error::msg(invalid.to_string())),
         };
-    if let Some(url) = docs_url {
-        update!(library {
-            docs_url: Some(String::from(url))
-        })
-        .await?;
-    }
     console.info(format!("Added {}.", library.slug));
     index(IndexLibraryVersion::new(version.id), &library, sync, console).await
 }

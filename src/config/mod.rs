@@ -11,4 +11,5 @@ pub mod ondemand;
 pub mod production;
 pub mod refresh;
 pub mod retrieval;
+pub mod seed;
 pub mod services;

@@ -185,3 +185,12 @@ fn the_committed_list_is_valid() {
     ];
     assert_eq!(list::check(&list, expect(300, &quotas)), []);
 }
+
+#[test]
+fn the_docs_repositories_are_titled_after_their_libraries() {
+    let list = list::parse(&read("seed/libraries.json")).expect("the list parses");
+    for (repo, title) in [("laravel/docs", "Laravel"), ("nestjs/docs.nestjs.com", "NestJS")] {
+        let entry = list.entries.iter().find(|entry| entry.repo == repo).expect(repo);
+        assert_eq!(entry.title.as_deref(), Some(title), "{repo}");
+    }
+}

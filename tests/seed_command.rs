@@ -1,0 +1,496 @@
+mod support;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use app::ingest::register;
+use app::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, Takedown, VersionState};
+use app::seed::Throttle;
+use async_trait::async_trait;
+use laravel::db;
+use laravel::http::client::{self, HttpFake, Request};
+use laravel::model::{create, update};
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+/// Starts stay in the `jobs` table, so a queued run is counted and never run.
+fn app_with(envs: &[(&str, &str)]) -> Application {
+    app::testing::configure()
+        .with_envs([("QUEUE_CONNECTION", "database"), ("GITHUB_TOKEN", "test-token")])
+        .with_envs(envs.iter().copied())
+        .create()
+}
+
+fn seeding() -> Application {
+    app_with(&[("LIBRARY_CAP", "0")])
+}
+
+fn capped() -> Application {
+    app_with(&[("LIBRARY_CAP", "10")])
+}
+
+/// What the repository's name says GitHub answers about it.
+fn github() -> HttpFake {
+    client::fake().with("api.github.com/repos/*", |request: &Request| {
+        let name = request.url().rsplit('/').next().unwrap_or_default().to_owned();
+        match name.as_str() {
+            "limited" => client::response().status(403),
+            "gone" => client::response().status(404),
+            _ => {
+                let spdx = if name == "unlicensed" {
+                    Value::Null
+                } else {
+                    json!("MIT")
+                };
+                client::response().header("content-type", "application/json").body(
+                    json!({
+                        "license": { "spdx_id": spdx },
+                        "stargazers_count": 2000,
+                        "archived": name == "archived",
+                        "private": name == "private",
+                    })
+                    .to_string(),
+                )
+            }
+        }
+    })
+}
+
+/// A worker that finishes the oldest run in flight each time the seeder waits for one.
+#[derive(Default)]
+struct Worker {
+    /// How many versions were in flight at each wait.
+    seen: Mutex<Vec<usize>>,
+}
+
+#[async_trait]
+impl Throttle for Worker {
+    async fn wait(&self) {
+        let flying = in_flight().await;
+        self.seen.lock().unwrap().push(flying.len());
+        let mut oldest = flying.into_iter().next().expect("a run to wait for");
+        update!(oldest {
+            state: VersionState::Finalized,
+            generation: 1
+        })
+        .await
+        .unwrap();
+    }
+}
+
+fn worker(app: &Application) -> Arc<Worker> {
+    let worker = Arc::new(Worker::default());
+    app.swap_as(Arc::clone(&worker) as Arc<dyn Throttle>);
+    worker
+}
+
+async fn in_flight() -> Vec<LibraryVersion> {
+    LibraryVersion::query()
+        .filter(LibraryVersion::state.is_in([VersionState::Queued, VersionState::Indexing]))
+        .order_by(LibraryVersion::id)
+        .get()
+        .await
+        .unwrap()
+}
+
+/// A seed list of `acme/<name>` entries, in a file of its own.
+struct List(PathBuf);
+
+impl List {
+    fn new(test: &str, names: &[&str]) -> List {
+        let entries: Vec<Value> = names
+            .iter()
+            .enumerate()
+            .map(|(place, name)| {
+                json!({
+                    "repo": format!("acme/{name}"),
+                    "registries": [{ "registry": "npm", "name": name, "rank": place + 1 }],
+                    "docsUrl": format!("https://{name}.test/"),
+                    "license": "MIT",
+                    "stars": 2000,
+                })
+            })
+            .collect();
+        let path = std::env::temp_dir().join(format!("context9-seed-{}-{test}.json", std::process::id()));
+        std::fs::write(
+            &path,
+            json!({ "generated": "2026-12-26", "entries": entries }).to_string(),
+        )
+        .unwrap();
+        List(path)
+    }
+
+    /// `library:seed` on this list.
+    fn command(&self, options: &str) -> String {
+        format!("library:seed --file {} {options}", self.0.display())
+    }
+}
+
+impl Drop for List {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+const SIX: [&str; 6] = ["a", "b", "c", "d", "e", "f"];
+const EIGHT: [&str; 8] = ["a", "b", "c", "d", "e", "f", "g", "h"];
+
+async fn slugs() -> laravel::Result<Vec<String>> {
+    let libraries = Library::query().order_by(Library::id).get().await?;
+    Ok(libraries.into_iter().map(|library| library.slug).collect())
+}
+
+fn acme(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| format!("/acme/{name}")).collect()
+}
+
+/// The operator's library with no run started for it.
+async fn unqueued(repo: &str) -> laravel::Result<()> {
+    register::register(LibraryKind::Git, repo, None, None)
+        .await
+        .map(drop)
+        .map_err(|error| laravel::Error::msg(error.to_string()))
+}
+
+async fn version_of(slug: &str) -> laravel::Result<LibraryVersion> {
+    let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
+    library.versions().first_or_fail().await
+}
+
+#[laravel::test(app = seeding)]
+async fn a_dry_run_changes_nothing(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    let worker = worker(&app);
+    let list = List::new("dry", &["a", "unlicensed", "c"]);
+
+    app.command(&list.command("--dry-run --max-inflight 1"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: would add")
+        .assert_output_contains("/acme/unlicensed: failed: licence none")
+        .assert_output_contains("2 would be added, 1 failed, 0 deferred");
+
+    assert_eq!(slugs().await?, Vec::<String>::new());
+    app.assert_database_count("jobs", 0).await;
+    assert!(worker.seen.lock().unwrap().is_empty());
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn entries_register_in_list_order_as_operator_libraries(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("order", &["b", "a"]);
+    let titled = std::fs::read_to_string(&list.0)?.replacen("\"stars\"", "\"title\":\"Bee\",\"stars\"", 1);
+    std::fs::write(&list.0, titled)?;
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("2 added, 0 failed, 0 deferred");
+
+    let added = Library::query().order_by(Library::id).get().await?;
+    let added: Vec<_> = added
+        .iter()
+        .map(|library| {
+            (
+                library.slug.as_str(),
+                library.title.as_str(),
+                library.docs_url.as_deref(),
+                library.origin,
+            )
+        })
+        .collect();
+    let operator = LibraryOrigin::Operator;
+    assert_eq!(
+        added,
+        [
+            ("/acme/b", "Bee", Some("https://b.test/"), operator),
+            ("/acme/a", "a", Some("https://a.test/"), operator),
+        ]
+    );
+    app.assert_database_count("jobs", 2).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_second_run_adds_nothing(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("twice", &["a", "b"]);
+    app.command(&list.command("")).await.assert_successful();
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: skipped (exists)")
+        .assert_output_contains("0 added");
+
+    assert_eq!(slugs().await?, acme(&["a", "b"]));
+    app.assert_database_count("jobs", 2).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn an_interrupted_run_resumes(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("resume", &SIX);
+
+    app.command(&list.command("--limit 3")).await.assert_successful();
+    assert_eq!(slugs().await?, acme(&SIX[..3]));
+
+    app.command(&list.command("--limit 3")).await.assert_successful();
+    assert_eq!(slugs().await?, acme(&SIX));
+    Ok(())
+}
+
+/// Interrupted between the registration and the queueing of its run.
+#[laravel::test(app = seeding)]
+async fn a_registration_left_without_a_run_is_queued_again(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    let worker = worker(&app);
+    let list = List::new("orphan", &["a", "b"]);
+    unqueued("acme/b").await?;
+
+    app.command(&list.command("--max-inflight 1")).await.assert_successful();
+
+    // `b` got its run before the seeder waited for room to add `a`.
+    assert_eq!(*worker.seen.lock().unwrap(), [1]);
+    app.assert_database_count("jobs", 2).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_failed_registration_leaves_nothing(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("atomic", &["a"]);
+    db::query!("ALTER TABLE library_versions ADD CONSTRAINT refuse CHECK (label <> 'latest')")
+        .statement()
+        .await?;
+
+    app.command(&list.command("")).await.assert_failed();
+
+    assert_eq!(slugs().await?, Vec::<String>::new());
+    Ok(())
+}
+
+#[laravel::test(app = capped)]
+async fn it_stops_at_cap_minus_reserve_and_says_how_many_wait(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("cap", &EIGHT);
+
+    app.command(&list.command("--reserve 4"))
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the cap: 6 added, 2 waiting");
+
+    assert_eq!(slugs().await?, acme(&EIGHT[..6]));
+    Ok(())
+}
+
+#[laravel::test(app = capped)]
+async fn reserve_zero_fills_the_cap(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    let list = List::new("reserve0", &names);
+
+    app.command(&list.command("--reserve 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the cap: 10 added, 1 waiting");
+
+    assert_eq!(Library::counted().await?, 10);
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_disallowed_library_is_never_added(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("disallowed", &["a"]);
+    create!(Library::factory() { slug: "/acme/a", state: app::models::LibraryState::Disallowed }).await?;
+
+    app.command(&list.command("--retry-failed"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: skipped (withdrawn)");
+
+    app.assert_database_count("jobs", 0).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_taken_down_repository_is_never_added(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("takedown", &["a"]);
+    create!(Takedown {
+        slug: "/elsewhere/a",
+        repo_url: "https://github.com/acme/a",
+        reason: "asked",
+        requested_by: "an issue",
+    })
+    .await?;
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: skipped (withdrawn)");
+
+    assert_eq!(slugs().await?, Vec::<String>::new());
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_licence_not_indexed_is_failed_with_the_reason(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("licence", &["unlicensed", "gone", "archived", "private"]);
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/unlicensed: failed: licence none is not an OSI-approved licence we index")
+        .assert_output_contains("/acme/gone: failed: repository not found")
+        .assert_output_contains("/acme/archived: failed: repository is archived")
+        .assert_output_contains("/acme/private: failed: repository is not public")
+        .assert_output_contains("0 added, 4 failed, 0 deferred");
+
+    assert_eq!(slugs().await?, Vec::<String>::new());
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_github_rate_limit_defers_rather_than_fails(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("limit", &["limited", "b"]);
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/limited: deferred:")
+        .assert_output_contains("1 added, 0 failed, 1 deferred");
+
+    assert_eq!(slugs().await?, acme(&["b"]));
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn the_queue_never_holds_more_than_max_inflight(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    let worker = worker(&app);
+    let list = List::new("inflight", &SIX);
+    // Another's run in flight is not the seeder's to wait for.
+    let other = create!(Library::factory() { slug: "/other/lib" }).await?;
+    create!(LibraryVersion::factory() { library: &other, state: VersionState::Indexing, id: 1_000_000 }).await?;
+
+    app.command(&list.command("")).await.assert_successful();
+
+    // Before each of the last four registrations: two of the seeder's (the default) and the other's.
+    assert_eq!(*worker.seen.lock().unwrap(), [3; 4]);
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn failed_runs_are_listed_and_retried_only_on_request(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("retry", &["a"]);
+    unqueued("acme/a").await?;
+    let mut version = version_of("/acme/a").await?;
+    update!(version {
+        state: VersionState::Error,
+        error: Some("no documentation files found".to_owned())
+    })
+    .await?;
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: failed: no documentation files found");
+    app.assert_database_count("jobs", 0).await;
+
+    app.command(&list.command("--retry-failed"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: queued again");
+    app.assert_database_count("jobs", 1).await;
+    assert_eq!(version_of("/acme/a").await?.state, VersionState::Queued);
+
+    // A lookup's library is not the seeder's to run again.
+    let mut library = Library::query().first_or_fail().await?;
+    update!(library {
+        origin: LibraryOrigin::OnDemand
+    })
+    .await?;
+    let mut version = version_of("/acme/a").await?;
+    update!(version {
+        state: VersionState::Error
+    })
+    .await?;
+    app.command(&list.command("--retry-failed"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: failed: no documentation files found");
+    app.assert_database_count("jobs", 1).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn report_lists_thin_libraries(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("report", &["a", "b", "c", "d", "e"]);
+    app.command(&list.command("--limit 4")).await.assert_successful();
+    for (slug, snippets, fallback) in [("/acme/a", 40, false), ("/acme/b", 9, false), ("/acme/c", 40, true)] {
+        let mut version = version_of(slug).await?;
+        update!(version {
+            state: VersionState::Finalized,
+            generation: 1,
+            total_snippets: snippets,
+            fallback
+        })
+        .await?;
+    }
+    let mut version = version_of("/acme/d").await?;
+    update!(version {
+        state: VersionState::Error,
+        error: Some("boom".to_owned())
+    })
+    .await?;
+
+    app.command(&list.command("--report"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: served, 40 snippets\n")
+        .assert_output_contains("/acme/b: served, 9 snippets\n")
+        .assert_output_contains("/acme/c: served, 40 snippets, fallback\n")
+        .assert_output_contains("/acme/d: failed: boom")
+        .assert_output_contains("/acme/e: waiting")
+        .assert_output_contains("3 served, 0 indexing, 0 queued, 1 failed, 1 waiting, 0 withdrawn")
+        .assert_output_contains("Failed:\n  /acme/d: boom\n")
+        .assert_output_contains("Thin:\n  /acme/b (9 snippets)\n  /acme/c (40 snippets, fallback)\n");
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn sample_spreads_evenly(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("sample", &EIGHT);
+
+    app.command(&list.command("--sample 4")).await.assert_successful();
+
+    assert_eq!(slugs().await?, acme(&["a", "c", "e", "g"]));
+    // Without `--file`, the committed list.
+    app.command("library:seed --report --sample 1")
+        .await
+        .assert_successful()
+        .assert_output_contains("1 waiting");
+    Ok(())
+}

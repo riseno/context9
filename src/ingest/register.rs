@@ -1,6 +1,7 @@
 //! Adding a library: its slug, its row and its default version.
 
 use context9_core::LibraryId;
+use laravel::db;
 use laravel::http::client::reqwest::Url;
 use laravel::model::create;
 use laravel::workflow::Started;
@@ -32,6 +33,14 @@ impl From<laravel::Error> for RegisterError {
     }
 }
 
+/// What the operator knows of a library and its repository does not say.
+#[derive(Debug, Default)]
+pub struct Named {
+    /// Instead of the repository's (or the host's) name.
+    pub title: Option<String>,
+    pub docs_url: Option<String>,
+}
+
 pub struct Registered {
     pub library: Library,
     pub version: LibraryVersion,
@@ -57,6 +66,18 @@ pub async fn register(
     git_ref: Option<&str>,
     clone_url: Option<&str>,
 ) -> Result<Registered, RegisterError> {
+    register_named(kind, target, git_ref, clone_url, Named::default()).await
+}
+
+/// [`register`] with what the operator names, written with the library, so that a failure leaves
+/// no half of it.
+pub async fn register_named(
+    kind: LibraryKind,
+    target: &str,
+    git_ref: Option<&str>,
+    clone_url: Option<&str>,
+    named: Named,
+) -> Result<Registered, RegisterError> {
     register_from(
         LibraryOrigin::Operator,
         FoundVia::Operator,
@@ -64,6 +85,7 @@ pub async fn register(
         target,
         git_ref,
         clone_url,
+        named,
     )
     .await
 }
@@ -74,7 +96,16 @@ pub async fn register_on_demand(
     target: &str,
     found_via: FoundVia,
 ) -> Result<Registered, RegisterError> {
-    register_from(LibraryOrigin::OnDemand, found_via, kind, target, None, None).await
+    register_from(
+        LibraryOrigin::OnDemand,
+        found_via,
+        kind,
+        target,
+        None,
+        None,
+        Named::default(),
+    )
+    .await
 }
 
 async fn register_from(
@@ -84,6 +115,7 @@ async fn register_from(
     target: &str,
     git_ref: Option<&str>,
     clone_url: Option<&str>,
+    named: Named,
 ) -> Result<Registered, RegisterError> {
     if kind != LibraryKind::Git && (git_ref.is_some() || clone_url.is_some()) {
         return Err(RegisterError::Invalid(
@@ -112,25 +144,30 @@ async fn register_from(
             false => RegisterError::Invalid(format!("slug {slug} is taken by {}", existing.repo_url)),
         });
     }
-    let library = create!(Library {
-        slug: &slug,
-        kind,
-        title,
-        description: "",
-        repo_url,
-        origin,
-        found_via,
+    let registered = db::transaction(async |_| {
+        let library = create!(Library {
+            slug: &slug,
+            kind,
+            title: named.title.clone().unwrap_or_else(|| title.clone()),
+            description: "",
+            repo_url: repo_url.clone(),
+            docs_url: named.docs_url.clone(),
+            origin,
+            found_via,
+        })
+        .await?;
+        let version = create!(LibraryVersion {
+            library: &library,
+            label: "latest",
+            git_ref: git_ref.map(str::to_owned),
+            is_default: true,
+            source: VersionSource::Default,
+        })
+        .await?;
+        Ok(Registered { library, version })
     })
     .await?;
-    let version = create!(LibraryVersion {
-        library: &library,
-        label: "latest",
-        git_ref: git_ref.map(str::to_owned),
-        is_default: true,
-        source: VersionSource::Default,
-    })
-    .await?;
-    Ok(Registered { library, version })
+    Ok(registered)
 }
 
 /// Git: [`Repo::slug`]. Otherwise a prefix for the kind and the URL's host and path, without a

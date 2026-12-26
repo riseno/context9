@@ -51,8 +51,8 @@ Other limits: doc files are counted by name, so a repository full of test fixtur
 `docsUrl` is the project's declared homepage, which may be a landing page rather than its docs, and a
 crawl of it stays under its path. A docs site is crawled only when the repository's own docs are thin,
 and the indexer counts READMEs, licences and changelogs as docs, so some entries' sites are not read.
-An entry for a docs repository is titled after that repository, so its package name resolves to it only
-if `library:seed` sets the title.
+`title` is the name `library:seed` gives the library, for an entry whose repository's name is not the
+library's (`laravel/docs` is "Laravel"); a `projectTitle` in the repository's `context9.json` wins.
 
 ## Regenerating
 
