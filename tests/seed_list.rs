@@ -172,7 +172,6 @@ fn the_readme_names_every_excluded_pattern() {
 }
 
 #[test]
-#[ignore = "Task 15"]
 fn the_committed_list_is_valid() {
     let list = list::parse(&read("seed/libraries.json")).expect("seed/libraries.json parses");
     let quotas = [
