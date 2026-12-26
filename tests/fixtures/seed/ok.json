@@ -1,0 +1,8 @@
+{
+  "generated": "2026-12-26",
+  "entries": [
+    {"repo": "acme/widget", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/gadget", "registries": [{"registry": "npm", "name": "gadget", "rank": 2}, {"registry": "pypi", "name": "gadget", "rank": 9}], "license": "Apache-2.0", "stars": 1000, "note": "kept by hand", "docsUrl": "https://gadget.example.com/docs"},
+    {"repo": "acme/sprocket", "registries": [{"registry": "crates", "name": "sprocket", "rank": 3}], "license": "gpl-3.0", "stars": 5000}
+  ]
+}

@@ -20,7 +20,8 @@ const MAX_URL_CHARS: usize = 500;
 /// Maven Central's search often times out where the other registries answer in a second.
 const MAVEN_SECONDS: u64 = 3;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Registry {
     Npm,
     PyPi,

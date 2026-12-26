@@ -1,0 +1,11 @@
+{
+  "generated": "2026-12-26",
+  "entries": [
+    {"repo": "widget", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "https://github.com/acme/widget", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "gitlab.com/acme/widget", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "Acme/Gizmo", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/widget.git", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/-x", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000}
+  ]
+}

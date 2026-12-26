@@ -1,0 +1,8 @@
+{
+  "generated": "2026-12-26",
+  "entries": [
+    {"repo": "acme/none", "registries": [], "license": "MIT", "stars": 5000},
+    {"repo": "acme/unranked", "registries": [{"registry": "npm", "name": "widget", "rank": 0}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/unnamed", "registries": [{"registry": "npm", "name": "", "rank": 1}], "license": "MIT", "stars": 5000}
+  ]
+}

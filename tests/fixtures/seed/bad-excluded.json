@@ -1,0 +1,11 @@
+{
+  "generated": "2026-12-26",
+  "entries": [
+    {"repo": "acme/awesome-widgets", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/widget-tutorial", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/widget-examples", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/learn-widgets", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/widget-book", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000},
+    {"repo": "acme/bookshelf", "registries": [{"registry": "npm", "name": "widget", "rank": 1}], "license": "MIT", "stars": 5000}
+  ]
+}

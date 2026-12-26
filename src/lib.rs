@@ -14,6 +14,7 @@ pub mod ondemand;
 pub mod retrieval;
 pub mod routes;
 pub mod safety;
+pub mod seed;
 #[path = "../database/seeders/mod.rs"]
 pub mod seeders;
 pub mod social;
