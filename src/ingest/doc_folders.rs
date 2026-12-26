@@ -19,8 +19,9 @@ pub struct VersionedFolder {
 }
 
 /// The versioned folders among `dirs` (every directory of the checkout's docs), newest first:
-/// `<base>-v<N>`, `_v<N>` or `.v<N>` (then `.x` or `.<digits>`) beside `<base>`, and
-/// Docusaurus' `versioned_docs/version-<X>` beside `docs`.
+/// `<base>-v<N>`, `_v<N>` or `.v<N>` (then `.x` or `.<digits>`) beside `<base>`, where `<base>`
+/// is `docs` or `doc` (`api-v2` beside `api` is as likely the newer one), and Docusaurus'
+/// `versioned_docs/version-<X>` beside `docs`.
 pub fn detect(dirs: &[String]) -> Vec<VersionedFolder> {
     let known: HashSet<&str> = dirs.iter().map(String::as_str).collect();
     let mut found: Vec<VersionedFolder> = known
@@ -82,7 +83,7 @@ fn versioned(path: &str) -> Option<VersionedFolder> {
                 let (stem, number) = lower.rsplit_once(separator)?;
                 let (major, minor) = number.split_once('.').map_or((number, None), |(a, b)| (a, Some(b)));
                 let valid = digits(major) && minor.is_none_or(|minor| minor == "x" || digits(minor));
-                (valid && !stem.is_empty()).then_some((stem, number))
+                (valid && matches!(stem, "docs" | "doc")).then_some((stem, number))
             })?;
             let base = &path[..path.len() - name.len() + stem.len()];
             (number, base.to_owned())
@@ -152,6 +153,16 @@ mod tests {
     fn a_folder_without_its_base_is_not_a_version() {
         assert_eq!(found(&["docs-v3", "site/docs"]), []);
         assert_eq!(found(&["versioned_docs", "versioned_docs/version-3.x"]), []);
+    }
+
+    #[test]
+    fn only_a_docs_folder_has_suffixed_versions() {
+        assert_eq!(
+            found(&["docs/api", "docs/api-v2", "packages/client", "packages/client-v2"]),
+            []
+        );
+        assert_eq!(found(&["mydocs", "mydocs-v2", "docs-api", "docs-api.v2"]), []);
+        assert_eq!(found(&["Doc", "Doc_v1"]), [folder("Doc_v1", "v1", "Doc")]);
     }
 
     #[test]

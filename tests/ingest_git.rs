@@ -586,6 +586,11 @@ async fn the_default_version_leaves_docs_v3_out(app: Application) -> laravel::Re
     let (_, latest) = index_versioned(&app, LibraryOrigin::Operator).await?;
 
     assert_eq!(snippet_paths(latest.id).await?, ["docs/guide.md"]);
+    let warnings = warnings_of(latest.id).await?;
+    assert!(
+        warnings.contains("left out of the default version: docs-v3"),
+        "{warnings}"
+    );
     Ok(())
 }
 
@@ -620,7 +625,10 @@ async fn an_on_demand_library_adds_no_folder_version_but_still_leaves_it_out(app
     assert!(versions_besides(&library).await?.is_empty());
     assert_eq!(snippet_paths(latest.id).await?, ["docs/guide.md"]);
     let warnings = warnings_of(latest.id).await?;
-    assert!(warnings.contains("versioned doc folders"), "{warnings}");
+    assert!(
+        warnings.contains("left out of the default version: docs-v3;"),
+        "{warnings}"
+    );
     Ok(())
 }
 

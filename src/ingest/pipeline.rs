@@ -208,16 +208,21 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
     };
     if library.kind == LibraryKind::Git && Ingest::current().versioned_folders {
         let folders = &fetch.checkout.versioned_folders;
-        match library.origin {
-            LibraryOrigin::Operator => {
-                let added = versions::sync_folders(&library, folders).await?;
-                synced.queued = added.queued;
-                synced.warnings.extend(added.warnings);
-            }
-            LibraryOrigin::OnDemand if !folders.is_empty() => synced
-                .warnings
-                .push("versioned doc folders are left out of a library added on demand, and add no version".to_owned()),
-            LibraryOrigin::OnDemand => {}
+        if library.origin == LibraryOrigin::Operator {
+            let added = versions::sync_folders(&library, folders).await?;
+            synced.queued = added.queued;
+            synced.warnings.extend(added.warnings);
+        }
+        if !folders.is_empty() {
+            let paths: Vec<&str> = folders.iter().map(|folder| folder.path.as_str()).collect();
+            let no_version = match library.origin {
+                LibraryOrigin::Operator => "",
+                LibraryOrigin::OnDemand => "; a library added on demand adds no version for them",
+            };
+            synced.warnings.push(format!(
+                "versioned doc folders left out of the default version: {}{no_version}",
+                paths.join(", ")
+            ));
         }
     }
     fetch.warnings.extend(synced.warnings);
