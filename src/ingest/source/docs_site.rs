@@ -1,16 +1,18 @@
 //! A repository's documentation site, indexed beside its own docs when those are thin.
 
 use std::collections::HashSet;
+use std::sync::LazyLock;
 
 use laravel::http::client::reqwest::Url;
+use regex::Regex;
 
 use crate::config::ingest::Ingest;
 use crate::ingest::git::{self, Checkout};
+use crate::ingest::register;
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::DocFile;
 use crate::ingest::source::pages::Budget;
 use crate::ingest::source::website;
-use crate::ingest::{license, register};
 use crate::models::{Library, LibraryOrigin, LibraryVersion};
 
 /// Whether the docs in `files`, the READMEs, licences, changelogs and examples aside, are fewer
@@ -23,19 +25,23 @@ pub fn is_thin(files: &[DocFile], config: &Ingest) -> bool {
     count < config.docs_site_thin_files || bytes < config.docs_site_thin_bytes
 }
 
-/// A README, licence or changelog, wherever it is, as `count_docs` of
-/// `scripts/seed-candidates.py` leaves them out.
+/// The file names `count_docs` of `scripts/seed-candidates.py` leaves out, by the same pattern:
+/// READMEs, changelogs, and licence texts (`LICENSE-MIT`, not a guide such as `license-keys.md`).
+static BOILERPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^((readme|changelog)([-_.].*)?|(changes|history)(\.\w+)?|((mit|apache|bsd|isc|mpl|gpl|lgpl|agpl|bsl|boost|unlicense|cc0)[-_])?(license|licence|copying)([-_.](mit|apache|bsd|isc|mpl|gpl|lgpl|agpl|bsl|boost|unlicense|cc0|lesser|[0-9]+|md|markdown|txt|rst))*)$",
+    )
+    .expect("the pattern compiles")
+});
+
+/// A README, licence or changelog, wherever it is.
 fn is_boilerplate(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     let (folders, name) = path.rsplit_once('/').unwrap_or(("", &path));
-    let first_word = name.split(['-', '_', '.']).next().unwrap_or_default();
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     folders
         .split('/')
         .any(|folder| matches!(folder, "changelog" | "changelog.d" | "relnotes"))
-        || matches!(first_word, "readme" | "changelog")
-        || matches!(stem, "changes" | "history")
-        || license::is_file(name)
+        || BOILERPLATE.is_match(name)
 }
 
 /// The site the owner declares: `context9.json` `docsUrl`, else the library's `docs_url`, as

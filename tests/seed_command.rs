@@ -61,11 +61,23 @@ fn github() -> HttpFake {
 struct Worker {
     /// How many versions were in flight at each wait.
     seen: Mutex<Vec<usize>>,
+    meanwhile: Option<Meanwhile>,
+}
+
+/// What someone else does while the seeder waits.
+enum Meanwhile {
+    AddsALibrary,
+    TakesDown(&'static str),
 }
 
 #[async_trait]
 impl Throttle for Worker {
     async fn wait(&self) {
+        match self.meanwhile {
+            Some(Meanwhile::AddsALibrary) => unqueued("other/lib").await.unwrap(),
+            Some(Meanwhile::TakesDown(repo_url)) => take_down(repo_url).await.unwrap(),
+            None => {}
+        }
         let flying = in_flight().await;
         self.seen.lock().unwrap().push(flying.len());
         let mut oldest = flying.into_iter().next().expect("a run to wait for");
@@ -79,7 +91,14 @@ impl Throttle for Worker {
 }
 
 fn worker(app: &Application) -> Arc<Worker> {
-    let worker = Arc::new(Worker::default());
+    swap(app, None)
+}
+
+fn swap(app: &Application, meanwhile: Option<Meanwhile>) -> Arc<Worker> {
+    let worker = Arc::new(Worker {
+        meanwhile,
+        ..Worker::default()
+    });
     app.swap_as(Arc::clone(&worker) as Arc<dyn Throttle>);
     worker
 }
@@ -150,6 +169,17 @@ async fn unqueued(repo: &str) -> laravel::Result<()> {
         .await
         .map(drop)
         .map_err(|error| laravel::Error::msg(error.to_string()))
+}
+
+async fn take_down(repo_url: &str) -> laravel::Result<()> {
+    create!(Takedown {
+        slug: "/elsewhere/a",
+        repo_url,
+        reason: "asked",
+        requested_by: "an issue",
+    })
+    .await?;
+    Ok(())
 }
 
 async fn version_of(slug: &str) -> laravel::Result<LibraryVersion> {
@@ -328,13 +358,7 @@ async fn a_taken_down_repository_is_never_added(app: Application) -> laravel::Re
     let _http = github();
     worker(&app);
     let list = List::new("takedown", &["a"]);
-    create!(Takedown {
-        slug: "/elsewhere/a",
-        repo_url: "https://github.com/acme/a",
-        reason: "asked",
-        requested_by: "an issue",
-    })
-    .await?;
+    take_down("https://github.com/acme/a").await?;
 
     app.command(&list.command(""))
         .await
@@ -342,6 +366,60 @@ async fn a_taken_down_repository_is_never_added(app: Application) -> laravel::Re
         .assert_output_contains("/acme/a: skipped (withdrawn)");
 
     assert_eq!(slugs().await?, Vec::<String>::new());
+    Ok(())
+}
+
+#[laravel::test(app = capped)]
+async fn a_cap_filled_during_a_wait_stops_the_run(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    swap(&app, Some(Meanwhile::AddsALibrary));
+    let list = List::new("filled", &["a", "b"]);
+
+    app.command(&list.command("--reserve 8 --max-inflight 1"))
+        .await
+        .assert_successful()
+        .assert_output_contains("waiting for 1 runs")
+        .assert_output_contains("stopped at the cap: 1 added, 1 waiting");
+
+    assert_eq!(slugs().await?, ["/acme/a", "/other/lib"]);
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_takedown_during_a_wait_is_honoured(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    swap(&app, Some(Meanwhile::TakesDown("https://github.com/acme/b")));
+    let list = List::new("meanwhile", &["a", "b"]);
+
+    app.command(&list.command("--max-inflight 1"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/b: skipped (withdrawn)");
+
+    assert_eq!(slugs().await?, acme(&["a"]));
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_takedown_during_a_wait_stops_a_retry(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    swap(&app, Some(Meanwhile::TakesDown("https://github.com/acme/b")));
+    let list = List::new("meanwhile-retry", &["a", "b"]);
+    unqueued("acme/a").await?;
+    unqueued("acme/b").await?;
+    let mut version = version_of("/acme/b").await?;
+    update!(version {
+        state: VersionState::Error
+    })
+    .await?;
+
+    app.command(&list.command("--retry-failed --max-inflight 1"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/b: skipped (withdrawn)");
+
+    app.assert_database_count("jobs", 1).await;
+    assert_eq!(version_of("/acme/b").await?.state, VersionState::Error);
     Ok(())
 }
 
@@ -473,6 +551,7 @@ async fn report_lists_thin_libraries(app: Application) -> laravel::Result<()> {
         .assert_output_contains("/acme/d: failed: boom")
         .assert_output_contains("/acme/e: waiting")
         .assert_output_contains("3 served, 0 indexing, 0 queued, 1 failed, 1 waiting, 0 withdrawn")
+        .assert_output_contains("why an entry was not added is not stored")
         .assert_output_contains("Failed:\n  /acme/d: boom\n")
         .assert_output_contains("Thin:\n  /acme/b (9 snippets)\n  /acme/c (40 snippets, fallback)\n");
     Ok(())

@@ -9,8 +9,9 @@ pub struct Seed {
     /// The seeded libraries whose default version may be queued or indexing at once; at least 1.
     #[env("SEED_MAX_INFLIGHT", default = 2)]
     pub max_inflight: u64,
-    /// The seed list, relative to the working directory.
-    #[env("SEED_FILE", default = "seed/libraries.json")]
+    /// Another seed list, relative to the working directory; empty for the committed one, which
+    /// is built in.
+    #[env("SEED_FILE", default = "")]
     pub file: String,
 }
 

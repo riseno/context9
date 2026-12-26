@@ -1107,6 +1107,8 @@ fn is_thin_counts_only_docs(_app: Application) {
         "LICENSE",
         "docs/licence.txt",
         "packages/a/MIT-LICENSE.txt",
+        "LICENSE-APACHE-2.0.md",
+        "COPYING.LESSER",
         "CHANGELOG.md",
         "packages/a/CHANGELOG-2.x.md",
         "docs/changes.rst",
@@ -1116,9 +1118,15 @@ fn is_thin_counts_only_docs(_app: Application) {
         padded.push(doc(path, 90_000));
         assert!(docs_site::is_thin(&padded, &config), "{path} does not count");
     }
-    let mut named_alike: Vec<DocFile> = (0..7).map(|index| doc(&format!("docs/{index}.md"), 9000)).collect();
-    named_alike.push(doc("docs/history-api.md", 7500));
-    assert!(!docs_site::is_thin(&named_alike, &config), "a guide counts");
+    for path in [
+        "docs/history-api.md",
+        "docs/license-keys.md",
+        "docs/software-license.md",
+    ] {
+        let mut named_alike: Vec<DocFile> = (0..7).map(|index| doc(&format!("docs/{index}.md"), 9000)).collect();
+        named_alike.push(doc(path, 7500));
+        assert!(!docs_site::is_thin(&named_alike, &config), "{path} is a guide");
+    }
 
     let small: Vec<DocFile> = (0..20).map(|index| doc(&format!("docs/{index}.md"), 100)).collect();
     assert!(docs_site::is_thin(&small, &config), "too few bytes");

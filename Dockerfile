@@ -37,7 +37,6 @@ WORKDIR /app
 COPY --from=build /usr/local/bin/context9-server /usr/local/bin/context9-server
 COPY --from=build /src/public public
 COPY --from=build /src/resources/views resources/views
-COPY --from=build /src/seed seed
 COPY --from=assets /src/public/build public/build
 RUN mkdir -p storage/logs storage/app /var/lib/context9/ingest \
     && chown -R context9:context9 storage /var/lib/context9

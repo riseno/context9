@@ -41,7 +41,7 @@ It asks GitHub about every entry it would add and changes nothing. Then:
 context9-server library:seed
 ```
 
-It adds the entries of `seed/libraries.json` in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held. The whole list takes hours. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. `--limit 25` adds 25 and returns.
+It adds the entries of `seed/libraries.json` (built into the server, so a changed list needs a deploy) in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held. The whole list takes hours. While it waits it prints `waiting for N runs`, at once and then every 5 minutes; if that goes on, check the `indexing` worker. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. Before you do, check that no other seeder is still running (the Commands tab's history): nothing stops two, and together they queue more than the limit and can pass the cap. `--limit 25` adds 25 and returns.
 
 `failed: …` names why an entry was not added (not found, private, archived, a licence not indexed); those are not stored, and are asked about again next time. `deferred: …` is a GitHub call that failed (a rate limit, a 5xx): run again later. A run that ended in an error is listed with it and queued again only with `--retry-failed`. A taken-down or disallowed repository is skipped. Then:
 
@@ -49,7 +49,7 @@ It adds the entries of `seed/libraries.json` in list order as operator libraries
 context9-server library:seed --report
 ```
 
-gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `withdrawn`) from the database alone, then the failed runs and the thin libraries (fewer than 10 snippets, or only the README and examples). A `waiting` entry was not added: `--dry-run` says why.
+gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `withdrawn`) from the database alone, then the failed runs and the thin libraries (fewer than 10 snippets, or only the README and examples). A `waiting` entry is not a library yet: why an entry was not added (not found, licence) is not stored, so it shows as `waiting` too, and `--dry-run` says why.
 
 **Handle a takedown.** [TAKEDOWN.md](../TAKEDOWN.md) is what the owner is told. As an operator, signed in with GitHub, find the library in `/admin/queue` or its page and use "Take down", with the reason and who asked. It withdraws the library at once (its documents are deleted, its versions answer the takedown reason) and records its ID and repository URL so no lookup, submission or run adds it again. In the rehearsal, with a cached answer for a library, the next request after the takedown was a `404`, not the cached answer, and answers carry `Cache-Control: private, max-age=300`, which no shared cache keeps (the rehearsal applied the takedown's rows by SQL, as its page needs a GitHub session: the route itself is tested in `tests/moderation.rs`). Reports from `POST /api/v2/reports` wait in the same queue.
 

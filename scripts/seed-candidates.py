@@ -263,7 +263,11 @@ def count_docs(paths):
         "node_modules vendor target dist __pycache__ examples example test tests testdata fixtures "
         "changelog changelog.d relnotes"
     ).split()
-    not_a_doc = r"((readme|license|licence|copying|changelog)([-_.].*)?|(changes|history)(\.\w+)?)"
+    spdx = "mit|apache|bsd|isc|mpl|gpl|lgpl|agpl|bsl|boost|unlicense|cc0"
+    not_a_doc = (
+        r"(readme|changelog)([-_.].*)?|(changes|history)(\.\w+)?|"
+        rf"(({spdx})[-_])?(license|licence|copying)([-_.]({spdx}|lesser|[0-9]+|md|markdown|txt|rst))*"
+    )
     rst_txt = any(p.startswith(("docs/", "doc/")) and p.endswith((".rst", "/conf.py")) for p in paths)
     endings = (".md", ".mdx", ".markdown", ".rst", ".ipynb") + ((".txt",) if rst_txt else ())
     count = 0
@@ -479,7 +483,9 @@ def self_check():
     assert docs_url("https://github.com/acme/widget#readme") is None
     assert docs_url("https://10.0.0.1/") is None
     junk = "README.md a/README.md LICENSE.md a/CHANGELOG-2.x.md .changeset/x.md tests/y.md examples/b.md c.rs"
+    junk += " LICENSE-APACHE-2.0.md docs/MIT-LICENSE.txt"
     assert count_docs([*junk.split(), "docs/a.md", "docs/history-api.md", "requirements.txt"]) == 2
+    assert count_docs(["docs/license-keys.md"]) == 1
     assert docs_url("https://pkg.go.dev/github.com/a/b") == "https://pkg.go.dev/github.com/a/b/"
     assert docs_url("https://a.dev/index.html") == "https://a.dev/index.html"
     moved = entry([{**dict(registry="npm", package="p", rank=1, repo="a/b", license="MIT", stars=1000),

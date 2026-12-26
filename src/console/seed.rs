@@ -1,6 +1,8 @@
 //! `library:seed`: registers the seed list's libraries, a few indexing runs at a time. All its state
 //! is the database's, so it may be stopped and run again.
 
+use std::borrow::Cow;
+
 use laravel::console::{Console, command};
 use laravel::model::update;
 use laravel::prelude::Inject;
@@ -16,6 +18,10 @@ use crate::workflows::IndexLibraryVersion;
 
 /// Fewer snippets than this is a thin library in `--report`.
 const THIN_SNIPPETS: i64 = 10;
+/// The committed list, built in: the deploy need not ship the file.
+const COMMITTED: &[u8] = include_bytes!("../../seed/libraries.json");
+/// While waiting for room, say so at the first wait and at every this many: 5 minutes of them.
+const WAITS_PER_NOTICE: usize = 20;
 
 /// What the database holds for a list entry.
 enum Held {
@@ -30,7 +36,7 @@ enum Held {
 /// Add the seed list's libraries and queue their indexing, a few at a time, up to the library cap.
 #[command("library:seed")]
 pub async fn seed(
-    /// The seed list (default: `SEED_FILE`).
+    /// The seed list (default: `SEED_FILE`, else the committed list this build holds).
     #[arg(long)]
     file: Option<String>,
     /// Add at most this many libraries.
@@ -58,7 +64,8 @@ pub async fn seed(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let config = Seed::current();
-    let entries = load(file.as_deref().unwrap_or(&config.file))?;
+    let file = file.or(Some(config.file).filter(|file| !file.is_empty()));
+    let entries = load(file.as_deref())?;
     let entries = spread(entries, sample);
     if report {
         return print_report(&entries, console).await;
@@ -84,19 +91,20 @@ pub async fn seed(
         let slug = &repo.slug;
         match held(&repo).await? {
             Held::Waiting => {}
-            Held::Withdrawn => {
-                console.line(format!("{slug}: skipped (withdrawn)"));
-                continue;
-            }
             Held::Failed {
                 retry: Some(version), ..
             } if retry_failed => {
                 if dry_run {
                     console.line(format!("{slug}: would queue again"));
                 } else {
-                    wait_for_room(&slugs, max_inflight, &*throttle).await?;
-                    retry(version).await?;
-                    console.line(format!("{slug}: queued again"));
+                    wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
+                    match held(&repo).await? {
+                        Held::Failed { retry: Some(_), .. } => {
+                            retry(version).await?;
+                            console.line(format!("{slug}: queued again"));
+                        }
+                        now => console.line(format!("{slug}: {}", skipped(&now))),
+                    }
                 }
                 continue;
             }
@@ -104,8 +112,8 @@ pub async fn seed(
                 console.line(format!("{slug}: failed: {reason}"));
                 continue;
             }
-            _ => {
-                console.line(format!("{slug}: skipped (exists)"));
+            now => {
+                console.line(format!("{slug}: {}", skipped(&now)));
                 continue;
             }
         }
@@ -113,14 +121,8 @@ pub async fn seed(
             break;
         }
         let would_hold = if dry_run { added as u64 } else { 0 };
-        if let Some(full_at) = full_at
-            && Library::counted().await? + would_hold >= full_at
-        {
-            let mut waiting = 0;
-            for entry in &entries[place..] {
-                waiting += usize::from(matches!(held(&self::repo(entry)?).await?, Held::Waiting));
-            }
-            console.line(format!("stopped at the cap: {added} added, {waiting} waiting"));
+        if is_full(full_at, would_hold).await? {
+            print_stopped(&entries[place..], added, console).await?;
             break;
         }
         match refusal(&repo.url).await {
@@ -137,7 +139,19 @@ pub async fn seed(
                 added += 1;
             }
             Ok(None) => {
-                wait_for_room(&slugs, max_inflight, &*throttle).await?;
+                wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
+                // The wait may have been long: a takedown, a lookup or an operator may have come.
+                let now = held(&repo).await?;
+                if !matches!(now, Held::Waiting) {
+                    console.line(format!("{slug}: {}", skipped(&now)));
+                    continue;
+                }
+                // ponytail: a lookup between this count and the insert puts the cap one over; a
+                // lock around both, shared with every writer of libraries, if that ever matters.
+                if is_full(full_at, 0).await? {
+                    print_stopped(&entries[place..], added, console).await?;
+                    break;
+                }
                 match add(entry).await {
                     Ok(()) => {
                         console.line(format!("{slug}: added"));
@@ -157,11 +171,41 @@ pub async fn seed(
     Ok(())
 }
 
-/// The list's entries. The count and the quotas are the committed list's own rules, not a
+fn skipped(held: &Held) -> &'static str {
+    match held {
+        Held::Withdrawn => "skipped (withdrawn)",
+        _ => "skipped (exists)",
+    }
+}
+
+async fn is_full(full_at: Option<u64>, would_hold: u64) -> laravel::Result<bool> {
+    Ok(match full_at {
+        Some(full_at) => Library::counted().await? + would_hold >= full_at,
+        None => false,
+    })
+}
+
+/// `rest` starts at the entry the cap turned away.
+async fn print_stopped(rest: &[Entry], added: usize, console: &mut Console) -> laravel::Result<()> {
+    let mut waiting = 0;
+    for entry in rest {
+        waiting += usize::from(matches!(held(&repo(entry)?).await?, Held::Waiting));
+    }
+    console.line(format!("stopped at the cap: {added} added, {waiting} waiting"));
+    Ok(())
+}
+
+/// The list's entries, of `path` or the committed list. The count and the quotas are the committed list's own rules, not a
 /// command's: any list of valid entries may be seeded.
-fn load(path: &str) -> laravel::Result<Vec<Entry>> {
-    let invalid = |problems: &[Problem]| laravel::Error::msg(format!("{path} is not a valid seed list: {problems:?}"));
-    let json = std::fs::read(path).map_err(|error| laravel::Error::msg(format!("cannot read {path}: {error}")))?;
+fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
+    let name = path.unwrap_or("the committed list");
+    let invalid = |problems: &[Problem]| laravel::Error::msg(format!("{name} is not a valid seed list: {problems:?}"));
+    let json = match path {
+        Some(path) => std::fs::read(path)
+            .map_err(|error| laravel::Error::msg(format!("cannot read {path}: {error}")))?
+            .into(),
+        None => Cow::Borrowed(COMMITTED),
+    };
     let list = list::parse(&json).map_err(|problems| invalid(&problems))?;
     let any_count = Expect {
         total: list.entries.len(),
@@ -291,8 +335,20 @@ async fn in_flight(slugs: &[String]) -> laravel::Result<Vec<LibraryVersion>> {
         .await
 }
 
-async fn wait_for_room(slugs: &[String], max_inflight: u64, throttle: &dyn Throttle) -> laravel::Result<()> {
-    while in_flight(slugs).await?.len() as u64 >= max_inflight {
+async fn wait_for_room(
+    slugs: &[String],
+    max_inflight: u64,
+    throttle: &dyn Throttle,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    for wait in 0.. {
+        let flying = in_flight(slugs).await?.len();
+        if (flying as u64) < max_inflight {
+            break;
+        }
+        if wait % WAITS_PER_NOTICE == 0 {
+            console.line(format!("waiting for {flying} runs"));
+        }
         throttle.wait().await;
     }
     Ok(())
@@ -340,6 +396,9 @@ async fn print_report(entries: &[Entry], console: &mut Console) -> laravel::Resu
         "{served} served, {indexing} indexing, {queued} queued, {} failed, {waiting} waiting, {withdrawn} withdrawn.",
         failures.len()
     ));
+    if waiting > 0 {
+        console.line("A waiting entry is not a library yet: why an entry was not added is not stored; --dry-run says.");
+    }
     for (heading, lines) in [("Failed:", failures), ("Thin:", thin)] {
         if !lines.is_empty() {
             console.line(format!("{heading}\n{}", lines.join("\n")));
