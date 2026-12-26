@@ -32,6 +32,10 @@ jobs:
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
+            # About 100 test binaries, each linking the whole app: with debug info and symbols the
+            # runner's disk fills up.
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_PROFILE_DEV_STRIP: symbols
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/context9
