@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use context9_core::{NOT_FOUND_TEXT, format_context};
+use context9_parser::count_tokens;
 use laravel::testing::prelude::*;
 use serde_json::Value;
-use support::{every_snippet, fake_embeddings, seed_demo};
+use support::{every_snippet, fake_embeddings, seed_demo, seed_sections};
 
 /// Every key path in `value`; arrays contribute their first element's keys.
 fn key_paths(value: &Value, prefix: &str, paths: &mut BTreeSet<String>) {
@@ -201,5 +202,52 @@ async fn throttles_after_60_requests(app: Application) -> laravel::Result<()> {
     response.assert_too_many_requests().assert_header_present("retry-after");
     assert_eq!(keys_of(&response.json()), keys_of(&fixture("error_429.json")));
     assert_eq!(response.json()["error"], "rate_limited");
+    Ok(())
+}
+
+/// The text `/v2/context` answers `/acme/big` with `tokens`.
+async fn big(app: &Application, tokens: &str) -> String {
+    let response = app
+        .get(format!("/api/v2/context?libraryId=/acme/big&query=routing{tokens}"))
+        .await;
+    response.assert_ok();
+    response.text().to_owned()
+}
+
+#[laravel::test]
+async fn tokens_raises_the_default(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_sections(40, 1200).await?;
+
+    let default = big(&app, "").await;
+    let raised = big(&app, "&tokens=12000").await;
+
+    assert!(raised.matches("### ").count() > default.matches("### ").count());
+    assert!(count_tokens(&raised) <= 12_000);
+    assert_eq!(big(&app, "&tokens=").await, default);
+    Ok(())
+}
+
+#[laravel::test]
+async fn tokens_is_clamped(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_sections(40, 3200).await?;
+
+    let least = big(&app, "&tokens=1000").await;
+    assert!(count_tokens(&least) <= 1000);
+    for tokens in ["&tokens=0", "&tokens=-5"] {
+        assert_eq!(big(&app, tokens).await, least, "{tokens}");
+    }
+    let most = big(&app, "&tokens=20000").await;
+    assert!((15_000..=20_000).contains(&count_tokens(&most)));
+    assert_eq!(big(&app, "&tokens=10000000").await, most);
+
+    let response = app
+        .get("/api/v2/context?libraryId=/acme/big&query=routing&tokens=abc")
+        .await;
+    response.assert_bad_request();
+    assert_eq!(keys_of(&response.json()), keys_of(&fixture("error_400.json")));
+    assert_eq!(response.json()["error"], "invalid_request");
+    assert_eq!(response.json()["message"], "tokens must be an integer");
     Ok(())
 }

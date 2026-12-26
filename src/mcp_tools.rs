@@ -4,8 +4,8 @@
 use std::sync::OnceLock;
 
 use context9_core::tools::{
-    self, FEEDBACK_RECORDED_TEXT, QUERY_DOCS, RESOLVE_LIBRARY_ID, SERVER_INSTRUCTIONS, normalize_arguments, optional,
-    required,
+    self, FEEDBACK_RECORDED_TEXT, QUERY_DOCS, RESOLVE_LIBRARY_ID, SERVER_INSTRUCTIONS, integer, normalize_arguments,
+    optional, required,
 };
 use context9_core::{LibraryId, LibraryIdError, NOT_FOUND_TEXT};
 use laravel::validation::{Validate, ValidationError};
@@ -17,7 +17,7 @@ use crate::config::ondemand::OnDemand;
 use crate::models::feedback::{self, Rating, Recorded};
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
-use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT, DEFAULT_TOKEN_BUDGET};
+use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT};
 
 /// The MCP server; its tools resolve services from the running application on each call.
 pub fn server() -> &'static Server {
@@ -88,8 +88,9 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
         language: optional(&arguments, "language").map(str::to_owned),
         version: optional(&arguments, "version").map(str::to_owned),
     };
+    let budget = retrieval::clamp_budget(integer(&arguments, "tokens")?);
     // The text `/v2/context` sends, so the two share cached answers.
-    let answer = retrieval::query_or_request(&request, Kind::Text, DEFAULT_TOKEN_BUDGET)
+    let answer = retrieval::query_or_request(&request, Kind::Text, budget)
         .await
         .map_err(failed)?;
     // A library on its way is an ordinary answer telling the agent to ask again, never an error.

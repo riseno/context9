@@ -14,6 +14,7 @@ pub use resolve::{
     resolve_with_on_demand, select_libraries,
 };
 pub use search::{
-    Answer, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, Degraded, VersionStatus,
-    query_context, query_context_tuned, query_or_request, served_library,
+    Answer, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, Degraded, MAX_TOKEN_BUDGET,
+    MIN_TOKEN_BUDGET, VersionStatus, clamp_budget, query_context, query_context_tuned, query_or_request,
+    served_library,
 };

@@ -4,7 +4,7 @@ use app::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 use context9_core::{NOT_FOUND_TEXT, format_search_results};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use support::{every_snippet, fake_embeddings, seed_demo};
+use support::{every_snippet, fake_embeddings, seed_demo, seed_sections};
 
 fn message(method: &str, params: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
@@ -227,5 +227,42 @@ async fn no_context7_branding_in_tool_text(app: Application) -> laravel::Result<
     for text in [tools.to_string(), initialize.to_string()] {
         assert!(!text.to_lowercase().contains("context7"), "{text}");
     }
+    Ok(())
+}
+
+#[laravel::test]
+async fn query_docs_accepts_tokens(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_sections(40, 1200).await?;
+    let ask = |tokens: Value| {
+        call(
+            &app,
+            "query-docs",
+            json!({ "libraryId": "/acme/big", "query": "routing", "tokens": tokens }),
+        )
+    };
+    let sections = |result: &Value| {
+        assert_eq!(result["isError"], false, "{result}");
+        result["content"][0]["text"]
+            .as_str()
+            .expect("text")
+            .matches("### ")
+            .count()
+    };
+
+    let default = sections(&ask(Value::Null).await);
+    assert!(sections(&ask(json!(12_000)).await) > default);
+    assert!(sections(&ask(json!("1000")).await) < default);
+    let invalid = ask(json!("many")).await;
+    assert_eq!(invalid["isError"], true);
+    assert_eq!(invalid["content"][0]["text"], "tokens must be an integer");
+
+    let tools = app.post("/mcp").json(message("tools/list", json!({}))).await.json()["result"]["tools"].clone();
+    let tokens = &tools[1]["inputSchema"]["properties"]["tokens"];
+    assert_eq!(tokens["type"], "integer");
+    assert_eq!(
+        tokens["description"],
+        "Maximum tokens of documentation to return (default 5000)."
+    );
     Ok(())
 }

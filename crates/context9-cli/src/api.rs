@@ -43,10 +43,13 @@ impl Api {
         query: &str,
         language: Option<&str>,
         version: Option<&str>,
+        tokens: Option<i64>,
     ) -> Result<String, ApiError> {
         let mut params = vec![("libraryId", library_id), ("query", query)];
         params.extend(language.map(|language| ("language", language)));
         params.extend(version.map(|version| ("version", version)));
+        let tokens = tokens.map(|tokens| tokens.to_string());
+        params.extend(tokens.as_deref().map(|tokens| ("tokens", tokens)));
         let response = self.get("/v2/context", &params).await?;
         response.text().await.map_err(|error| self.unreachable(error))
     }

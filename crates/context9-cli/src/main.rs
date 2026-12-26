@@ -85,7 +85,7 @@ async fn main() -> ExitCode {
             language,
             version,
         } => {
-            api.context(&library_id, &query, language.as_deref(), version.as_deref())
+            api.context(&library_id, &query, language.as_deref(), version.as_deref(), None)
                 .await
         }
     };

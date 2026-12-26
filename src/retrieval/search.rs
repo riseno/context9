@@ -1,5 +1,6 @@
 use context9_core::version::{self, Candidate, MAX_REQUEST_CHARS, Resolution};
-use context9_core::{ContextSnippet, LibraryId};
+use context9_core::{ContextSnippet, LibraryId, format_context};
+use context9_parser::count_tokens;
 use laravel::db;
 use laravel::time::Timestamp;
 
@@ -14,6 +15,8 @@ use crate::models::{Library, LibraryState, LibraryVersion};
 use crate::ondemand::{self, Lookup};
 
 pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
+pub const MIN_TOKEN_BUDGET: u32 = 1000;
+pub const MAX_TOKEN_BUDGET: u32 = 20_000;
 /// Longer queries are cut, which bounds the embedding request and the tsquery (Postgres rejects
 /// one over 1 MB).
 const MAX_QUERY_CHARS: usize = 1000;
@@ -129,6 +132,14 @@ fn degraded(answer: Cached) -> Answer {
     Answer::Context { answer, degraded: true }
 }
 
+/// The budget of an answer to a caller who asked for `requested` tokens.
+pub fn clamp_budget(requested: Option<i64>) -> u32 {
+    requested.map_or(DEFAULT_TOKEN_BUDGET, |tokens| {
+        let clamped = tokens.clamp(MIN_TOKEN_BUDGET.into(), MAX_TOKEN_BUDGET.into());
+        u32::try_from(clamped).expect("within the bounds, which are u32s")
+    })
+}
+
 /// The served generation's snippets that best answer the query, from the version
 /// [`served_version`] picks: see [`query_served`].
 pub async fn query_context(request: &ContextRequest, token_budget: u32) -> laravel::Result<ContextOutcome> {
@@ -227,7 +238,7 @@ async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Serv
 
 /// The snippets of `served`'s generation that best answer the query, fused from vector and
 /// full-text rankings (full text alone without a query vector, or for a version embedded in
-/// another space), within `token_budget`. A served version with no snippets is not found.
+/// another space), within `token_budget` rendered tokens. A served version with no snippets is not found.
 async fn query_served(
     Served {
         version: served,
@@ -343,8 +354,9 @@ async fn query_served(
         .map(|ranked| ranked.snippet)
         .collect();
     count_query(library_id).await;
+    let note_tokens = count_tokens(&format_context(&[], note.as_deref()));
     Ok(ContextOutcome::Found(ContextAnswer {
-        snippets: pack(ranked, token_budget),
+        snippets: pack(ranked, token_budget.saturating_sub(note_tokens)),
         note,
         requested,
         served: served.label,

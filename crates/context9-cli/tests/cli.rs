@@ -150,7 +150,7 @@ async fn mcp_lists_two_tools_and_calls_through() {
             json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
             tools_call(
                 "query-docs",
-                json!({ "libraryId": "/acme/demo", "question": "routing" }),
+                json!({ "libraryId": "/acme/demo", "question": "routing", "tokens": 8000 }),
             ),
         ],
     )
@@ -173,7 +173,9 @@ async fn mcp_lists_two_tools_and_calls_through() {
     let targets = mock.targets();
     assert_eq!(targets.len(), 1);
     assert!(
-        targets[0].starts_with("/api/v2/context?") && targets[0].contains("query=routing"),
+        targets[0].starts_with("/api/v2/context?")
+            && targets[0].contains("query=routing")
+            && targets[0].contains("tokens=8000"),
         "{targets:?}"
     );
 }

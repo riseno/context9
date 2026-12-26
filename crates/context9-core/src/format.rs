@@ -5,7 +5,8 @@ pub const NOT_FOUND_TEXT: &str =
 const NO_LIBRARIES_TEXT: &str = "No documentation libraries found matching your query.";
 
 const RESULT_SEPARATOR: &str = "\n----------\n";
-const SNIPPET_SEPARATOR: &str = "\n\n--------------------------------\n\n";
+/// Between two snippets of [`format_context`].
+pub const SNIPPET_SEPARATOR: &str = "\n\n--------------------------------\n\n";
 
 /// The `resolve-library-id` text: one block of `- Key: value` lines per library.
 pub fn format_search_results(results: &[SearchResult]) -> String {

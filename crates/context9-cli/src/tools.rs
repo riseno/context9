@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use context9_core::tools::{self, QUERY_DOCS, RESOLVE_LIBRARY_ID, normalize_arguments, optional, required};
+use context9_core::tools::{self, QUERY_DOCS, RESOLVE_LIBRARY_ID, integer, normalize_arguments, optional, required};
 use laravel_mcp::{Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
@@ -44,7 +44,11 @@ impl Tool for QueryDocs {
             (Err(message), _) | (_, Err(message)) => return ToolResult::error(message),
         };
         let (language, version) = (optional(&arguments, "language"), optional(&arguments, "version"));
-        match self.0.context(library_id, query, language, version).await {
+        let tokens = match integer(&arguments, "tokens") {
+            Ok(tokens) => tokens,
+            Err(message) => return ToolResult::error(message),
+        };
+        match self.0.context(library_id, query, language, version, tokens).await {
             Ok(text) => ToolResult::ok(text),
             Err(error) => ToolResult::error(error.to_string()),
         }

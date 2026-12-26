@@ -5,7 +5,7 @@ use serde_json::json;
 use super::{ApiError, busy, rate_limited, required, sent, with_etag};
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
-use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_TOKEN_BUDGET};
+use crate::retrieval::{self, Answer, ContextRequest};
 
 #[laravel::query]
 #[serde(rename_all = "camelCase")]
@@ -17,9 +17,11 @@ pub struct ContextParams {
     /// `txt` (the default) or `json`.
     #[serde(rename = "type")]
     format: Option<String>,
+    /// The most tokens the answer may hold, see `retrieval::clamp_budget`.
+    tokens: Option<String>,
 }
 
-/// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json]`, from the response
+/// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json][&tokens]`, from the response
 /// cache when the served version answered the same before.
 pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel::Result<Response> {
     let library_id: LibraryId = required("libraryId", params.library_id.as_deref())?
@@ -31,9 +33,17 @@ pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel
         language: params.language,
         version: params.version,
     };
+    let tokens = params
+        .tokens
+        .as_deref()
+        .map(str::trim)
+        .filter(|tokens| !tokens.is_empty())
+        .map(str::parse)
+        .transpose()
+        .map_err(|_| ApiError::InvalidRequest("tokens must be an integer"))?;
     let json = params.format.as_deref() == Some("json");
     let kind = if json { Kind::Json } else { Kind::Text };
-    match retrieval::query_or_request(&request, kind, DEFAULT_TOKEN_BUDGET).await? {
+    match retrieval::query_or_request(&request, kind, retrieval::clamp_budget(tokens)).await? {
         Answer::Context {
             answer,
             degraded: false,

@@ -74,6 +74,10 @@ When the requested version is not indexed, the answer starts with a note naming 
                     "type": "string",
                     "description": "The library version the user's project uses, as written there, such as '15.4.3' or '^15'. Leave it out for the latest documentation.",
                 },
+                "tokens": {
+                    "type": "integer",
+                    "description": "Maximum tokens of documentation to return (default 5000).",
+                },
             },
             "required": ["libraryId", "query"],
         }),
@@ -175,6 +179,19 @@ pub fn optional<'a>(arguments: &'a Value, name: &str) -> Option<&'a str> {
         .as_str()
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// The integer argument, if present; a string of digits is read too, as models often send one.
+pub fn integer(arguments: &Value, name: &str) -> Result<Option<i64>, String> {
+    let value = &arguments[name];
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_i64()
+        .or_else(|| value.as_str()?.trim().parse().ok())
+        .map(Some)
+        .ok_or_else(|| format!("{name} must be an integer"))
 }
 
 /// `resolve-library-id`'s answer, headed as upstream's is when there are results.

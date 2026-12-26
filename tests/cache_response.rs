@@ -469,3 +469,17 @@ async fn a_search_is_kept_until_a_library_changes(app: Application) -> laravel::
     assert_eq!(response.json()["results"], json!([]));
     Ok(())
 }
+
+#[laravel::test(app = cached)]
+async fn different_budgets_are_different_cache_entries(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+
+    // The default, by name or not, and two budgets of their own: three answers, each kept.
+    for tokens in ["", "&tokens=5000", "&tokens=1000", "&tokens=12000", "&tokens=1000"] {
+        app.get(format!("{CONTEXT}{tokens}")).await.assert_ok();
+    }
+
+    assert_eq!(stored().await?, 3);
+    Ok(())
+}

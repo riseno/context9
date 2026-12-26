@@ -108,6 +108,34 @@ pub async fn seed_library(slug: &str) -> laravel::Result<()> {
     Ok(())
 }
 
+/// An active `/acme/big` serving `count` info sections about routing, `bytes` of content each.
+pub async fn seed_sections(count: i32, bytes: usize) -> laravel::Result<()> {
+    let library = create!(Library::factory() { slug: "/acme/big", state: LibraryState::Active }).await?;
+    let version = create!(LibraryVersion::factory() {
+        library: &library,
+        state: VersionState::Finalized,
+        generation: 1,
+    })
+    .await?;
+    let document = create!(Document::factory() { library_version: &version, generation: 1 }).await?;
+    for section in 0..count {
+        let content = format!("{:x<bytes$}", format!("routing {section} "));
+        create!(Snippet::factory() {
+            library_version: &version,
+            document: &document,
+            generation: 1,
+            kind: SnippetKind::Info,
+            title: format!("Routing {section}"),
+            token_count: i32::try_from(bytes / 4).expect("a small section"),
+            content,
+            position: section,
+            embedding: Vector::from(vec![0.1; 768]),
+        })
+        .await?;
+    }
+    Ok(())
+}
+
 /// `len` deterministic pseudo-random characters from a 64-character alphabet, which zlib can't
 /// shrink much, so a repository of them transfers about as many bytes as it holds.
 pub fn noise(len: usize) -> String {

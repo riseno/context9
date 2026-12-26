@@ -1,6 +1,7 @@
 use app::models::{Document, Library, LibraryOrigin, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, trust};
-use context9_core::ContextSnippet;
+use context9_core::{ContextSnippet, format_context};
+use context9_parser::count_tokens;
 use laravel::db::{self, Vector};
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::{create, update};
@@ -288,7 +289,7 @@ async fn queries_see_only_the_served_generation(_app: Application) -> laravel::R
 fn ranked(token_count: i64, content: &str) -> ContextSnippet {
     ContextSnippet {
         kind: "info".into(),
-        title: content.into(),
+        title: "Routing".into(),
         description: String::new(),
         language: None,
         code: None,
@@ -300,23 +301,75 @@ fn ranked(token_count: i64, content: &str) -> ContextSnippet {
     }
 }
 
+/// The tokens of the text `query-docs` sends for `snippets`.
+fn rendered(snippets: &[ContextSnippet]) -> u32 {
+    count_tokens(&format_context(snippets, None))
+}
+
 #[test]
 fn pack_respects_budget_and_keeps_one() {
-    let three = || vec![ranked(100, "one"), ranked(100, "two"), ranked(100, "three")];
+    let of = |name: &str| ranked(100, &format!("{name:x<400}"));
+    let three = || vec![of("one"), of("two"), of("three")];
+    let names = |packed: Vec<ContextSnippet>| {
+        packed
+            .into_iter()
+            .map(|snippet| snippet.content.trim_end_matches('x').to_owned())
+            .collect::<Vec<_>>()
+    };
 
-    let packed = retrieval::pack(three(), 10);
-    assert_eq!(packed.len(), 1);
-    assert_eq!(packed[0].content, "one");
+    assert_eq!(names(retrieval::pack(three(), 100)), ["one"]);
+    assert_eq!(names(retrieval::pack(three(), 250)), ["one", "two"]);
+    // The contents alone fit 300, their headings and source lines do not.
+    assert_eq!(names(retrieval::pack(three(), 300)), ["one", "two"]);
+    let duplicates = vec![of("one"), of("one"), of("two")];
+    assert_eq!(names(retrieval::pack(duplicates, 300)), ["one", "two"]);
+}
 
-    let contents = |packed: Vec<ContextSnippet>| packed.into_iter().map(|snippet| snippet.content).collect::<Vec<_>>();
-    assert_eq!(contents(retrieval::pack(three(), 250)), ["one", "two"]);
-    let duplicates = vec![ranked(10, "one"), ranked(10, "one"), ranked(10, "two")];
-    assert_eq!(contents(retrieval::pack(duplicates, 100)), ["one", "two"]);
+#[test]
+fn a_single_snippet_over_the_budget_is_cut_not_dropped() {
+    let prose = ranked(250_000, &"x".repeat(1_000_000));
+    let code = ContextSnippet {
+        kind: "code".into(),
+        description: "Define a route.".into(),
+        code: Some("`".repeat(3) + &"y".repeat(1_000_000)),
+        language: Some("rust".into()),
+        ..prose.clone()
+    };
+    for huge in [prose, code] {
+        let packed = retrieval::pack(vec![huge, ranked(10, "two")], 5000);
 
-    let huge = retrieval::pack(vec![ranked(250_000, &"x".repeat(1_000_000)), ranked(10, "two")], 5000);
-    assert_eq!(huge.len(), 1);
-    assert_eq!(huge[0].content.len(), 20_000);
-    assert_eq!(huge[0].token_count, 5000);
+        assert_eq!(packed.len(), 1);
+        assert!((4990..=5000).contains(&rendered(&packed)), "{}", rendered(&packed));
+        assert!(packed[0].token_count <= 5000);
+    }
+}
+
+#[laravel::test]
+async fn the_rendered_answer_fits_the_budget(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    for section in 0..40 {
+        let title = format!("Routing section {section} with a heading as long as a real one has");
+        let content = format!("{:x<640}", format!("routing {section} "));
+        let saved = snippet(&document, 1, &title, &content, None, axis(0)).await?;
+        let id = saved.id;
+        db::query!("UPDATE snippets SET token_count = 160 WHERE id = {id}")
+            .statement()
+            .await?;
+    }
+
+    for asked in [None, Some("v9".to_owned())] {
+        let answer = answer(&ContextRequest {
+            version: asked,
+            ..request("/acme/demo", "routing")
+        })
+        .await?;
+
+        let tokens = count_tokens(&format_context(&answer.snippets, answer.note.as_deref()));
+        assert!(tokens <= DEFAULT_TOKEN_BUDGET, "{tokens}");
+        assert!(answer.snippets.len() > 15, "{}", answer.snippets.len());
+    }
+    Ok(())
 }
 
 #[laravel::test]

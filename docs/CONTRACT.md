@@ -11,7 +11,7 @@ All routes are under `/api`. M1 serves the first two; M2 adds the operator-only 
 | Route | Parameters | Response |
 | --- | --- | --- |
 | `GET /v2/libs/search` | `libraryName`, `query` (both required) | `200` JSON `{results, searchFilterApplied}` |
-| `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
+| `GET /v2/context` | `libraryId`, `query` (required); `language`, `version`, `type=txt\|json` (optional, default `txt`), `tokens` (optional, ours, see below) | `200` `text/plain; charset=utf-8`, or JSON with `type=json` |
 | `POST /v2/add/repo/{github,gitlab,bitbucket,git}` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"url": "https://host/owner/name", "ref": null}` | `202` JSON `{"id": "/owner/name", "state": "queued"}` (`/{host}/{owner}~{name}` off GitHub); ours, see below |
 | `POST /v2/refresh` | `Authorization: Bearer <INGEST_ADMIN_TOKEN>`; JSON `{"libraryId": "/owner/repo", "version": null, "force": false}` | `202` JSON `{"checked": n, "started": m, "failed": f}`; ours, see below |
 | `POST /v2/webhooks/github` | GitHub's `X-Hub-Signature-256` and `X-GitHub-Event` headers; the delivery's JSON body | `202` JSON as for refresh, `200` `{"ok": true}` for `ping`; ours, see below |
@@ -87,6 +87,8 @@ A library ID is `/owner/repo`, optionally with a version as `/owner/repo/<versio
 
 When a version was requested, upstream adds `"version": {"libraryId", "requested", "served", "status"}`; context9 adds the same object. `served` is the label of the version that answered. `status` is `"verified"` when the requested label is indexed (case and a leading `v` ignored), `"resolved"` when a range or a nearby version picked it, and `"fallback"` when nothing indexed matches and the default version answered (or, while the default has never finalized, the newest indexed version). The version is resolved in this order: an exact label; the highest indexed version a semver requirement matches (`^15.4.3`, `~1.2`, `>=1, <2`, `15`, and a bare `15.4.3` read as `^15.4.3`; prereleases only when the requirement names one); for a bare or caret requirement, the highest indexed version of the same major below it (same major and minor when the major is 0); else the default. A request longer than 100 characters, or holding a control character, falls back. `requested` repeats the request without control characters. `rank` is the 1-based position in the fused ranking across both lists. context9 puts exactly one entry in `codeList`.
 
+`tokens` (ours) is the most tokens the answer may hold: 5000 by default, raised or lowered within 1000 to 20000 (a value outside is taken as the nearer bound). The count is of the text answer as sent, the note, headings, source lines, descriptions and fences included, estimated at 4 bytes a token; `type=json` holds the same snippets. Snippets are taken in rank order from the best 30 while they fit, and the first is always sent, its code and content cut if it alone is larger. The MCP tool `query-docs` takes the same `tokens`, an optional integer.
+
 ## Context text format
 
 `tests/fixtures/contract/context.txt` shows the layout. It differs from the draft in the M1 plan in two places, and this section wins: a blank line follows the `###` title line, and the separator is 32 dashes.
@@ -142,6 +144,7 @@ Every error is JSON `{"error": "<code>", "message": "<text>"}`. The upstream cli
 | --- | --- | --- | --- |
 | 400 | `validation_error` | a required parameter is missing or blank | `{name} must not be empty` |
 | 400 | `invalid_library_id` | `libraryId` is not `/owner/repo[/version]` | `Invalid library ID "{id}". Use the form /owner/repo or /owner/repo/version.` |
+| 400 | `invalid_request` | `tokens` on `GET /v2/context` is not an integer | `tokens must be an integer` |
 | 401 | `unauthorized` | a `ctx9sk-` bearer key that is unknown or revoked; `WWW-Authenticate: Bearer` is set (see [Authentication](#authentication)) | `This API key is unknown or revoked. Send no key to call anonymously.` |
 | 401 | `unauthorized` | `GET` or `POST /v2/submissions` without a key; `WWW-Authenticate: Bearer` is set | `This route needs an API key: make one on your account page and send it as Authorization: Bearer ctx9sk-….` |
 | 404 | `library_not_found` | unknown ID, or no finalized version | `No documentation found for this library ID. Look up a valid ID with resolve-library-id first.` |
