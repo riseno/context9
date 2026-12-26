@@ -112,6 +112,8 @@ Settings are environment variables, each described in [`.env.example`](.env.exam
 
 What [context9.example.com](https://context9.example.com) costs to run each month and what covers it: [context9.example.com/funding](https://context9.example.com/funding).
 
+Sponsorship buys acknowledgement only, never ranking, priority, limits or features: [context9.example.com/sponsors](https://context9.example.com/sponsors).
+
 ## Licence
 
 MIT; see [LICENSE](LICENSE). The documentation context9 serves remains under each project's own licence.

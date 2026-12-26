@@ -67,6 +67,15 @@ pub async fn funding() -> laravel::Result<Page> {
     Ok(inertia::render("Funding", props! { ledger, total, gap }))
 }
 
+/// `GET /sponsors`: the tiers, those `funding/sponsors.json` lists, and what sponsorship buys.
+pub async fn sponsors() -> laravel::Result<Page> {
+    let sponsors = funding::sponsors()?;
+    Ok(inertia::render(
+        "Sponsors",
+        props! { sponsors, tiers => funding::TIERS, rule => funding::NEUTRALITY_RULE },
+    ))
+}
+
 /// `GET /takedown`: `docs/TAKEDOWN.md`, as built into the binary.
 pub async fn takedown() -> Page {
     inertia::render("Takedown", props! { policy => POLICY })

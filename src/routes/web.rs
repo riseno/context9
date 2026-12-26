@@ -23,6 +23,11 @@ pub fn routes(route: &mut Router) {
                 "What running context9 costs a month, what covers it, and what more libraries would cost.",
             ),
         );
+        route.get("/sponsors", pages::sponsors).with_head(
+            Head::new()
+                .title("Sponsors")
+                .description("Who sponsors context9, the sponsorship tiers, and what sponsorship does not buy."),
+        );
         route.get("/takedown", pages::takedown).with_head(
             Head::new()
                 .title("Takedown policy")

@@ -1,4 +1,5 @@
-//! `funding/ledger.json`, built into the binary: the operator's monthly edit is a commit and a deploy.
+//! `funding/ledger.json` and `funding/sponsors.json`, built into the binary: the operator's edit is a
+//! commit and a deploy.
 
 use serde::de::Error;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -40,6 +41,88 @@ impl Ledger {
     pub fn total(&self) -> f64 {
         dollars(self.monthly_cost.iter().map(|line| cents(line.usd)).sum())
     }
+}
+
+/// What sponsorship does and does not buy, as `/sponsors` states it.
+pub const NEUTRALITY_RULE: &str = "Sponsorship buys acknowledgement only, never ranking, priority, limits or \
+                                   features. If money runs short, the service lowers its caps; it never charges.";
+
+/// The monthly amounts, in dollars, from which a sponsor's name, logo and link are shown.
+const NAMED_FROM: u32 = 25;
+const LOGO_FROM: u32 = 100;
+const LINK_FROM: u32 = 500;
+
+#[derive(Serialize)]
+pub struct Tier {
+    usd: u32,
+    name: &'static str,
+    gets: &'static str,
+}
+
+pub const TIERS: [Tier; 4] = [
+    Tier {
+        usd: 5,
+        name: "Thank you",
+        gets: "Our thanks.",
+    },
+    Tier {
+        usd: NAMED_FROM,
+        name: "Supporter",
+        gets: "Your name on this page.",
+    },
+    Tier {
+        usd: LOGO_FROM,
+        name: "Backer",
+        gets: "Your name and logo.",
+    },
+    Tier {
+        usd: LINK_FROM,
+        name: "Sponsor",
+        gets: "Your name, logo and a link.",
+    },
+];
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sponsor {
+    pub name: String,
+    /// Dollars a month.
+    pub tier: u32,
+    /// An `https` address.
+    pub url: Option<String>,
+    /// `/sponsors/<file>`, a file in `public/sponsors/`, so the CSP needs no other origin.
+    pub logo: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SponsorFile {
+    sponsors: Vec<Sponsor>,
+}
+
+/// The sponsors of `funding/sponsors.json`.
+pub fn sponsors() -> serde_json::Result<Vec<Sponsor>> {
+    listed(include_str!("../funding/sponsors.json"))
+}
+
+/// Those in `file` whose tier lists them, each with only what that tier shows.
+pub fn listed(file: &str) -> serde_json::Result<Vec<Sponsor>> {
+    let SponsorFile { mut sponsors } = serde_json::from_str(file)?;
+    sponsors.retain(|sponsor| sponsor.tier >= NAMED_FROM);
+    for sponsor in &mut sponsors {
+        let tier = sponsor.tier;
+        sponsor.url = sponsor
+            .url
+            .take()
+            .filter(|url| tier >= LINK_FROM && url.starts_with("https://"));
+        sponsor.logo = sponsor.logo.take().filter(|logo| {
+            tier >= LOGO_FROM
+                && logo
+                    .strip_prefix("/sponsors/")
+                    .is_some_and(|file| !file.is_empty() && !file.starts_with('.') && !file.contains('/'))
+        });
+    }
+    Ok(sponsors)
 }
 
 /// What `received` leaves of `total` to cover, never below zero.

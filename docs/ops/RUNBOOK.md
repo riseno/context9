@@ -75,6 +75,8 @@ gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `
 
 `/funding` shows `funding/ledger.json`, compiled into the binary: an edit is a commit and a deploy. Each month set `updated` (`YYYY-MM`), each `monthlyCost` line from the bills (Laravel Cloud, Postgres, OpenRouter, R2) with its `basis`, and `receivedMonthlyUsd`. Change `libraryCap` and `capOptions` when the cap or the prices in [COSTS.md](../COSTS.md) change. If the total changes, change the monthly plan's `amount` in `funding.json` to match (`cargo test --test funding` checks it).
 
+`/sponsors` shows `funding/sponsors.json` the same way. An entry is `{"name", "tier", "url", "logo"}`: `tier` is the monthly dollars (listed from 25, `logo` from 100, `url` from 500), `url` is `https`, and `logo` is `/sponsors/<file>` for a file committed in `public/sponsors/`. `url` and `logo` may be left out.
+
 ## Health
 
 | Route | For | Answers |
