@@ -1,11 +1,13 @@
 //! `funding/ledger.json`, built into the binary: the operator's monthly edit is a commit and a deploy.
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Ledger {
     /// The month the figures are for, `YYYY-MM`.
+    #[serde(deserialize_with = "month")]
     pub updated: String,
     pub monthly_cost: Vec<CostLine>,
     pub received_monthly_usd: f64,
@@ -43,6 +45,16 @@ impl Ledger {
 /// What `received` leaves of `total` to cover, never below zero.
 pub fn gap(total: f64, received: f64) -> f64 {
     dollars((cents(total) - cents(received)).max(0))
+}
+
+/// The page formats this as a date, so a value it can't read must fail here instead.
+fn month<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    let digits = |part: &str, len| part.len() == len && part.bytes().all(|byte| byte.is_ascii_digit());
+    match value.split_once('-') {
+        Some((year, month)) if digits(year, 4) && digits(month, 2) && ("01"..="12").contains(&month) => Ok(value),
+        _ => Err(D::Error::custom(format!("`{value}` is not a `YYYY-MM` month"))),
+    }
 }
 
 fn cents(usd: f64) -> i64 {

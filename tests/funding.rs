@@ -93,3 +93,26 @@ fn the_footer_and_the_readme_link_to_the_funding_page() {
     assert!(read("resources/js/layouts/Site.tsx").contains(r#"href="/funding""#));
     assert!(read("README.md").contains("/funding)"));
 }
+
+#[test]
+fn a_ledger_month_that_is_not_yyyy_mm_is_refused() {
+    let with = |updated: &str| {
+        let mut ledger = json("funding/ledger.json");
+        ledger["updated"] = updated.into();
+        serde_json::from_value::<Ledger>(ledger).map(|ledger| ledger.updated)
+    };
+    for good in ["2026-01", "2026-12"] {
+        assert_eq!(with(good).unwrap(), good);
+    }
+    for bad in [
+        "2026-00",
+        "2026-13",
+        "2026-1",
+        "26-12",
+        "2026-12-01",
+        "December 2026",
+        "",
+    ] {
+        assert!(with(bad).is_err(), "{bad:?}");
+    }
+}

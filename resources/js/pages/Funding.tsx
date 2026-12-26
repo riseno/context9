@@ -57,8 +57,8 @@ export default function Funding({ ledger, total, gap }: Props) {
                     Raising the library cap
                 </h2>
                 <p>
-                    context9 holds at most {ledger.libraryCap} libraries. These are the estimated monthly costs of other
-                    caps and of roomier hosting.
+                    The library cap is {ledger.libraryCap}. These are the estimated monthly costs of today&apos;s plan,
+                    of other caps and of roomier hosting.
                 </p>
                 <dl>
                     {ledger.capOptions.map((option) => (
