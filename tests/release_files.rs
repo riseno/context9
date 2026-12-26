@@ -367,10 +367,27 @@ fn releasing_md_steps_are_runnable() {
             let meta = std::fs::metadata(Path::new(ROOT).join(script)).unwrap();
             assert!(meta.permissions().mode() & 0o111 != 0, "{script}");
         }
+        // A bare `cd` would leave the worker's shell outside the repository.
+        if let Some(cd) = command.find("cd ") {
+            assert!(command[..cd].ends_with('('), "step {number}: cd outside a subshell");
+        }
+        // Only the commit that was dry-run is tagged.
+        if number == 8 {
+            let guard = command.find("--json headSha").expect("step 8 checks the dry run");
+            assert!(guard < command.find("git tag").unwrap(), "{command}");
+        }
+        // Small workers have tool timeouts shorter than a run.
+        if number == 5 || number == 9 {
+            assert!(step.contains("in the background"), "step {number}");
+        }
         assert_eq!(step.contains("git push"), number == 8, "step {number}");
         assert_eq!(step.contains("OWNER GO REQUIRED"), number == 8, "step {number}");
     }
     assert_eq!(text.matches("git push").count(), 1);
+    assert!(
+        !text.contains("release delete"),
+        "deleting a draft is not the worker's to read"
+    );
     for field in [
         "Step number:",
         "Command:",

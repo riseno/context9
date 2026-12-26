@@ -69,6 +69,7 @@ printf '%s\n' "\$*" >>"$scratch/gh-calls"
 case "\$1 \$2" in
     'run list') echo 1 ;;
     'run watch' | 'release create') ;;
+    'run view') cat "$scratch/dry-run-sha" ;;
     'release view') grep -q '^release create .* --draft ' "$scratch/gh-calls" && echo true || echo false ;;
     *) echo "gh stub: unexpected: \$*" >&2; exit 1 ;;
 esac
@@ -111,6 +112,10 @@ verify() {
 
 build() {
     export TAG=$tag TARGET
+    [ -d "$scratch/ci" ] || git clone -q "$scratch/origin.git" "$scratch/ci" # verify was skipped
+    # This build stands in for the dry run: what step 5 would save and GitHub would answer.
+    echo 1 >"$scratch/out/run-id"
+    git -C "$scratch/ci" rev-parse HEAD >"$scratch/dry-run-sha"
     TARGET=$(rustc -vV | sed -n 's/^host: //p')
     ci 'Build assets' ci
     ci 'Build binaries' ci
@@ -123,7 +128,7 @@ build() {
     cp -R "$scratch/ci/dist" "$scratch/out/dry/dist"
     local command
     command=$(step_command 6)
-    command="cd ${command#*&& cd }" # without the download: the files are already there
+    command="(cd ${command#*&& (cd }" # without the download: the files are already there
     command=${command/-eq 3 ]/-eq 1 ]}
     printf '\n--- RELEASING step 6 (one tarball)\n$ %s\n' "$command"
     bash -c "$command" 2>&1
@@ -134,6 +139,18 @@ build() {
 tag_and_draft() {
     # The one push that leaves a clone for good; make sure where it goes.
     [ "$(git -C "$scratch/work" remote get-url --push origin)" = "$scratch/origin.git" ]
+
+    # Step 8 when the dry run was of another commit: it must tag nothing.
+    local command dry_run
+    command=$(step_command 8)
+    dry_run=$(cat "$scratch/dry-run-sha")
+    echo 0000000000000000000000000000000000000000 >"$scratch/dry-run-sha"
+    printf '\n--- RELEASING step 8, the dry run was of another commit\n$ %s\n' "$command"
+    (cd "$scratch/work" && bash -c "$command" 2>&1) && exit 1
+    [ -z "$(git -C "$scratch/work" tag -l "$tag")$(git -C "$scratch/origin.git" tag -l "$tag")" ]
+    echo "[exit 1, no tag here or in the origin]"
+    echo "$dry_run" >"$scratch/dry-run-sha"
+
     step 8
     git -C "$scratch/origin.git" tag -l
 
