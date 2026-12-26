@@ -22,7 +22,9 @@ Cloud runs three build commands as a non-root user, with no `apt-get`, and cance
 
 ## The toolchain
 
-Cloud uses "recent stable", or the `rust-toolchain.toml` in the repository. The repository now pins it: `channel = "1.100"` (the latest 1.100.x, so a patch release changes nothing the tests have not seen), `profile = "minimal"` (rustc, cargo and the standard library; no clippy, rustfmt or docs). Pinning costs a `rustup` install when the image's stable is another version; measured at 2 CPUs, fetching `rustup` and installing 1.99.0 minimal takes **10 seconds**, which is well under the minute the brief allows, and nothing when the image already has 1.100. The self-host `Dockerfile` builds on `rust:1.100-bookworm` to match; `Cargo.toml`'s `rust-version` stays 1.99, the oldest that compiles.
+Cloud uses "recent stable", or the `rust-toolchain.toml` in the repository. The repository pins it: `channel = "1.101.0"`. Cloud's build cannot download a toolchain, so the pin must be the release its image has; deploy 5 failed on a `1.100` pin once Cloud's stable was 1.101.0, and the next Cloud bump needs the same one-line change. The self-host `Dockerfile` and the release workflow's Linux builds stay on `rust:1.100-bookworm` (there was no 1.101 image on 2026-12-26), where `rustup` downloads the pinned release. `Cargo.toml`'s `rust-version` stays 1.99, the oldest that compiles.
+
+`profile = "minimal"` is rustc, cargo and the standard library; CI adds rustfmt and clippy itself. A pin that differs from the image's release costs a `rustup` install where downloading works: measured at 2 CPUs, fetching `rustup` and installing 1.99.0 minimal takes **10 seconds**. The timings above were measured on 1.100.
 
 ## The deploy step
 
