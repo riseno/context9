@@ -1,6 +1,6 @@
 # Releasing context9
 
-A release is a `v*` tag on `main`. The tag runs `.github/workflows/release.yml`, which makes a **draft** release. Only the owner makes it public.
+A release is a `v*` tag on `main`. The tag runs `.github/workflows/release.yml`, which makes a **draft** release. Only the owner makes it public. CI on the released commit must be green, its `audit` job (`cargo deny check`, `cargo audit`) included; see `docs/m6/AUDIT.md`.
 
 ## Rules for the worker
 

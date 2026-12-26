@@ -221,6 +221,25 @@ fn ci_installs_the_components_it_runs() {
 }
 
 #[test]
+fn ci_runs_the_audit() {
+    let ci = yaml(CI);
+    let job = &ci["jobs"]["audit"];
+    assert_ne!(job["continue-on-error"], true, "the audit job may not be ignored");
+    let steps = job["steps"].as_array().expect("the audit job's steps");
+    assert!(steps.iter().all(|step| step["continue-on-error"] != true));
+    for (key, start) in [
+        ("uses", "EmbarkStudios/cargo-deny-action@v2"),
+        ("uses", "rustsec/actions/cargo-audit-install@"),
+        ("run", "cargo audit"),
+    ] {
+        let found = steps
+            .iter()
+            .any(|step| step[key].as_str().is_some_and(|value| value.starts_with(start)));
+        assert!(found, "no audit step with `{key}: {start}`");
+    }
+}
+
+#[test]
 fn node_is_pinned_to_22() {
     for path in [".node-version", ".nvmrc"] {
         assert_eq!(read(path), "22\n", "{path}");

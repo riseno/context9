@@ -88,3 +88,19 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    audit:
+        name: Audit
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            # Licences, sources, bans and advisories, by deny.toml (docs/m6/AUDIT.md).
+            - uses: EmbarkStudios/cargo-deny-action@v2
+
+            # rustsec/audit-check is end-of-life; its successor publishes no tags, so a commit.
+            - uses: rustsec/actions/cargo-audit-install@1d0b89e904527e962e0423d2add11ea2208817bc
+              with:
+                  version: '0.23.0'
+
+            - run: cargo audit
