@@ -43,3 +43,7 @@ The failing migration is `create_api_keys` run again on a database where `api_ke
 - Its Node version (22 here; the docs name none), and whether `npm ci` there has the registry cache this run lacked.
 - The speed of a Graviton core against this Mac's.
 - Whether Cloud's runner honours `rust-toolchain.toml`'s `profile` (a missing component would fail the build at once, not slowly).
+
+## Release builds
+
+A `v*` tag runs `.github/workflows/release.yml`: `scripts/release-check.sh` and CI's checks, then `cargo build --release --locked` natively on Linux x86_64, Linux arm64 and macOS arm64, and a **draft** release with the tarballs and `SHA256SUMS`. The Linux binaries need the glibc of the runner that built them (Ubuntu 24.04) or newer. None of this is measured: the workflow has not run on GitHub yet.

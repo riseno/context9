@@ -1,0 +1,187 @@
+# A `v*` tag builds three targets and makes a draft release; a person presses the button.
+# A manual run does the same up to the release and leaves its files on the run.
+name: Release
+
+on:
+    push:
+        tags: ['v*']
+    workflow_dispatch:
+        inputs:
+            dry_run:
+                description: A manual run never creates a release, whatever this says
+                type: boolean
+                default: true
+
+permissions:
+    contents: read
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+env:
+    CARGO_TERM_COLOR: always
+    CARGO_INCREMENTAL: 0
+
+jobs:
+    verify:
+        name: Verify
+        runs-on: ubuntu-latest
+        outputs:
+            tag: ${{ steps.check.outputs.tag }}
+        services:
+            postgres:
+                image: pgvector/pgvector:pg17
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: context9
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            DATABASE_URL: postgres://postgres:password@127.0.0.1:5432/context9
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            # First, while the tree is as checked out.
+            - name: Check the release
+              id: check
+              run: |
+                  if [ "$GITHUB_EVENT_NAME" = push ]; then
+                      tag=$GITHUB_REF_NAME
+                      export RELEASE_TAG_PUSHED=1
+                  else
+                      tag=v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+                  fi
+                  scripts/release-check.sh "$tag"
+                  printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            # rust-toolchain.toml (minimal profile) wins over the action's toolchain and components.
+            - name: Install rustfmt and clippy
+              run: rustup component add rustfmt clippy
+
+            - name: Check formatting
+              run: cargo fmt --all --check
+
+            - name: Lint
+              run: cargo clippy --workspace --all-targets -- -D warnings
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            # The web shell tests render pages from public/build.
+            - name: Build assets
+              run: npm ci && npm run build
+
+            - name: Test
+              run: cargo test --workspace
+
+            - name: Typecheck
+              run: npm run types:check
+
+            - name: Lint and format
+              run: npm run check
+
+    build:
+        name: Build ${{ matrix.target }}
+        needs: verify
+        strategy:
+            matrix:
+                include:
+                    - target: x86_64-unknown-linux-gnu
+                      runner: ubuntu-latest
+                    - target: aarch64-unknown-linux-gnu
+                      runner: ubuntu-24.04-arm
+                    - target: aarch64-apple-darwin
+                      runner: macos-latest
+        runs-on: ${{ matrix.runner }}
+        env:
+            TAG: ${{ needs.verify.outputs.tag }}
+            TARGET: ${{ matrix.target }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Build assets
+              run: npm ci && npm run build
+
+            - name: Build binaries
+              run: cargo build --release --locked --target "$TARGET" -p context9 -p context9-cli
+
+            - name: Package
+              run: |
+                  name=context9-$TAG-$TARGET
+                  mkdir -p "stage/$name/resources" dist
+                  cp "target/$TARGET/release/context9-server" "target/$TARGET/release/context9" \
+                      LICENSE.md README.md .env.example "stage/$name/"
+                  cp -R public "stage/$name/"
+                  cp -R resources/views "stage/$name/resources/"
+                  tar -czf "dist/$name.tar.gz" -C stage "$name"
+                  cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: context9-${{ matrix.target }}
+                  path: dist/
+                  if-no-files-found: error
+
+    release:
+        name: Draft release
+        needs: [verify, build]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        env:
+            TAG: ${{ needs.verify.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+
+            - uses: actions/download-artifact@v8
+              with:
+                  pattern: context9-*
+                  path: dist
+                  merge-multiple: true
+
+            - name: Checksums and notes
+              run: |
+                  (cd dist && cat ./*.sha256 > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+                  previous=$(git describe --tags --abbrev=0 --match 'v*' 'HEAD^' 2>/dev/null || true)
+                  scripts/release-notes.sh "$previous" "$TAG" > notes.md
+
+            - name: Create the draft
+              if: github.event_name == 'push'
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: gh release create "$TAG" --draft --verify-tag --notes-file notes.md dist/*.tar.gz dist/SHA256SUMS
+
+            - name: Keep the dry run
+              if: github.event_name == 'workflow_dispatch'
+              uses: actions/upload-artifact@v7
+              with:
+                  name: dry-run
+                  path: |
+                      dist/*.tar.gz
+                      dist/SHA256SUMS
+                      notes.md

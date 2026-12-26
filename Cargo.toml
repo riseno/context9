@@ -52,6 +52,7 @@ sentry = ["dep:sentry", "dep:tracing-subscriber"]
 
 [dev-dependencies]
 serde_yaml = "0.9"
+tempfile = "3"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
