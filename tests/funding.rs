@@ -339,3 +339,12 @@ fn ranking_code_reads_nothing_from_sponsor_data() {
         .collect();
     assert_eq!(declared, ["pub mod funding;"]);
 }
+
+#[test]
+fn the_pitch_leaves_the_real_numbers_to_the_owner() {
+    let pitch = read("docs/funding/PITCH.md");
+    for placeholder in ["{{LIBRARIES}}", "{{QUERIES_PER_DAY}}", "{{MONTHLY_ASK_USD}}"] {
+        assert!(pitch.contains(placeholder), "{placeholder}");
+    }
+    assert!(pitch.lines().count() <= 40);
+}
