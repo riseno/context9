@@ -93,7 +93,7 @@ When a version was requested, upstream adds `"version": {"libraryId", "requested
 
 `tests/fixtures/contract/context.txt` is upstream's text with every value replaced by a placeholder, and shows the heading, source line, fence and separator layout only: its five blocks share one title and source, which context9 would send as one block (below). The layout differs from the draft in the M1 plan in two places, and this section wins: a blank line follows the `###` title line, and the separator is 32 dashes.
 
-The text holds one block per section (snippets with one source URL and one title): the heading and source line once, then the prose, then each code block with its description, unless the prose already holds it (spacing aside). Blocks are in the order of their best-ranked snippet. `type=json` lists the snippets themselves, in rank order.
+The text holds one block per section (snippets with one source URL and one title): the heading and source line once, then the prose, then each code block with its description. Blocks are in the order of their best-ranked snippet. `type=json` lists the snippets themselves, in rank order.
 
 ````
 ### {title}
@@ -109,7 +109,7 @@ Source: {source_url}
 ```
 ````
 
-A section without prose or without code leaves that part out. The `{description}` paragraph and its blank line are left out when the description is empty or the prose says it; with no language the fence is a bare ```` ``` ````. When the code holds a run of three or more backticks, the fence is one backtick longer than its longest run.
+A section without prose or without code leaves that part out. The `{description}` paragraph and its blank line are left out when the description is empty; with no language the fence is a bare ```` ``` ````. When the code holds a run of three or more backticks, the fence is one backtick longer than its longest run.
 
 Blocks are joined with `\n\n--------------------------------\n\n`. When the served version is not the requested label, the text starts with `Note: version {requested} resolved to {served}.\n\n` (a range or a nearby version) or `Note: version {requested} is not indexed; showing {served}.\n\n` (the default), or, with no version requested while `latest` has never finalized, `Note: latest is not indexed; showing {served}.\n\n` (upstream writes its own sentence, `Version note: …`, in the same place). A library whose owner moved it (`redirect` in `context9.json`) answers with the target's snippets and the note `{slug} has moved to {target}` (one hop; a chain, a self-redirect or an inactive target is not found; both notes are joined with `; `). The body is never empty when a library is found; an empty body makes the upstream client print its own not-found text.
 

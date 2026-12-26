@@ -340,25 +340,6 @@ fn pack_charges_a_sections_heading_once() {
 }
 
 #[test]
-fn pack_charges_nothing_for_a_description_its_prose_says() {
-    let description = "d".repeat(400);
-    let prose = ranked(100, &description);
-    let code = ContextSnippet {
-        kind: "code".into(),
-        description,
-        code: Some("get();".into()),
-        ..ranked(100, "get();")
-    };
-    // The text as sent, the description in it once.
-    let sent = format!(
-        "### Routing\n\nSource: https://example.com\n\n{}\n\n```\nget();\n```",
-        prose.content
-    );
-
-    assert_eq!(retrieval::pack(vec![prose, code], count_tokens(&sent)).len(), 2);
-}
-
-#[test]
 fn a_single_snippet_over_the_budget_is_cut_not_dropped() {
     let prose = ranked(250_000, &"x".repeat(1_000_000));
     let code = ContextSnippet {
