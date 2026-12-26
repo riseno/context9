@@ -2,12 +2,13 @@
 
 **Performed by the owner only. Never executed by an agent.**
 
-Do [LAUNCH.md](LAUNCH.md) first: the README points at the live server. Then these, in order.
+Do [LAUNCH.md](LAUNCH.md) first: the README points at the live server. Then these, in order. **Step 1 is the exception: decide it before LAUNCH step 1**, which pushes the first new commit.
 
 ## 1. The authors in history
 
-Old commits carry the work address (16 on GitHub's `main`, more on the branches) and local paths. No secret was found. Choose one of the three options in [HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options): leave it, add a `.mailmap`, or rewrite the history (which means deleting and re-creating the GitHub repository before it goes public).
+Old commits carry the work address (16 on GitHub's `main` before the milestone 6 merge, 18 after it; more on other branches) and local paths. No secret was found. Choose one of the three options in [HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options): leave it, add a `.mailmap`, or rewrite the history (which means deleting and re-creating the GitHub repository before it goes public).
 
+- Set the address new commits and tags carry (`git config user.email <chosen-address>`, LAUNCH step 1). The machine's default is the work address.
 - **Check:** your choice is made and, if it changes anything, done.
 
 ## 2. Scan a fresh clone
@@ -17,10 +18,11 @@ Old commits carry the work address (16 on GitHub's `main`, more on the branches)
 ```shell
 git clone git@github.com:riseno/context9.git context9-public-check
 cd context9-public-check
-scripts/history-scan.sh
+scripts/history-scan.sh --repo git@github.com:riseno/context9.git
 scripts/public-scan.sh --tree
 ```
 
+- `--repo` with the remote's URL scans every branch and tag on GitHub. Without it the script clones this clone, which has only the default branch.
 - **Check:** both exit 0. `history-patterns.txt` lists paths and the work address in old commits; it does not fail the scan and is what step 1 decided about.
 
 ## 3. Read what you are publishing
@@ -63,8 +65,8 @@ context9-server library:add riseno/context9
 
 In this order, so no link points at a page that does not take money:
 
-1. Enrol `riseno` in GitHub Sponsors with the four monthly tiers of `/sponsors`: $5 backer, $25 sponsor, $100 sponsor with logo, $500 infrastructure sponsor (the wording is on the page).
-2. Replace `replace-me@example.invalid` in `funding.json` with an address you want public, commit and push.
+1. Enrol `riseno` in GitHub Sponsors with the four monthly tiers of `/sponsors`: $5 "Thank you" (our thanks), $25 "Supporter" (name on the page), $100 "Backer" (name and logo), $500 "Sponsor" (name, logo and a link).
+2. Replace `replace-me@example.invalid` in `funding.json` with an address you want public. In the same commit, add this line to `scripts/public-scan.allow`, with that address in it, or `cargo test` (`tests/public_tree.rs`) fails: `^funding\.json:\d+: <address>$  # the public funding contact`. Run `scripts/public-scan.sh --tree` (exit 0), commit and push.
 3. Add a "how to sponsor" link to `https://github.com/sponsors/riseno` on the `/sponsors` page (`resources/js/pages/Sponsors.tsx`), commit and deploy.
 4. Fill the placeholders in [PITCH.md](../funding/PITCH.md) before sending it to anyone.
 
