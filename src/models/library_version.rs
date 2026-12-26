@@ -31,6 +31,8 @@ pub struct LibraryVersion {
     pub library_id: u64,
     pub label: String,
     pub git_ref: Option<String>,
+    /// The folder of the repository this version is indexed from.
+    pub docs_folder: Option<String>,
     pub commit_sha: Option<String>,
     #[default]
     pub is_default: bool,

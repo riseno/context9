@@ -29,7 +29,7 @@ Cloud uses "recent stable", or the `rust-toolchain.toml` in the repository. The 
 The deploy command is `context9-server migrate --force`: Cloud runs it once per deploy, before the new version takes traffic, with a 15-minute limit, and a failure cancels the rollout. `scripts/check-deploy-step.sh` runs it against a scratch database (`context9_buildcheck` on the test Postgres, dropped afterwards) as `APP_ENV=production`:
 
 ```
-first run:  28 migrations ran.
+first run:  30 migrations ran.
 second run: No pending migrations found.
 a failing migration: exit non-zero, as Cloud needs
 ```

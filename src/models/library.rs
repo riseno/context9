@@ -83,6 +83,8 @@ pub struct Library {
     pub title: String,
     pub description: String,
     pub repo_url: String,
+    /// The project's documentation site.
+    pub docs_url: Option<String>,
     pub default_branch: Option<String>,
     pub license: Option<String>,
     pub stars: Option<i64>,

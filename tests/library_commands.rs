@@ -374,3 +374,19 @@ async fn adopt_checks_the_licence_first(app: Application) -> laravel::Result<()>
     .await?;
     adopt_refused(&app, &library, &license::not_indexed(None)).await
 }
+
+#[laravel::test]
+async fn add_takes_a_docs_url(app: Application) -> laravel::Result<()> {
+    let _http = laravel::http::client::fake();
+    app.command("library:add --kind website https://docs.example.com/ --docs-url http://serde.rs/")
+        .await
+        .assert_failed();
+    app.assert_database_empty("libraries").await;
+
+    app.command("library:add --kind website https://docs.example.com/ --docs-url https://serde.rs")
+        .await
+        .assert_successful();
+    let library = Library::query().first_or_fail().await?;
+    assert_eq!(library.docs_url.as_deref(), Some("https://serde.rs/"));
+    Ok(())
+}

@@ -176,3 +176,38 @@ fn context7_json_is_read_when_alone() {
     let none = Dir::with(&[]);
     assert_eq!(repo_config::load(&none.0, &[]), (Some(RepoConfig::default()), vec![]));
 }
+
+#[test]
+fn docs_url_must_be_plain_https() {
+    let long = format!("https://a.test/{}", "x".repeat(500));
+    for bad in [
+        "http://serde.rs/",
+        "serde.rs",
+        "https://user:pw@serde.rs/",
+        "https://user@serde.rs/",
+        "https://127.0.0.1/",
+        "https://127.1/",
+        "https://[::1]/",
+        "https://serde.rs/#derive",
+        &long,
+    ] {
+        assert!(repo_config::docs_url(bad).is_none(), "{bad}");
+    }
+    assert_eq!(
+        repo_config::docs_url("https://serde.rs/").map(String::from).as_deref(),
+        Some("https://serde.rs/")
+    );
+
+    let (config, warnings) = applied(r#"{"docsUrl": "https://serde.rs/"}"#);
+    assert_eq!(config.docs_url.as_deref(), Some("https://serde.rs/"));
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for bad in [
+        r#""http://serde.rs/""#.to_owned(),
+        format!(r#""{long}""#),
+        "1".to_owned(),
+    ] {
+        let (config, warnings) = applied(&format!(r#"{{"docsUrl": {bad}}}"#));
+        assert_eq!(config.docs_url, None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+    }
+}

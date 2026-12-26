@@ -130,6 +130,7 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | Field | Effect |
 | --- | --- |
 | `projectTitle`, `description` | the library's title and description |
+| `docsUrl` | the project's documentation site: an `https` URL of a named host, without credentials or a fragment, at most 500 characters (`library:add --docs-url` sets it for a library); the site itself is not indexed yet |
 | `folders` | index only these folders or globs (and HTML only there) |
 | `excludeFolders`, `excludeFiles` | leave these out; they win over `folders`. `.git`, `.github`, `node_modules`, `vendor`, `target`, `dist` and `__pycache__` are always left out |
 | `disallow: true` | the library's documents are deleted and it is no longer served; once the owner removes it, the next default run indexes every version again |

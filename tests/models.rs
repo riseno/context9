@@ -70,3 +70,13 @@ async fn tsv_is_generated(_app: Application) -> laravel::Result<()> {
     assert_eq!(hits, Some(1));
     Ok(())
 }
+
+#[laravel::test]
+async fn new_columns_default_to_none(_app: Application) -> laravel::Result<()> {
+    let version = LibraryVersion::factory().create().await?;
+    let library = Library::find_or_fail(version.library_id).await?;
+
+    assert_eq!(library.docs_url, None);
+    assert_eq!(version.docs_folder, None);
+    Ok(())
+}

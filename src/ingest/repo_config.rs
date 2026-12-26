@@ -5,6 +5,7 @@ use std::path::Path;
 
 use context9_parser::Format;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use laravel::http::client::reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -39,6 +40,8 @@ pub struct RepoConfig {
     pub previous_versions: Vec<PreviousVersion>,
     pub disallow: bool,
     pub redirect: Option<String>,
+    /// The project's documentation site, as [`docs_url`] accepts it.
+    pub docs_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -94,6 +97,11 @@ fn parse(name: &str, object: &Map<String, Value>) -> (RepoConfig, Vec<String>) {
             "excludeFiles" => config.exclude_files = w.strings(key, value),
             "rules" => config.rules = w.strings(key, value),
             "previousVersions" => config.previous_versions = w.previous_versions(value),
+            // Not `Fields::string`: a URL cut to fit would name another page.
+            "docsUrl" => match value.as_str().and_then(docs_url) {
+                Some(url) => config.docs_url = Some(url.into()),
+                None => w.warn("`docsUrl` must be an https URL of at most 500 characters; ignored".to_owned()),
+            },
             "disallow" => match value {
                 Value::Bool(disallow) => config.disallow = *disallow,
                 _ => w.warn("`disallow` must be true or false; ignored".to_owned()),
@@ -176,6 +184,19 @@ impl Fields<'_> {
         }
         text.chars().take(MAX_CHARS).collect()
     }
+}
+
+/// The documentation site `raw` names: `https`, a host name rather than an IP address, no
+/// credentials or fragment, at most 500 characters.
+pub fn docs_url(raw: &str) -> Option<Url> {
+    let url = Url::parse(raw).ok()?;
+    let plain = url.scheme() == "https"
+        && url.domain().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && url.as_str().chars().count() <= MAX_CHARS;
+    plain.then_some(url)
 }
 
 /// At most 20 rules, each trimmed, without control characters, at most 500 characters; empty
