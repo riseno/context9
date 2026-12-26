@@ -44,6 +44,15 @@ pub struct Ingest {
     /// The pause between two requests to a host.
     #[env("INGEST_CRAWL_DELAY_MS", default = 500)]
     pub crawl_delay_ms: u64,
+    /// A repository with fewer doc files than this, the README and examples aside, or fewer bytes
+    /// of them than [`docs_site_thin_bytes`](Self::docs_site_thin_bytes), gets its docs site too.
+    #[env("DOCS_SITE_THIN_FILES", default = 8)]
+    pub docs_site_thin_files: usize,
+    #[env("DOCS_SITE_THIN_BYTES", default = 60_000)]
+    pub docs_site_thin_bytes: u64,
+    /// Pages taken from a docs site; `0` crawls none.
+    #[env("DOCS_SITE_MAX_PAGES", default = 120)]
+    pub docs_site_max_pages: usize,
     /// Versions per library, `latest` included.
     #[env("INGEST_MAX_VERSIONS", default = 10)]
     pub max_versions: usize,
@@ -101,6 +110,9 @@ impl fmt::Debug for Ingest {
             .field("crawl_max_depth", &self.crawl_max_depth)
             .field("crawl_max_seconds", &self.crawl_max_seconds)
             .field("crawl_delay_ms", &self.crawl_delay_ms)
+            .field("docs_site_thin_files", &self.docs_site_thin_files)
+            .field("docs_site_thin_bytes", &self.docs_site_thin_bytes)
+            .field("docs_site_max_pages", &self.docs_site_max_pages)
             .field("max_versions", &self.max_versions)
             .field("versioned_folders", &self.versioned_folders)
             .field("max_library_snippets", &self.max_library_snippets)

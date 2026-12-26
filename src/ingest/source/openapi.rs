@@ -29,5 +29,6 @@ pub async fn fetch_openapi(library: &Library) -> laravel::Result<Fetch> {
         license: None,
         config: None,
         warnings,
+        attached: Vec::new(),
     })
 }

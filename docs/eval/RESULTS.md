@@ -387,3 +387,21 @@ The two are a near tie on hit@1, hit@5, MRR and code@10 (differences of at most 
 
 Cost of the two sets of runs: the prefix runs re-embedded 381 queries (3 × 127), a few tens of thousands of tokens, under $0.001; the no-prefix runs embedded the corpus again, about $0.017 (the E2 figure, a little less for the missing prefix tokens), plus 381 queries; about $0.018 in all, estimated from the E2 token count and OpenRouter's rate, as the key's balance was not read. `eval/baseline.json` stays nomic's.
 | 2026-12-26 | M6 Task 13 (a versioned doc folder is an older version) | B1 and zod v4.6.7 | zod, 7 Zod 4 questions | hit@5 / MRR | 0.571 / 0.351 (`INGEST_VERSIONED_FOLDERS=false`) | 0.714 / 0.398; the 3 `version=v3` questions 0.667 / 0.500 both ways, and the 127 other questions equal Task 12's | `scripts/eval-m6.sh`, see "Task 13: versioned doc folders" |
+| 2026-12-26 | M6 Task 14 (a docs site beside thin repository docs) | B1 and zod v4.6.7 | serde, 9 questions | hit@5 / MRR | 0.889 / 0.903 (no `docsUrl`, the corpus default) | 0.778 / 0.632 with https://serde.rs/; the other 128 questions unchanged | `scripts/eval-m6.sh`, see "Task 14: a docs site" |
+
+### Task 14: a docs site (2026-12-26)
+
+A thin repository's declared docs site is indexed beside its docs ([`../m6/DOCS-SITE.md`](../m6/DOCS-SITE.md)). No corpus library declares one, so the corpus measures pure-repository behaviour. 7 of the 13 are thin by the defaults (fewer than 8 doc files besides README and examples, or under 60,000 bytes of them): picocolors, chalk, tomli, itsdangerous, markupsafe, serde, ky.
+
+`eval:run --strict`, 137 questions:
+
+- **Site code in, no `docsUrl`**, against the code before it (a583f61) on the same database: exit 0, every returned list equal.
+- Against `m6-task13.json`: exit 1, on ripgrep's duplicate share (0.272 to 0.283) and answer tokens (+1), from one question's lower ranks. The code before Task 14 gives the same on this database, so it is the database and Docker engine since Task 13, not this change. The other shares reported worse differ past the fourth decimal.
+- **serde with https://serde.rs/** (15 snippets to 166): the other 12 libraries are equal; serde's numbers drop.
+
+| serde, 9 questions | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | answer tok |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| repository only | 0.889 | 0.889 | 0.889 | 1.000 | 0.778 | 0.903 | 1.000 | 0.875 | 0.016 | 1932 |
+| with the site | 0.556 | 0.667 | 0.778 | 0.889 | 0.722 | 0.632 | 1.000 | 0.970 | 0.126 | 4943 |
+
+The 9 questions were written from the repository and expect its sections only, so a site page that answers one counts as a miss: `derive.html` now ranks above the README for the derive dependencies, `json.html` above it for the JSON round trip. They cannot show what the site adds (field attributes, hand-written impls), which the three questions in `DOCS-SITE.md` do. By Task 14's rule the corpus does not set serde's `docsUrl`.

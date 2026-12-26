@@ -437,6 +437,15 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             })
             .await??;
             if held + staged.snippets + parsed.snippets.len() as u64 > config.max_library_snippets {
+                // A git library's only linked files are its docs site's, which come last: the
+                // repository's own docs are never refused for them.
+                if library.kind == LibraryKind::Git && file.url.is_some() {
+                    staged.warnings.push(format!(
+                        "the limit of {} snippets across the library's versions is reached; the remaining docs site pages were left out",
+                        config.max_library_snippets
+                    ));
+                    break;
+                }
                 return Err(OverLimit(format!(
                     "{} snippets across the library's versions",
                     config.max_library_snippets

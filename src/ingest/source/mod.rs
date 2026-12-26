@@ -1,5 +1,6 @@
 //! Fetching a library's documentation, one module per `LibraryKind`.
 
+pub mod docs_site;
 mod llms;
 mod openapi;
 pub mod pages;
@@ -39,6 +40,8 @@ pub struct Fetch {
     /// The owner's config, for sources that have one; saved to `libraries.config`.
     pub config: Option<RepoConfig>,
     pub warnings: Vec<String>,
+    /// Further scratch directories `files` point into, such as a docs site's.
+    pub attached: Vec<Checkout>,
 }
 
 /// A fetch or a stage past one of its library's caps ([`Ingest::for_library`]): asking again

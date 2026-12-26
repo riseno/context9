@@ -132,7 +132,7 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | Field | Effect |
 | --- | --- |
 | `projectTitle`, `description` | the library's title and description |
-| `docsUrl` | the project's documentation site: an `https` URL of a named host, without credentials or a fragment, at most 500 characters (`library:add --docs-url` sets it for a library); the site itself is not indexed yet |
+| `docsUrl` | the project's documentation site: an `https` URL of a named host on the default port, without credentials or a fragment, at most 500 characters (`library:add --docs-url` sets it for a library; this field wins). A last path segment without a file extension gets a trailing `/`, as the crawl stays in the URL's directory. See [Docs sites](#docs-sites) |
 | `folders` | index only these folders or globs (and HTML only there) |
 | `excludeFolders`, `excludeFiles` | leave these out; they win over `folders`. `.git`, `.github`, `node_modules`, `vendor`, `target`, `dist` and `__pycache__` are always left out |
 | `disallow: true` | the library's documents are deleted and it is no longer served; once the owner removes it, the next default run indexes every version again |
@@ -140,6 +140,10 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | `rules` | stored (at most 20, each at most 500 characters, control characters removed); not yet shown to agents |
 | `previousVersions: [{"tag": "v1.2.0"}]` | on the default branch of a library the operator added (an on-demand one only warns): each tag the repository has becomes a version, indexed from the tag (within the version cap); a tag dropped from the list is removed again. A tag's own `context9.json` only filters that tag's files |
 | `branch` | warned about; the default branch is indexed |
+
+### Docs sites
+
+A repository whose own docs are thin (fewer than `DOCS_SITE_THIN_FILES` documentation files besides the root README and the examples, or under `DOCS_SITE_THIN_BYTES` of them) gets its declared site indexed beside them: `context9.json` `docsUrl`, else the URL `library:add --docs-url` set. Only for a library the operator added (never on-demand), and only in its default version. The site is crawled as a website is ([Crawling](#crawling): same host, the URL's directory, robots.txt), within `DOCS_SITE_MAX_PAGES` plus one requests: sitemaps count against it, so a sitemap index with several children leaves fewer for pages. Its pages are documents named `site/<path>.html`, and their snippets link to the page. They count against the library's file and byte caps: a run over `INGEST_MAX_FILES` fails, and a site past the bytes left is cut. Its pages also stop at `INGEST_MAX_LIBRARY_SNIPPETS`, with a warning, after the repository's docs are staged. A repository whose config says `disallow` or `redirect`s elsewhere is not crawled. A site that cannot be crawled (dead, disallowed, a private address) is a warning, and the repository's docs are indexed as before. The site is read again only when the repository is: at its next new commit, or with `library:reindex`. `DOCS_SITE_MAX_PAGES=0` crawls none. The site's licence is not checked ([SECURITY-MODEL.md](SECURITY-MODEL.md#accepted-risks), R7).
 
 ### Limits
 
@@ -157,6 +161,9 @@ An owner controls how a repository is indexed with a `context9.json` at its root
 | `INGEST_CRAWL_MAX_DEPTH` | `3` | links followed from a website's start page |
 | `INGEST_CRAWL_MAX_SECONDS` | `300` | a crawl, checked before each request and between a page's links |
 | `INGEST_CRAWL_DELAY_MS` | `500` | the pause between two requests to a site |
+| `DOCS_SITE_THIN_FILES` | `8` | a repository with fewer doc files than this gets its docs site too |
+| `DOCS_SITE_THIN_BYTES` | `60000` | the same, for their bytes |
+| `DOCS_SITE_MAX_PAGES` | `120` | requests to a docs site, less one: its pages and any further sitemaps; `0` crawls none |
 
 Every HTTP fetch is https only, to public addresses only (checked again on every redirect), with its body cut off at the cap; git is https only too and follows no redirects. Both connect to the address that was checked, git through `http.curloptResolve`. Snippets are cut to about 4000 tokens. `INGEST_ALLOW_LOCAL=true` permits `file://` repositories and private hosts for tests and demos.
 

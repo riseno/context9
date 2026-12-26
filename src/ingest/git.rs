@@ -16,7 +16,7 @@ use laravel::time::ToSpan;
 use crate::config::ingest::Ingest;
 use crate::ingest::doc_folders::VersionedFolder;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
-use crate::ingest::source::{self, DocFile, Fetch};
+use crate::ingest::source::{self, DocFile, Fetch, docs_site};
 use crate::ingest::{doc_folders, files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
@@ -95,6 +95,8 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     if version.docs_folder.is_none() && files.iter().all(|file| is_root_readme(&file.path)) {
         files = check_out_fallback(&mut checkout, &filter).await?;
     }
+    let mut attached = Vec::new();
+    warnings.extend(docs_site::supplement(library, version, &mut files, Some(&config), &mut attached).await);
     let readme = || match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
         Some(readme) if library.description.is_empty() => readme_summary(&readme.abs),
         _ => None,
@@ -107,6 +109,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         checkout,
         files,
         warnings,
+        attached,
     })
 }
 
@@ -485,7 +488,7 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
 }
 
 /// `README`, `README.md`, `.markdown`, `.rst` or `.txt` at the root, in any case.
-fn is_root_readme(path: &str) -> bool {
+pub(crate) fn is_root_readme(path: &str) -> bool {
     let (stem, extension) = path.split_once('.').unwrap_or((path, ""));
     !path.contains('/')
         && stem.eq_ignore_ascii_case("readme")
@@ -494,7 +497,7 @@ fn is_root_readme(path: &str) -> bool {
             .any(|known| extension.eq_ignore_ascii_case(known))
 }
 
-fn is_example(path: &str) -> bool {
+pub(crate) fn is_example(path: &str) -> bool {
     path.split_once('/')
         .is_some_and(|(root, _)| matches!(root, "examples" | "example"))
         && example_language(path).is_some()

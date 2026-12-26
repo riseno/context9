@@ -2,13 +2,18 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use app::models::{Document, IndexRun, Library, LibraryKind, LibraryVersion, Snippet, VersionState};
+use app::config::ingest::Ingest;
+use app::ingest::register;
+use app::ingest::repo_config::RepoConfig;
+use app::ingest::source::{DocFile, docs_site};
+use app::models::{Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryVersion, Snippet, VersionState};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use app::workflows::IndexLibraryVersion;
 use laravel::http::client::{self, FakeResponse, HttpFake};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use support::fake_embeddings;
+use support::git::Repo;
+use support::{MIT, fake_embeddings};
 
 const ROBOTS: &str = "User-agent: *\nDisallow: /docs/private\n";
 
@@ -711,4 +716,393 @@ async fn a_website_page_without_a_title_uses_its_url_path(app: Application) -> l
         .await?;
     assert_eq!(untitled.title, "Getting started");
     Ok(())
+}
+
+// A docs site supplements a repository whose own docs are thin.
+
+fn thin_repo() -> Repo {
+    Repo::new(&[
+        (
+            "README.md",
+            "# Demo\n\nA demo repository, as this sentence of the documentation explains at length.",
+        ),
+        (
+            "docs/a.md",
+            "# Install\n\nInstall the demo with its installer, as this sentence of the documentation explains at length.",
+        ),
+        (
+            "docs/b.md",
+            "# Use\n\nUse the demo by running it, as this sentence of the documentation explains at length.",
+        ),
+        (
+            "docs/c.md",
+            "# Upgrade\n\nUpgrade the demo with care, as this sentence of the documentation explains at length.",
+        ),
+        ("LICENSE", MIT),
+    ])
+}
+
+/// Five pages under `https://site.test/`, the start page linking the other four.
+fn five_pages() -> HttpFake {
+    let pages = ["/a", "/b", "/c", "/d"];
+    let page = |name: &str| {
+        html(
+            name,
+            &format!("The {name} page explains how the {name} feature of the project works."),
+            &[],
+        )
+    };
+    site(
+        text(ROBOTS),
+        &[
+            ("/a", page("A")),
+            ("/b", page("B")),
+            ("/c", page("C")),
+            ("/d", page("D")),
+        ],
+    )
+    .with("site.test/sitemap.xml", client::response().status(404))
+    .with(
+        "site.test/",
+        html("Home", "The home page introduces the whole project.", &pages),
+    )
+}
+
+/// Indexes `repo` as a library of `origin` whose `docs_url` is `https://site.test/`, and returns
+/// the version's run.
+async fn index_repo(app: &Application, repo: &Repo, origin: LibraryOrigin) -> laravel::Result<LibraryVersion> {
+    let mut registered = register::register(LibraryKind::Git, "acme/demo", None, Some(&repo.url()))
+        .await
+        .expect("registered");
+    update!(registered.library {
+        origin,
+        docs_url: Some("https://site.test/".to_owned())
+    })
+    .await?;
+    app.workflow(IndexLibraryVersion::new(registered.version.id)).await;
+    LibraryVersion::find_or_fail(registered.version.id).await
+}
+
+async fn site_paths() -> laravel::Result<Vec<String>> {
+    Ok(paths()
+        .await?
+        .into_iter()
+        .filter(|path| path.starts_with("site/"))
+        .collect())
+}
+
+fn assert_not_requested(http: &HttpFake) {
+    http.assert_not_sent(|request| request.url().contains("site.test"));
+}
+
+#[laravel::test]
+async fn a_thin_repo_gets_its_site(app: Application) -> laravel::Result<()> {
+    let _http = five_pages();
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    assert_eq!(
+        site_paths().await?,
+        [
+            "site/a.html",
+            "site/b.html",
+            "site/c.html",
+            "site/d.html",
+            "site/index.html"
+        ]
+    );
+    assert_eq!(paths().await?.len(), 9, "the git docs stand beside them");
+    for document in Document::query().get().await? {
+        let Some(page) = document.path.strip_prefix("site/") else {
+            continue;
+        };
+        let page = page.trim_end_matches(".html").replace("index", "");
+        let snippets = Snippet::query()
+            .filter(Snippet::document_id.eq(document.id))
+            .get()
+            .await?;
+        assert!(!snippets.is_empty(), "{}", document.path);
+        for snippet in snippets {
+            assert_eq!(snippet.source_url, format!("https://site.test/{page}"));
+        }
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_repo_with_enough_docs_is_left_alone(app: Application) -> laravel::Result<()> {
+    let http = five_pages();
+    let body = format!("# Guide\n\n{}", "Plenty of documentation here. ".repeat(300));
+    let names: Vec<String> = (0..8).map(|index| format!("docs/{index}.md")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), body.as_str())).collect();
+    let repo = Repo::new(&files);
+
+    index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_not_requested(&http);
+    assert_eq!(site_paths().await?, [""; 0]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_on_demand_library_never_crawls_a_site(app: Application) -> laravel::Result<()> {
+    let http = five_pages();
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::OnDemand).await?;
+
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    assert_not_requested(&http);
+    Ok(())
+}
+
+/// The git docs are indexed, no page of the site is, and the run says why.
+async fn only_git_docs_and_a_warning(version: &LibraryVersion, about: &str) -> laravel::Result<()> {
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    assert_eq!(site_paths().await?, [""; 0]);
+    assert_eq!(paths().await?.len(), 4);
+    let warnings = warnings(version.id).await?;
+    assert!(
+        warnings.iter().any(|w| w.contains("site.test") && w.contains(about)),
+        "{warnings:?}"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn robots_txt_disallow_means_no_pages_and_a_warning(app: Application) -> laravel::Result<()> {
+    let http = site(text("User-agent: *\nDisallow: /\n"), &[]);
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    http.assert_not_sent(|request| request.url().ends_with("site.test/"));
+    only_git_docs_and_a_warning(&version, "robots.txt").await
+}
+
+#[laravel::test]
+async fn a_dead_site_is_a_warning_and_the_git_docs_stand(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings().with("site.test*", client::response().status(503));
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    only_git_docs_and_a_warning(&version, "was not indexed").await
+}
+
+#[laravel::test]
+async fn a_site_of_404s_is_a_warning(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings().with("site.test*", client::response().status(404));
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    only_git_docs_and_a_warning(&version, "404").await
+}
+
+#[laravel::test]
+async fn a_page_redirected_off_the_host_is_not_indexed(app: Application) -> laravel::Result<()> {
+    let _http = site(
+        text(ROBOTS),
+        &[(
+            "/a",
+            client::response()
+                .status(302)
+                .header("location", "https://elsewhere.test/a"),
+        )],
+    )
+    .with("elsewhere.test/a", page_a())
+    .with("site.test/sitemap.xml", client::response().status(404))
+    .with(
+        "site.test/",
+        html("Home", "The home page introduces the whole project.", &["/a"]),
+    );
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(site_paths().await?, ["site/index.html"]);
+    assert!(warnings(version.id).await?.iter().any(|w| w.contains("off the site")));
+    Ok(())
+}
+
+/// The run ends on what the config says, without a request to the site.
+async fn no_crawl_for(app: &Application, config: &str) -> laravel::Result<()> {
+    let http = five_pages();
+    let repo = thin_repo();
+    repo.advance(&[("context9.json", config)]);
+
+    let version = index_repo(app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(version.state, VersionState::Error);
+    assert_not_requested(&http);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_disallowed_repo_is_not_crawled(app: Application) -> laravel::Result<()> {
+    no_crawl_for(&app, r#"{"disallow": true}"#).await
+}
+
+#[laravel::test]
+async fn a_redirected_repo_is_not_crawled(app: Application) -> laravel::Result<()> {
+    no_crawl_for(&app, r#"{"redirect": "/acme/other"}"#).await
+}
+
+/// The git docs' four snippets and two of the site's.
+fn six_snippets() -> Application {
+    capped("INGEST_MAX_LIBRARY_SNIPPETS", "6")
+}
+
+#[laravel::test(app = six_snippets)]
+async fn site_pages_past_the_snippet_cap_are_left_out(app: Application) -> laravel::Result<()> {
+    let _http = five_pages();
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(version.state, VersionState::Finalized, "{:?}", version.error);
+    assert_eq!(site_paths().await?, ["site/a.html", "site/index.html"]);
+    assert_eq!(paths().await?.len(), 6, "the git docs are all there");
+    let warnings = warnings(version.id).await?;
+    assert!(
+        warnings.iter().any(|w| w.contains("6 snippets") && w.contains("site")),
+        "{warnings:?}"
+    );
+    Ok(())
+}
+
+fn ten_site_pages() -> Application {
+    capped("DOCS_SITE_MAX_PAGES", "10")
+}
+
+#[laravel::test(app = ten_site_pages)]
+async fn the_page_budget_stops_the_crawl(app: Application) -> laravel::Result<()> {
+    let links: Vec<String> = (0..200).map(|index| format!("/p{index}")).collect();
+    let links: Vec<&str> = links.iter().map(String::as_str).collect();
+    let _http = fake_embeddings()
+        .with("site.test/sitemap.xml", client::response().status(404))
+        .with(
+            "site.test/p*",
+            html("Page", "A page of the site with its own words.", &[]),
+        )
+        .with("site.test/", html("Home", "The home page links many pages.", &links));
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(site_paths().await?.len(), 10);
+    assert!(
+        warnings(version.id)
+            .await?
+            .iter()
+            .any(|w| w.contains("page limit reached"))
+    );
+    Ok(())
+}
+
+fn five_files() -> Application {
+    capped("INGEST_MAX_FILES", "5")
+}
+
+#[laravel::test(app = five_files)]
+async fn the_files_cap_applies_to_git_and_site_together(app: Application) -> laravel::Result<()> {
+    let _http = five_pages();
+    let repo = thin_repo();
+
+    let version = index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    assert_eq!(version.state, VersionState::Error);
+    assert_eq!(
+        version.error.as_deref(),
+        Some("over the limit of 5 documentation files")
+    );
+    Ok(())
+}
+
+fn doc(path: &str, bytes: u64) -> DocFile {
+    DocFile {
+        path: path.to_owned(),
+        abs: path.into(),
+        bytes,
+        format: context9_parser::Format::Md,
+        url: None,
+    }
+}
+
+async fn declared(url: &str) -> laravel::Result<(Library, LibraryVersion)> {
+    let library = create!(Library {
+        slug: "/acme/demo",
+        kind: LibraryKind::Git,
+        title: "demo",
+        description: "",
+        repo_url: "https://github.com/acme/demo",
+        docs_url: url
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+    Ok((library, version))
+}
+
+/// DNS cannot be faked, so the name here is one that resolves to a private address everywhere;
+/// the guard itself is tested over redirects and private ranges in `net.rs`.
+#[laravel::test(app = remote_only)]
+async fn a_private_address_is_refused(_app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let (library, version) = declared("https://localhost/").await?;
+    let (mut files, mut attached) = (Vec::new(), Vec::new());
+
+    let warnings = docs_site::supplement(&library, &version, &mut files, None, &mut attached).await;
+
+    assert!(files.is_empty());
+    assert!(
+        warnings.iter().any(|w| w.contains("private or local address")),
+        "{warnings:?}"
+    );
+    http.assert_nothing_sent();
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_owners_config_names_the_site_before_the_column(_app: Application) -> laravel::Result<()> {
+    let (mut library, _) = declared("https://column.test/").await?;
+    let config = RepoConfig {
+        docs_url: Some("https://config.test/".to_owned()),
+        ..RepoConfig::default()
+    };
+    let empty = RepoConfig::default();
+    let site = |library: &Library, config| docs_site::site_url(library, config).map(String::from);
+
+    assert_eq!(site(&library, Some(&config)).as_deref(), Some("https://config.test/"));
+    assert_eq!(site(&library, Some(&empty)).as_deref(), Some("https://column.test/"));
+    library.docs_url = Some("https://column.test:8443/".to_owned());
+    assert_eq!(site(&library, None), None);
+    Ok(())
+}
+
+#[laravel::test]
+fn is_thin_counts_only_docs(_app: Application) {
+    let config = Ingest::current();
+    assert_eq!((config.docs_site_thin_files, config.docs_site_thin_bytes), (8, 60_000));
+    let docs: Vec<DocFile> = (0..8).map(|index| doc(&format!("docs/{index}.md"), 7500)).collect();
+    assert!(!docs_site::is_thin(&docs, &config));
+    assert!(docs_site::is_thin(&docs[..7], &config), "too few files");
+
+    let mut padded: Vec<DocFile> = (0..7).map(|index| doc(&format!("docs/{index}.md"), 9000)).collect();
+    padded.push(doc("README.md", 90_000));
+    padded.push(doc("examples/demo.rs", 90_000));
+    assert!(
+        docs_site::is_thin(&padded, &config),
+        "a README and examples do not count"
+    );
+
+    let small: Vec<DocFile> = (0..20).map(|index| doc(&format!("docs/{index}.md"), 100)).collect();
+    assert!(docs_site::is_thin(&small, &config), "too few bytes");
 }

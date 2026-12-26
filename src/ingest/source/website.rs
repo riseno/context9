@@ -23,25 +23,29 @@ const MAX_CHILD_SITEMAPS: usize = 20;
 pub async fn fetch_website(library: &Library) -> laravel::Result<Fetch> {
     let config = Ingest::current();
     let (start, _) = net::check_url(&library.repo_url).await.map_err(net::fatal_if_refused)?;
-    let robots = robots(&start, config.max_file_bytes).await?;
+    crawl(&start, Budget::for_library(library), &config).await
+}
+
+/// The pages from `start` within its directory and origin, as robots.txt allows, within `budget`.
+pub async fn crawl(start: &Url, mut budget: Budget, config: &Ingest) -> laravel::Result<Fetch> {
+    let robots = robots(start, config.max_file_bytes).await?;
     if !robots.allowed(&start[Position::BeforePath..]) {
         return Err(workflow::fatal(laravel::Error::msg(format!(
             "robots.txt does not allow crawling {}",
             start.path()
         ))));
     }
-    let mut budget = Budget::for_library(library);
     if let Some(seconds) = robots.crawl_delay() {
         budget.delay = budget
             .delay
             .max(Duration::from_secs_f64(seconds.min(MAX_CRAWL_DELAY_SECONDS)));
     }
     let mut crawl = Crawl {
-        scope: Scope::new(&start),
+        scope: Scope::new(start),
         frontier: Frontier::new(budget.max_pages, config.crawl_max_depth),
         store: PageStore::new(budget)?,
         robots,
-        start,
+        start: start.clone(),
         unsupported: 0,
         limit: None,
     };
@@ -197,6 +201,7 @@ impl Crawl {
             license: None,
             config: None,
             warnings,
+            attached: Vec::new(),
         })
     }
 }

@@ -177,6 +177,25 @@ fn context7_json_is_read_when_alone() {
     assert_eq!(repo_config::load(&none.0, &[]), (Some(RepoConfig::default()), vec![]));
 }
 
+/// A crawl stays in the start URL's directory, so a path without its slash would widen it.
+#[test]
+fn a_docs_url_names_a_directory_unless_it_names_a_file() {
+    for (raw, kept) in [
+        ("https://docs.rs/tomli", "https://docs.rs/tomli/"),
+        ("https://docs.rs/tomli/1.2.3", "https://docs.rs/tomli/1.2.3/"),
+        ("https://a.test/docs?lang=en", "https://a.test/docs/?lang=en"),
+        ("https://a.test/docs/", "https://a.test/docs/"),
+        ("https://a.test/docs/index.html", "https://a.test/docs/index.html"),
+        ("https://a.test", "https://a.test/"),
+    ] {
+        assert_eq!(
+            repo_config::docs_url(raw).map(String::from).as_deref(),
+            Some(kept),
+            "{raw}"
+        );
+    }
+}
+
 #[test]
 fn docs_url_must_be_plain_https() {
     let long = format!("https://a.test/{}", "x".repeat(500));
@@ -189,6 +208,9 @@ fn docs_url_must_be_plain_https() {
         "https://127.1/",
         "https://[::1]/",
         "https://serde.rs/#derive",
+        "https://serde.rs:8443/",
+        "https://serde.rs./",
+        "https://localhost./",
         &long,
     ] {
         assert!(repo_config::docs_url(bad).is_none(), "{bad}");

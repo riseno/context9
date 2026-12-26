@@ -41,6 +41,7 @@ pub async fn fetch_llms(library: &Library) -> laravel::Result<Fetch> {
         license: None,
         config: None,
         warnings,
+        attached: Vec::new(),
     })
 }
 

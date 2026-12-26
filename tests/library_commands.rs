@@ -382,6 +382,12 @@ async fn add_takes_a_docs_url(app: Application) -> laravel::Result<()> {
         .await
         .assert_failed();
     app.assert_database_empty("libraries").await;
+    app.command("library:add --kind website https://docs.example.com/ --docs-url https://bot:hunter2@serde.rs/")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("--docs-url")
+        .assert_error_output_missing("hunter2")
+        .assert_output_missing("hunter2");
 
     app.command("library:add --kind website https://docs.example.com/ --docs-url https://serde.rs")
         .await

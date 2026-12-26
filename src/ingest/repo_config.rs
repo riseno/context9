@@ -187,12 +187,22 @@ impl Fields<'_> {
     }
 }
 
-/// The documentation site `raw` names: `https`, a host name rather than an IP address, no
-/// credentials or fragment, at most 500 characters.
+/// The documentation site `raw` names: `https`, a host name rather than an IP address and without
+/// a trailing dot, the default port, no credentials or fragment, at most 500 characters. A crawl
+/// stays in the URL's directory, so a last path segment without a file extension gets a `/`.
 pub fn docs_url(raw: &str) -> Option<Url> {
-    let url = Url::parse(raw).ok()?;
+    let mut url = Url::parse(raw).ok()?;
+    let last = url.path().rsplit('/').next().unwrap_or_default();
+    // An extension starts with a letter, so a version such as `1.2.3` names a directory.
+    let file = last
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| extension.starts_with(|c: char| c.is_ascii_alphabetic()));
+    if !last.is_empty() && !file {
+        url.set_path(&format!("{}/", url.path()));
+    }
     let plain = url.scheme() == "https"
-        && url.domain().is_some()
+        && url.domain().is_some_and(|host| !host.ends_with('.'))
+        && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
         && url.fragment().is_none()

@@ -42,10 +42,11 @@ pub async fn add(
 ) -> laravel::Result<()> {
     let docs_url = docs_url
         .map(|raw| {
+            // The value is not echoed: it may hold a password.
             repo_config::docs_url(&raw).ok_or_else(|| {
-                laravel::Error::msg(format!(
-                    "--docs-url must be an https URL of a named host, without credentials or a fragment, got `{raw}`"
-                ))
+                laravel::Error::msg(
+                    "--docs-url must be an https URL of a named host, without a port, credentials or a fragment",
+                )
             })
         })
         .transpose()?;

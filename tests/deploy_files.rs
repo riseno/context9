@@ -491,6 +491,9 @@ fn the_cloud_env_example_matches_config_check() {
         // Off until the client-IP check passes (GO-LIVE).
         ("ONDEMAND_ENABLED", "false"),
         ("QUERY_EMBED_TOKENS_PER_DAY", "2000000"),
+        ("DOCS_SITE_THIN_FILES", "8"),
+        ("DOCS_SITE_THIN_BYTES", "60000"),
+        ("DOCS_SITE_MAX_PAGES", "120"),
     ] {
         assert_eq!(cloud.variables.get(name).map(String::as_str), Some(value), "{name}");
     }
