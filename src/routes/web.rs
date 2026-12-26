@@ -18,6 +18,11 @@ pub fn routes(route: &mut Router) {
                 .title("About")
                 .description("What context9 is, what it indexes, how its limits work, and what logging in is for."),
         );
+        route.get("/funding", pages::funding).with_head(
+            Head::new().title("Funding").description(
+                "What running context9 costs a month, what covers it, and what more libraries would cost.",
+            ),
+        );
         route.get("/takedown", pages::takedown).with_head(
             Head::new()
                 .title("Takedown policy")

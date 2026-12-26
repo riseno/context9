@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::PRIVATE_NO_CACHE;
 use crate::config::limits::Limits;
+use crate::funding::{self, Ledger};
 use crate::http::middleware::client_network::hashed_client_network;
 use crate::models::api_key;
 
@@ -56,6 +57,14 @@ pub async fn about() -> Page {
         "About",
         props! { limits => json!({ "anonymous": limits.anon_per_minute, "keyed": limits.key_per_minute }) },
     )
+}
+
+/// `GET /funding`: `funding/ledger.json`, with its total and what is not yet covered.
+pub async fn funding() -> laravel::Result<Page> {
+    let ledger = Ledger::load()?;
+    let total = ledger.total();
+    let gap = funding::gap(total, ledger.received_monthly_usd);
+    Ok(inertia::render("Funding", props! { ledger, total, gap }))
 }
 
 /// `GET /takedown`: `docs/TAKEDOWN.md`, as built into the binary.

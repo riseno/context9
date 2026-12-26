@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use app::funding::{self, Ledger};
+use laravel::testing::prelude::*;
 use serde_json::Value;
 
 fn read(path: &str) -> String {
@@ -50,4 +52,44 @@ fn funding_json_states_the_monthly_cost() {
             .any(|plan| plan["frequency"] == "monthly" && plan["currency"] == "USD" && cents(&plan["amount"]) == total),
         "no monthly USD plan of {total} cents"
     );
+}
+
+#[laravel::test]
+async fn the_funding_page_shows_the_ledger_with_its_total_and_gap(app: Application) -> laravel::Result<()> {
+    let ledger: Ledger = serde_json::from_str(&read("funding/ledger.json"))?;
+    let cost: i64 = json("funding/ledger.json")["monthlyCost"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| cents(&line["usd"]))
+        .sum();
+    let received = cents(&json("funding/ledger.json")["receivedMonthlyUsd"]);
+
+    let response = app.get("/funding").await;
+    response
+        .assert_ok()
+        .assert_head()
+        .title("Funding · context9")
+        .has("description");
+    let page = response.assert_inertia();
+    page.component("Funding");
+    let props = &page.page().props;
+    assert_eq!(serde_json::from_value::<Ledger>(props["ledger"].clone())?, ledger);
+    assert_eq!(cents(&props["total"]), cost);
+    assert_eq!(cents(&props["gap"]), (cost - received).max(0));
+    Ok(())
+}
+
+#[test]
+fn the_gap_is_what_the_total_lacks_and_never_below_zero() {
+    assert_eq!(funding::gap(49.70, 0.0), 49.70);
+    assert_eq!(funding::gap(49.70, 20.0), 29.70);
+    assert_eq!(funding::gap(49.70, 49.70), 0.0);
+    assert_eq!(funding::gap(49.70, 100.0), 0.0);
+}
+
+#[test]
+fn the_footer_and_the_readme_link_to_the_funding_page() {
+    assert!(read("resources/js/layouts/Site.tsx").contains(r#"href="/funding""#));
+    assert!(read("README.md").contains("/funding)"));
 }

@@ -62,6 +62,9 @@ export default function Site({ children }: { children: ReactNode }) {
                     <Link href="/about" className={navLink}>
                         About
                     </Link>
+                    <Link href="/funding" className={navLink}>
+                        Funding
+                    </Link>
                     <Link href="/takedown" className={navLink}>
                         Takedown policy
                     </Link>

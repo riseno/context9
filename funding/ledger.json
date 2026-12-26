@@ -43,12 +43,12 @@
     {
       "libraryCap": 300,
       "monthlyUsd": 222,
-      "note": "260 seeded libraries on Growth with Postgres held at 2 CU, which keeps them in memory. Assumes Cloud offers no step between 1 and 2 CU. No off-platform backup."
+      "note": "Storage for the 300 libraries of the cap on Growth, with Postgres held at 2 CU, which keeps them in memory. Assumes Cloud offers no step between 1 and 2 CU. No off-platform backup."
     },
     {
       "libraryCap": 300,
       "monthlyUsd": 262,
-      "note": "The same on Growth with a Pro 8 GiB cluster, whose disk holds the off-platform backup."
+      "note": "The same 300 libraries on Growth with a Pro 8 GiB cluster, whose disk holds the off-platform backup."
     }
   ]
 }

@@ -4,6 +4,7 @@ pub mod config;
 mod console;
 pub mod eval;
 pub mod events;
+pub mod funding;
 pub mod http;
 pub mod ingest;
 pub mod listeners;

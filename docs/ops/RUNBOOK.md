@@ -71,6 +71,10 @@ gives one line per entry (`served`, `indexing`, `queued`, `failed`, `waiting`, `
 
 **Alerts.** `ALERT_WEBHOOK_URL` is optional: without it there is no push notification, while `/admin/status`, the printed rules of `alerts:check` and [alerts.yml](alerts.yml) remain. Each rule `alerts:check` posts to it, and `backup_failed`, is in the table under [Metrics and alerts](#metrics-and-alerts), with what to look at.
 
+## Monthly: edit funding/ledger.json
+
+`/funding` shows `funding/ledger.json`, compiled into the binary: an edit is a commit and a deploy. Each month set `updated` (`YYYY-MM`), each `monthlyCost` line from the bills (Laravel Cloud, Postgres, OpenRouter, R2) with its `basis`, and `receivedMonthlyUsd`. Change `libraryCap` and `capOptions` when the cap or the prices in [COSTS.md](../COSTS.md) change. If the total changes, change the monthly plan's `amount` in `funding.json` to match (`cargo test --test funding` checks it).
+
 ## Health
 
 | Route | For | Answers |

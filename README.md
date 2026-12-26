@@ -108,6 +108,10 @@ Settings are environment variables, each described in [`.env.example`](.env.exam
 - on-demand limits: [docs/QUICKSTART.md](docs/QUICKSTART.md#on-demand-libraries)
 - security: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
 
+## Funding
+
+What [context9.example.com](https://context9.example.com) costs to run each month and what covers it: [context9.example.com/funding](https://context9.example.com/funding).
+
 ## Licence
 
 MIT; see [LICENSE](LICENSE). The documentation context9 serves remains under each project's own licence.
