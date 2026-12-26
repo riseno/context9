@@ -10,24 +10,27 @@ interface Props {
     };
     total: number;
     gap: number;
+    /** Totals, up to an hour old. */
+    usage: { libraries: number; queriesPerDay: number; librariesRequested: number };
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const count = new Intl.NumberFormat('en-US');
 const month = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-function Line({ name, amount, detail }: { name: string; amount: number; detail?: string }) {
+function Line({ name, amount, detail }: { name: string; amount: string; detail?: string }) {
     return (
         <div className="flex flex-col gap-1 border-b border-line py-3">
             <div className="flex justify-between gap-4">
                 <dt>{name}</dt>
-                <dd className="tabular-nums">{usd.format(amount)}</dd>
+                <dd className="tabular-nums">{amount}</dd>
             </div>
             {detail && <dd className="text-sm text-muted">{detail}</dd>}
         </div>
     );
 }
 
-export default function Funding({ ledger, total, gap }: Props) {
+export default function Funding({ ledger, total, gap, usage }: Props) {
     return (
         <article className="flex max-w-[68ch] flex-col gap-10">
             <div className="flex flex-col gap-3">
@@ -38,17 +41,36 @@ export default function Funding({ ledger, total, gap }: Props) {
                 </p>
             </div>
 
+            <section aria-labelledby="usage" className="flex flex-col gap-3">
+                <h2 id="usage" className="font-serif text-2xl">
+                    Usage
+                </h2>
+                <dl>
+                    <Line name="Libraries indexed" amount={count.format(usage.libraries)} />
+                    <Line
+                        name="Queries a day"
+                        amount={count.format(usage.queriesPerDay)}
+                        detail="Documentation queries answered, averaged over the last 7 complete days (UTC)."
+                    />
+                    <Line
+                        name="Libraries requested"
+                        amount={count.format(usage.librariesRequested)}
+                        detail="Libraries an agent's lookup added or a user submitted."
+                    />
+                </dl>
+            </section>
+
             <section aria-labelledby="cost" className="flex flex-col gap-3">
                 <h2 id="cost" className="font-serif text-2xl">
                     Monthly cost
                 </h2>
                 <dl>
                     {ledger.monthlyCost.map((line) => (
-                        <Line key={line.item} name={line.item} amount={line.usd} detail={line.basis} />
+                        <Line key={line.item} name={line.item} amount={usd.format(line.usd)} detail={line.basis} />
                     ))}
-                    <Line name="Total" amount={total} />
-                    <Line name="Funding received" amount={ledger.receivedMonthlyUsd} />
-                    <Line name="Gap" amount={gap} />
+                    <Line name="Total" amount={usd.format(total)} />
+                    <Line name="Funding received" amount={usd.format(ledger.receivedMonthlyUsd)} />
+                    <Line name="Gap" amount={usd.format(gap)} />
                 </dl>
             </section>
 
@@ -65,7 +87,7 @@ export default function Funding({ ledger, total, gap }: Props) {
                         <Line
                             key={option.note}
                             name={`${option.libraryCap} libraries`}
-                            amount={option.monthlyUsd}
+                            amount={usd.format(option.monthlyUsd)}
                             detail={option.note}
                         />
                     ))}

@@ -4,6 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use app::funding::{self, Ledger};
+use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, Submission, SubmissionState, User};
+use laravel::db;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -77,6 +80,70 @@ async fn the_funding_page_shows_the_ledger_with_its_total_and_gap(app: Applicati
     assert_eq!(serde_json::from_value::<Ledger>(props["ledger"].clone())?, ledger);
     assert_eq!(cents(&props["total"]), cost);
     assert_eq!(cents(&props["gap"]), (cost - received).max(0));
+    Ok(())
+}
+
+async fn served_library(state: LibraryState, origin: LibraryOrigin) -> laravel::Result<Library> {
+    let library = create!(Library::factory() { state, origin }).await?;
+    create!(LibraryVersion::factory() { library: &library, generation: 1 }).await?;
+    Ok(library)
+}
+
+async fn queried(library: &Library, days_ago: i64, queries: i64) -> laravel::Result<()> {
+    let library_id = library.id;
+    let day = laravel::now().minus(days_ago.days()).date();
+    db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({library_id}, {day}, {queries})")
+        .insert()
+        .await?;
+    Ok(())
+}
+
+async fn submitted(user: &User, slug: &str) -> laravel::Result<()> {
+    create!(Submission {
+        user_id: user.id,
+        repo_url: format!("https://github.com{slug}"),
+        slug,
+        state: SubmissionState::PendingReview,
+    })
+    .await?;
+    Ok(())
+}
+
+async fn usage(app: &Application) -> Value {
+    let response = app.get("/funding").await;
+    response.assert_ok().assert_inertia().page().props["usage"].clone()
+}
+
+#[laravel::test]
+async fn the_funding_page_shows_three_totals_kept_for_an_hour(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let operator = served_library(LibraryState::Active, LibraryOrigin::Operator).await?;
+    let on_demand = served_library(LibraryState::Active, LibraryOrigin::OnDemand).await?;
+    served_library(LibraryState::Disallowed, LibraryOrigin::Operator).await?;
+    create!(Library::factory() { state: LibraryState::Active }).await?;
+    // 40 in the last 7 complete days, over two libraries; today and the 8th day back stay out.
+    queried(&operator, 0, 1000).await?;
+    queried(&operator, 1, 20).await?;
+    queried(&on_demand, 1, 6).await?;
+    queried(&operator, 7, 14).await?;
+    queried(&operator, 8, 1000).await?;
+    // Requested: the on-demand library (also submitted, counted once) and one still waiting.
+    let user = User::factory().create().await?;
+    submitted(&user, &on_demand.slug).await?;
+    submitted(&user, "/acme/waiting").await?;
+
+    let shown = serde_json::json!({ "libraries": 2, "queriesPerDay": 6, "librariesRequested": 2 });
+    assert_eq!(usage(&app).await, shown);
+
+    queried(&on_demand, 2, 700).await?;
+    submitted(&user, "/acme/later").await?;
+    assert_eq!(usage(&app).await, shown);
+
+    app.travel(61.minutes());
+    assert_eq!(
+        usage(&app).await,
+        serde_json::json!({ "libraries": 2, "queriesPerDay": 106, "librariesRequested": 3 })
+    );
     Ok(())
 }
 
@@ -201,6 +268,26 @@ fn every_listed_logo_is_a_file_under_public() {
     }
 }
 
+#[test]
+fn every_committed_link_and_logo_a_tier_buys_is_shown() {
+    let shown = funding::sponsors().unwrap();
+    for entry in json("funding/sponsors.json")["sponsors"].as_array().unwrap() {
+        for (field, from) in [("url", 500), ("logo", 100)] {
+            if let Some(committed) = entry[field].as_str()
+                && entry["tier"].as_u64().unwrap() >= from
+            {
+                assert!(
+                    shown.iter().any(|sponsor| {
+                        let sponsor = serde_json::to_value(sponsor).unwrap();
+                        sponsor["name"] == entry["name"] && sponsor[field] == committed
+                    }),
+                    "{field} {committed} is dropped"
+                );
+            }
+        }
+    }
+}
+
 fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
@@ -241,4 +328,12 @@ fn ranking_code_reads_nothing_from_sponsor_data() {
         })
         .collect();
     assert!(mentions.is_empty(), "{mentions:?}");
+
+    // `src/lib.rs` also holds code, so it may only declare the module.
+    let declared: Vec<_> = read("src/lib.rs")
+        .lines()
+        .map(str::to_lowercase)
+        .filter(|line| line.contains("funding") || line.contains("sponsor"))
+        .collect();
+    assert_eq!(declared, ["pub mod funding;"]);
 }

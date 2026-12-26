@@ -31,6 +31,15 @@ struct Stats {
     snippets: u64,
 }
 
+/// `/funding`'s public totals: nothing per user, network, library or query.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Usage {
+    libraries: u64,
+    queries_per_day: u64,
+    libraries_requested: u64,
+}
+
 /// An MCP client's install snippet, without a key and with one.
 #[derive(Serialize)]
 struct Client {
@@ -59,12 +68,13 @@ pub async fn about() -> Page {
     )
 }
 
-/// `GET /funding`: `funding/ledger.json`, with its total and what is not yet covered.
+/// `GET /funding`: `funding/ledger.json`, with its total, what is not yet covered and the usage.
 pub async fn funding() -> laravel::Result<Page> {
     let ledger = Ledger::load()?;
     let total = ledger.total();
     let gap = funding::gap(total, ledger.received_monthly_usd);
-    Ok(inertia::render("Funding", props! { ledger, total, gap }))
+    let usage = cache::remember("pages:usage", 1.hours(), usage).await?;
+    Ok(inertia::render("Funding", props! { ledger, total, gap, usage }))
 }
 
 /// `GET /sponsors`: the tiers, those `funding/sponsors.json` lists, and what sponsorship buys.
@@ -98,6 +108,31 @@ async fn served() -> laravel::Result<Stats> {
     Ok(Stats {
         libraries: count("libraries")?,
         snippets: count("snippets")?,
+    })
+}
+
+/// The libraries served now; the answered queries a day over the last 7 complete days, to the
+/// nearest whole; and the library IDs a lookup added or a user submitted, each once.
+async fn usage() -> laravel::Result<Usage> {
+    let today = laravel::time::today();
+    let week_ago = laravel::now().minus(7.days()).date();
+    let week = db::query!(
+        "SELECT COALESCE(sum(queries), 0)::bigint FROM query_stats WHERE day >= {week_ago} AND day < {today}"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+    let libraries_requested = db::query!(
+        "SELECT count(*) FROM
+             (SELECT slug FROM libraries WHERE origin = 'on_demand' UNION SELECT slug FROM submissions) requested"
+    )
+    .scalar::<u64>()
+    .await?
+    .unwrap_or(0);
+    Ok(Usage {
+        libraries: served().await?.libraries,
+        queries_per_day: (u64::try_from(week).unwrap_or(0) + 3) / 7,
+        libraries_requested,
     })
 }
 
