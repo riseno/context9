@@ -1,6 +1,6 @@
 # Releasing context9
 
-A release is a `v*` tag on `main`. The tag runs `.github/workflows/release.yml`, which makes a **draft** release. Only the owner makes it public. CI on the released commit must be green, its `audit` job (`cargo deny check`, `cargo audit`) included; see `docs/m6/AUDIT.md`.
+A release is a `v*` tag on `main`. The tag runs `.github/workflows/release.yml`, which makes a **draft** release. Only the owner makes it public.
 
 ## Rules for the worker
 
@@ -41,10 +41,10 @@ git fetch origin && git status -sb
 **Run**
 
 ```sh
-scripts/release-check.sh <tag>
+scripts/release-check.sh <tag> && gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)" --event push --limit 1 --json conclusion --jq '.[0].conclusion'
 ```
 
-**Expect**: `ok <tag>`.
+**Expect**: `ok <tag>`, then `success`: CI, its `audit` job (`docs/m6/AUDIT.md`) included, is green on this commit.
 
 **If different**: STOP. Do not retry or fix. Send the Sonnet hand-off below.
 

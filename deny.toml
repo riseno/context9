@@ -20,6 +20,7 @@ multiple-versions = "warn"
 
 [advisories]
 yanked = "deny"
+unsound = "all"
 ignore = []
 
 [sources]

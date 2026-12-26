@@ -227,16 +227,17 @@ fn ci_runs_the_audit() {
     assert_ne!(job["continue-on-error"], true, "the audit job may not be ignored");
     let steps = job["steps"].as_array().expect("the audit job's steps");
     assert!(steps.iter().all(|step| step["continue-on-error"] != true));
-    for (key, start) in [
-        ("uses", "EmbarkStudios/cargo-deny-action@v2"),
-        ("uses", "rustsec/actions/cargo-audit-install@"),
-        ("run", "cargo audit"),
-    ] {
-        let found = steps
+    assert!(job.get("if").is_none() && steps.iter().all(|step| step.get("if").is_none()));
+    let uses = |action: &str| {
+        steps
             .iter()
-            .any(|step| step[key].as_str().is_some_and(|value| value.starts_with(start)));
-        assert!(found, "no audit step with `{key}: {start}`");
-    }
+            .find(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with(action)))
+            .unwrap_or_else(|| panic!("no audit step uses {action}"))
+    };
+    // Its defaults run `check` on every feature; an input could narrow that.
+    assert!(uses("EmbarkStudios/cargo-deny-action@v2").get("with").is_none());
+    uses("rustsec/actions/cargo-audit-install@");
+    assert!(steps.iter().any(|step| step["run"] == "cargo audit"));
 }
 
 #[test]

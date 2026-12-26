@@ -68,7 +68,7 @@ setup() {
 # Stands in for gh: records each call; a release is a draft when it was created with --draft.
 printf '%s\n' "\$*" >>"$scratch/gh-calls"
 case "\$1 \$2" in
-    'run list') echo 1 ;;
+    'run list') case "\$*" in *'--workflow ci.yml'*) echo success ;; *) echo 1 ;; esac ;;
     'run watch' | 'release create') ;;
     'run view') cat "$scratch/dry-run-sha" ;;
     'release view') grep -q '^release create .* --draft ' "$scratch/gh-calls" && echo true || echo false ;;

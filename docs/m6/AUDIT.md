@@ -1,6 +1,6 @@
 # Dependency audit
 
-Run on 2026-12-26 against the committed `Cargo.lock` (438 crates), with cargo-deny 0.22.3 and cargo-audit 0.23.0. CI's `audit` job runs both on every push and pull request.
+Run on 2026-12-26 against the committed `Cargo.lock` (438 crates), with cargo-deny 0.22.3 and cargo-audit 0.23.0. CI's `audit` job runs both on pull requests and on pushes to `main`, `master` and `0.x`; nothing runs them on a schedule.
 
 ```sh
 cargo install --locked cargo-deny cargo-audit
@@ -19,7 +19,7 @@ Both exit 0. No crate was upgraded and `Cargo.lock` is unchanged.
 
 ## Advisories
 
-`deny.toml` ignores nothing and refuses yanked crates.
+`deny.toml` ignores nothing, refuses yanked crates and fails on an unsound notice for any crate (`unsound = "all"`), not only a direct dependency.
 
 RUSTSEC-2024-0449, `unsafe-libyaml` 0.2.11 is unmaintained: a notice, not a vulnerability, with no fixed release. Only `serde_yaml`, a dev-dependency the deploy tests use, pulls it in, so no binary holds it. `cargo audit` prints it as a warning; `cargo deny` does not report it, because by default it reports unmaintained crates only when the workspace depends on them directly. Revisit by 2027-06-26.
 
@@ -41,5 +41,5 @@ A second version of a crate warns and does not fail: the duplicates come from up
 
 ## CI actions
 
-- `EmbarkStudios/cargo-deny-action@v2` (2.1.5 when written).
+- `EmbarkStudios/cargo-deny-action@v2` (2.1.5 when written, which runs cargo-deny 0.22.2, not the 0.22.3 used here).
 - `rustsec/actions/cargo-audit-install`, then `cargo audit`. `rustsec/audit-check` is end-of-life and archived. Its successor has no release tags, so the job pins a commit, and pins cargo-audit to 0.23.0. It needs no token and no write permission.
