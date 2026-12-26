@@ -51,7 +51,7 @@ EXCLUDED_NAMES = re.compile(r"^(awesome-.*|.*-tutorial|.*-examples|learn-.*|.*-b
 MIN_STARS = 1000
 MIN_DOC_FILES = 10
 # Candidates kept per registry that pass every filter, for the curator to choose the quota from.
-SPARE = 3
+SPARE = 3.5
 NOT_A_DOCS_SITE = (
     "github.com gitlab.com bitbucket.org npmjs.com npmjs.org npm.im pypi.org pypi.python.org crates.io "
     "packagist.org rubygems.org mvnrepository.com central.sonatype.com search.maven.org discord.gg discord.com twitter.com x.com "
@@ -125,7 +125,11 @@ def docs_url(raw):
         return None
     if any(host == other or host.endswith("." + other) for other in NOT_A_DOCS_SITE):
         return None
-    return urllib.parse.urlunsplit(("https", url.netloc.lower(), url.path or "/", "", ""))
+    path = url.path or "/"
+    # As repo_config::docs_url reads it: a last segment without an extension names a directory.
+    if not path.endswith("/") and not re.search(r"\.[A-Za-z][^.]*$", path.rsplit("/", 1)[1]):
+        path += "/"
+    return urllib.parse.urlunsplit(("https", url.netloc.lower(), path, "", ""))
 
 
 def merge(*rankings):
@@ -253,42 +257,48 @@ def metadata(cache, repos):
 
 
 def count_docs(paths):
-    """Files context9 would read as docs, the root README and examples aside."""
-    skipped = {"node_modules", "vendor", "target", "dist", ".github", "__pycache__", "examples", "example"}
+    """The documents among `paths`: not a README, licence or changelog, nor a file under examples,
+    tests, changelog folders or a dot directory (agent notes, changesets)."""
+    skipped = (
+        "node_modules vendor target dist __pycache__ examples example test tests testdata fixtures "
+        "changelog changelog.d relnotes"
+    ).split()
+    not_a_doc = r"((readme|license|licence|copying|changelog)([-_.].*)?|(changes|history)(\.\w+)?)"
     rst_txt = any(p.startswith(("docs/", "doc/")) and p.endswith((".rst", "/conf.py")) for p in paths)
     endings = (".md", ".mdx", ".markdown", ".rst", ".ipynb") + ((".txt",) if rst_txt else ())
-    return sum(
-        path.lower().endswith(endings)
-        and not re.fullmatch(r"readme(\.\w+)?", path.lower())
-        and not skipped.intersection(path.split("/")[:-1])
-        for path in paths
-    )
+    count = 0
+    for path in paths:
+        *folders, name = path.lower().split("/")
+        count += (
+            name.endswith(endings)
+            and not re.fullmatch(not_a_doc, name)
+            and not any(f in skipped or f.startswith(".") for f in folders)
+        )
+    return count
 
 
 def doc_files(cache, repo):
-    """[count_docs of the default branch] from a tree-only shallow clone; None if it cannot be read."""
-    path = cache / ("tree-" + repo.replace("/", "__"))
-    if path.exists():
-        return int(path.read_text())
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}
-    env.pop("GITHUB_TOKEN", None)
-    directory = tempfile.mkdtemp(prefix="clone-", dir=cache.parent)
-    try:
-        url = f"https://github.com/{repo}.git"
-        clone = ["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", url, directory]
-        subprocess.run(clone, env=env, check=True, timeout=600)
-        tree = subprocess.run(
-            ["git", "-C", directory, "ls-tree", "-r", "-z", "--name-only", "HEAD"],
-            env=env, check=True, capture_output=True, timeout=120,
-        ).stdout.decode("utf-8", "replace")
-    except subprocess.SubprocessError as error:
-        print(f"{repo}: {type(error).__name__}", flush=True)
-        return None
-    finally:
-        shutil.rmtree(directory, ignore_errors=True)
-    found = count_docs(tree.split("\0"))
-    path.write_text(str(found))
-    return found
+    """count_docs of the default branch, from a tree-only shallow clone; None if it cannot be read."""
+    path = cache / ("paths-" + repo.replace("/", "__"))
+    if not path.exists():
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "https"}
+        env.pop("GITHUB_TOKEN", None)
+        directory = tempfile.mkdtemp(prefix="clone-", dir=cache.parent)
+        try:
+            url = f"https://github.com/{repo}.git"
+            clone = ["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout", url, directory]
+            subprocess.run(clone, env=env, check=True, timeout=600)
+            tree = subprocess.run(
+                ["git", "-C", directory, "ls-tree", "-r", "-z", "--name-only", "HEAD"],
+                env=env, check=True, capture_output=True, timeout=120,
+            ).stdout
+        except subprocess.SubprocessError as error:
+            print(f"{repo}: {type(error).__name__}", flush=True)
+            return None
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+        path.write_bytes(tree)
+    return count_docs(path.read_bytes().decode("utf-8", "replace").split("\0"))
 
 
 def answers(cache, url):
@@ -325,7 +335,7 @@ def rejected(meta):
     return None
 
 
-def resolve_registry(cache, registry, ranked):
+def resolve_registry(cache, registry, ranked, overrides):
     """The best candidates that pass the filters, SPARE times the quota, and those that did not."""
     wanted = int(QUOTAS[registry] * SPARE)
     kept, dropped, seen = [], [], set()
@@ -347,7 +357,10 @@ def resolve_registry(cache, registry, ranked):
                 continue
             seen.add(repo)
             licence = LICENSES[info["licenseInfo"]["spdxId"].lower()]
-            sites = list(dict.fromkeys(filter(None, map(docs_url, [info["homepageUrl"], *homes]))))
+            declared = [info["homepageUrl"], *homes]
+            if "docsUrl" in overrides.get(repo, {}):
+                declared = [overrides[repo]["docsUrl"]]
+            sites = list(dict.fromkeys(filter(None, map(docs_url, declared))))
             passing.append(
                 {
                     **row,
@@ -402,21 +415,32 @@ def choose(shortlists, excluded):
     return [rows for _, _, rows in sorted(ordered, key=lambda item: item[:2])]
 
 
-def entry(rows):
+def load_overrides(seed):
+    """Hand corrections by repository: `docsUrl` (null: none), or another `repo` that holds the docs,
+    with its `license`, `stars` and a `note`."""
+    return json.loads((seed / "overrides.json").read_text())
+
+
+def entry(rows, overrides):
     best = rows[0]
     registries = [{"registry": r["registry"], "name": r["package"], "rank": r["rank"]} for r in rows]
     found = {"repo": best["repo"], "registries": registries}
     site = next((r["docsUrl"] for r in rows if r["docsUrl"]), None)
-    if site:
-        found["docsUrl"] = site
-    return {**found, "license": best["license"], "stars": best["stars"]}
+    found.update({"docsUrl": site, "license": best["license"], "stars": best["stars"]})
+    override = overrides.get(best["repo"], {})
+    if "repo" in override:
+        found["docsUrl"] = None
+    found.update(override)
+    found["docsUrl"] = found["docsUrl"] and docs_url(found["docsUrl"])
+    return {key: value for key, value in found.items() if value is not None}
 
 
 def build(out, seed):
     shortlist = json.loads((out / "shortlist.json").read_text())
     excluded = seed / "EXCLUDED.md"
     markdown = excluded.read_text()
-    entries = [entry(rows) for rows in choose(shortlist["kept"], hand_exclusions(markdown))]
+    overrides = load_overrides(seed)
+    entries = [entry(rows, overrides) for rows in choose(shortlist["kept"], hand_exclusions(markdown))]
     lines = ",\n".join("    " + json.dumps(e) for e in entries)
     (seed / "libraries.json").write_text(
         f'{{\n  "generated": "{datetime.date.today()}",\n  "entries": [\n{lines}\n  ]\n}}\n'
@@ -454,7 +478,13 @@ def self_check():
     assert docs_url("http://Widget.dev") == "https://widget.dev/"
     assert docs_url("https://github.com/acme/widget#readme") is None
     assert docs_url("https://10.0.0.1/") is None
-    assert count_docs(["README.md", "docs/a.md", "examples/b.md", "src/c.rs", "requirements.txt"]) == 1
+    junk = "README.md a/README.md LICENSE.md a/CHANGELOG-2.x.md .changeset/x.md tests/y.md examples/b.md c.rs"
+    assert count_docs([*junk.split(), "docs/a.md", "docs/history-api.md", "requirements.txt"]) == 2
+    assert docs_url("https://pkg.go.dev/github.com/a/b") == "https://pkg.go.dev/github.com/a/b/"
+    assert docs_url("https://a.dev/index.html") == "https://a.dev/index.html"
+    moved = entry([{**dict(registry="npm", package="p", rank=1, repo="a/b", license="MIT", stars=1000),
+                    "docsUrl": "https://old.dev/"}], {"a/b": {"repo": "a/docs"}})
+    assert moved["repo"] == "a/docs" and "docsUrl" not in moved
     assert [c["name"] for c in merge([{"name": "a"}, {"name": "b"}], [{"name": "c"}, {"name": "a"}])] == ["a", "c", "b"]
     row = lambda registry, n: {"registry": registry, "package": f"p{n}", "rank": n, "repo": f"{registry}/{n}"}
     lists = {r: [row(r, n) for n in range(1, q + 4)] for r, q in QUOTAS.items()}
@@ -491,7 +521,7 @@ def main():
         kept, dropped = {}, []
         for registry in QUOTAS:
             ranked = json.loads((out / f"{registry}.json").read_text())
-            kept[registry], lost = resolve_registry(cache, registry, ranked)
+            kept[registry], lost = resolve_registry(cache, registry, ranked, load_overrides(Path("seed")))
             dropped += lost
         (out / "shortlist.json").write_text(json.dumps({"kept": kept, "dropped": dropped}, indent=1))
         return

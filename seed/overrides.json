@@ -1,0 +1,24 @@
+{
+  "laravel/framework": {
+    "repo": "laravel/docs",
+    "license": "MIT",
+    "stars": 3525,
+    "note": "Docs of laravel/framework, which keeps none. library:seed must title it Laravel for the package name to resolve here."
+  },
+  "nestjs/nest": {
+    "repo": "nestjs/docs.nestjs.com",
+    "license": "MIT",
+    "stars": 1375,
+    "note": "Docs of nestjs/nest, which keeps none. library:seed must title it NestJS for the package name to resolve here."
+  },
+  "clap-rs/clap": { "docsUrl": "https://docs.rs/clap/latest/clap/" },
+  "transact-rs/sqlx": { "docsUrl": "https://docs.rs/sqlx/latest/sqlx/" },
+  "gorilla/mux": { "docsUrl": "https://pkg.go.dev/github.com/gorilla/mux/" },
+  "gorilla/websocket": { "docsUrl": "https://pkg.go.dev/github.com/gorilla/websocket/" },
+  "motdotla/dotenv": { "docsUrl": null },
+  "pmndrs/zustand": { "docsUrl": "https://zustand.docs.pmnd.rs/" },
+  "spring-projects/spring-boot": { "docsUrl": "https://docs.spring.io/spring-boot/" },
+  "spring-projects/spring-data-jpa": { "docsUrl": "https://docs.spring.io/spring-data/jpa/reference/" },
+  "spring-projects/spring-framework": { "docsUrl": "https://docs.spring.io/spring-framework/reference/" },
+  "spring-projects/spring-security": { "docsUrl": "https://docs.spring.io/spring-security/reference/" }
+}

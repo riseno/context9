@@ -5,7 +5,7 @@ is its schema and validator, and `cargo test --test seed_list` checks the commit
 
 ## Rules
 
-300 libraries, ranked, in `seed/libraries.json`. Quotas by ecosystem, so one registry's size does not decide: npm 90, PyPI 60, crates.io 45, Packagist 30, Maven 30, Go 25, RubyGems 20 (a repository named by two registries counts once, for the one that ranks it higher; a freed slot goes to the next candidate of the same registry). Popularity = the registry's own download or dependents ranking (sources in Task 15). Excluded: `awesome-*` lists, applications and CLIs that are not libraries, tutorials, books, archived or private repositories, fewer than 1,000 stars, a licence `license::known` does not accept, a repository with no documentation (fewer than 10 doc files besides README and examples, unless it has a `docsUrl`). Every entry is reviewed by reading it; the exclusions and why are in `seed/EXCLUDED.md`.
+300 libraries, ranked, in `seed/libraries.json`. Quotas by ecosystem, so one registry's size does not decide: npm 90, PyPI 60, crates.io 45, Packagist 30, Maven 30, Go 25, RubyGems 20 (a repository named by two registries counts once, for the one that ranks it higher; a freed slot goes to the next candidate of the same registry). Popularity = the registry's own download or dependents ranking (sources under Method). Excluded: `awesome-*` lists, applications and CLIs that are not libraries, tutorials, books, archived or private repositories, fewer than 1,000 stars, a licence `license::known` does not accept, a repository with no documentation (fewer than 10 doc files besides README and examples, unless it has a `docsUrl`). Every entry is reviewed by reading it; the exclusions and why are in `seed/EXCLUDED.md`.
 
 ## Method
 
@@ -21,8 +21,13 @@ python3 -I scripts/seed-candidates.py --out "$SCRATCH/candidates" --build
 `$SCRATCH` is a directory outside the repository; answers are cached in `$SCRATCH/cache`.
 `--resolve` follows each package to the GitHub repository its registry metadata names, reads stars,
 licence (the one GitHub detects, as `library:seed` will), archived and fork from GitHub, counts doc
-files in a tree-only shallow clone, and keeps a homepage as `docsUrl` when it answers (at the address
-it redirects to, when that is another host). `--build` leaves out what `EXCLUDED.md`'s first table
+files in a tree-only shallow clone (not READMEs, licences or changelogs, nor files under examples,
+tests, changelog folders or dot directories), and keeps a homepage as `docsUrl` when it answers (at
+the address it redirects to, when that is another host). `overrides.json` corrects, by repository, a
+wrong `docsUrl` (`null`: none), or names the repository that holds a library's docs, with its licence
+and stars: `laravel/docs` for laravel/framework and `nestjs/docs.nestjs.com` for nestjs/nest. Such an
+entry keeps the package's registry, name and rank. `vercel/ai` is absent because GitHub does not
+recognise its licence. `--build` leaves out what `EXCLUDED.md`'s first table
 names, fills the quotas and interleaves the registries, so that any prefix of the list holds them in
 proportion: `library:seed` stopping at 260 takes 78 npm, 52 PyPI, 39 crates.io, 26 Packagist, 26
 Maven, 22 Go and 17 RubyGems.
@@ -44,13 +49,17 @@ rank: they put applications above the libraries most code depends on.
 
 Other limits: doc files are counted by name, so a repository full of test fixtures passes; a
 `docsUrl` is the project's declared homepage, which may be a landing page rather than its docs, and a
-crawl of it stays under its path; docs kept in a repository of their own are reached only that way.
+crawl of it stays under its path. A docs site is crawled only when the repository's own docs are thin,
+and the indexer counts READMEs, licences and changelogs as docs, so some entries' sites are not read.
+An entry for a docs repository is titled after that repository, so its package name resolves to it only
+if `library:seed` sets the title.
 
 ## Regenerating
 
 Delete `$SCRATCH` and run the three commands. Read the new shortlist (`candidates/shortlist.json`)
 before building: add what is not a library people ask coding questions about to `EXCLUDED.md`'s first
-table, update its list of well-known absences, then run `cargo test --test seed_list`.
+table, check `overrides.json` and the list of well-known absences, then run
+`cargo test --test seed_list`.
 
 ## Excluded names
 
