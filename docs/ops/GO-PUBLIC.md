@@ -6,7 +6,7 @@ Do [LAUNCH.md](LAUNCH.md) first: the README points at the live server. Then thes
 
 ## 1. The authors in history
 
-Old commits carry the work address (16 on GitHub's `main` before the milestone 6 merge, 18 after it; more on other branches) and local paths. No secret was found. Choose one of the three options in [HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options): leave it, add a `.mailmap`, or rewrite the history (which means deleting and re-creating the GitHub repository before it goes public).
+Old commits carry the work address (16 on GitHub's `main` before the milestone 6 merge, 17 after it when you merge with another address, 18 if you keep the work address; more on other branches) and local paths. No secret was found. Choose one of the three options in [HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options): leave it, add a `.mailmap`, or rewrite the history (which means deleting and re-creating the GitHub repository before it goes public).
 
 - Set the address new commits and tags carry (`git config user.email <chosen-address>`, LAUNCH step 1). The machine's default is the work address.
 - **Check:** your choice is made and, if it changes anything, done.

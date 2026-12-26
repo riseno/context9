@@ -26,8 +26,7 @@ Then, in the checkout that has `main` (it may be far behind `origin/main`, so fa
 ```shell
 git checkout main
 git fetch origin
-git merge --ff-only origin/main
-git merge --no-ff m6-launch
+git merge --ff-only origin/main && git merge --no-ff m6-launch   # stop if the fast-forward fails
 git log -1 --format='%ae %ce'
 ```
 
