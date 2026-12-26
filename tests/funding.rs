@@ -8,6 +8,7 @@ use app::models::{Library, LibraryOrigin, LibraryState, LibraryVersion, Submissi
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 fn read(path: &str) -> String {
@@ -116,7 +117,8 @@ async fn usage(app: &Application) -> Value {
 
 #[laravel::test]
 async fn the_funding_page_shows_three_totals_kept_for_an_hour(app: Application) -> laravel::Result<()> {
-    app.freeze_time();
+    // Noon, so the 61 minutes travelled below stay within the day.
+    app.travel_to("2026-12-15T12:00:00Z".parse::<Timestamp>()?);
     let operator = served_library(LibraryState::Active, LibraryOrigin::Operator).await?;
     let on_demand = served_library(LibraryState::Active, LibraryOrigin::OnDemand).await?;
     served_library(LibraryState::Disallowed, LibraryOrigin::Operator).await?;
