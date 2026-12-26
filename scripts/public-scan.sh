@@ -17,7 +17,8 @@ scan='
         open my $file, "<", $allow or die "$allow: $!\n";
         @allowed = map { /^(.*?)\s+#/ ? qr/$1/ : die "$allow: no reason: $_" } <$file>;
         @forms = (
-            qr{/Users/}, qr{/Volumes/}, qr{/private/tmp}, qr{~/\.claude},
+            qr{\\?/Users\\?/}, qr{\\{1,2}Users\\{1,2}}, qr{\\?/home\\?/[A-Za-z0-9._-]+\\?/},
+            qr{/Volumes/}, qr{/private/tmp}, qr{~/\.claude},
             qr{(?:~|\$HOME|\$\{HOME\})/(?:Repositories|secrets|\.ssh)\b},
             qr{(?:127\.0\.0\.1|localhost):8091},
             qr{\b(?:worktree|agent-tool)\b}i, qr{\bTOOL_\w*}, qr{examplecorp|ryan[. ]?chan}i, qr{demo[ -]stack}i,

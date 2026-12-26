@@ -59,6 +59,11 @@ fn the_scan_catches_each_form() {
         ("100 TWD", "TWD"),
         ("cat ~/app/.env.production", "~/app/.env.production"),
         ("mail someone@corp.io", "someone@corp.io"),
+        (r"C:\Users\someone", r"\Users\"),
+        (r#""C:\\Users\\someone""#, r"\\Users\\"),
+        (r#""\/Users\/someone""#, r"\/Users\/"),
+        ("cd /home/someone/code", "/home/someone/"),
+        (r#""\/home\/someone\/code""#, r"\/home\/someone\/"),
     ];
     let harmless = "deploy/.env.production git@github.com:o/r https://u:p@host.io a@example.com \
                     b@c.invalid sha512-ab+T9+cd orchestrate (T9) 127.0.0.1:8000\n";
