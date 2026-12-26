@@ -44,13 +44,34 @@ fn alerts_posted(http: &HttpFake) -> Vec<Value> {
         .collect()
 }
 
-#[laravel::test]
-async fn backup_run_is_a_no_op_unless_configured(app: Application) {
+/// The off-platform copy switched off: the endpoint unset, everything else left for turning it on again.
+fn switched_off() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("ALERT_WEBHOOK_URL", WEBHOOK),
+            ("BACKUP_S3_ENDPOINT", ""),
+            ("BACKUP_S3_BUCKET", "context9-backups"),
+            ("BACKUP_S3_ACCESS_KEY_ID", ACCESS_KEY_ID),
+            ("BACKUP_S3_SECRET_ACCESS_KEY", SECRET_KEY),
+            ("BACKUP_GPG_PUBLIC_KEY", "-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = switched_off)]
+async fn backup_run_is_a_quiet_no_op_without_the_endpoint(app: Application) {
     let processes = process::fake().prevent_stray_processes();
+    let http = client::fake();
 
     app.command("backup:run").await.assert_successful();
 
     processes.assert_nothing_ran();
+    assert!(alerts_posted(&http).is_empty());
+    let problems = production::problems(&laravel::config());
+    assert!(
+        !problems.iter().any(|problem| problem.contains("BACKUP_")),
+        "{problems:?}"
+    );
 }
 
 #[laravel::test(app = backing_up)]

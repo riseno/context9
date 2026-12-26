@@ -2,14 +2,14 @@
 
 **Performed by the owner only. Never executed by an agent.**
 
-Do [LAUNCH.md](LAUNCH.md) first: the README points at the live server. Then these, in order. **Step 1 is the exception: decide it before LAUNCH step 1**, which pushes the first new commit.
+Do [LAUNCH.md](LAUNCH.md) first: the README points at the live server. Then these, in order.
 
 ## 1. The authors in history
 
-Old commits carry the work address (16 on GitHub's `main` before the milestone 6 merge, 17 after it when you merge with another address, 18 if you keep the work address; more on other branches) and local paths. No secret was found. Choose one of the three options in [HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options): leave it, add a `.mailmap`, or rewrite the history (which means deleting and re-creating the GitHub repository before it goes public).
+The history was rewritten on 2026-12-26, so that every commit's author and committer is one personal address ([HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options)). Local paths stay in old commits; no secret was found. One thing is left: GitHub can keep serving the commits from before the rewrite by their id, so **delete the GitHub repository, create it again and push `main` to it** before step 5. Its Actions history and settings go with it.
 
-- Set the address new commits and tags carry (`git config user.email <chosen-address>`, LAUNCH step 1). The machine's default is the work address.
-- **Check:** your choice is made and, if it changes anything, done.
+- New commits and tags must carry the same address (`git config user.email <chosen-address>` in every clone). The machine's default is the work address.
+- **Check:** the repository was re-created, and `git log --format='%ae %ce' | sort -u` in a fresh clone lists no work address.
 
 ## 2. Scan a fresh clone
 
@@ -23,7 +23,7 @@ scripts/public-scan.sh --tree
 ```
 
 - `--repo` with the remote's URL scans every branch and tag on GitHub. Without it the script clones this clone, which has only the default branch.
-- **Check:** both exit 0. `history-patterns.txt` lists paths and the work address in old commits; it does not fail the scan and is what step 1 decided about.
+- **Check:** both exit 0. `history-patterns.txt` lists local paths in old commits; it does not fail the scan.
 
 ## 3. Read what you are publishing
 

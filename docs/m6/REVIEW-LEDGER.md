@@ -15,7 +15,7 @@ Every loose end that M6 started with: the two items M5 deferred and its one unme
 | HSTS is not on in production | first boot | none: a Cloud setting | accepted until the owner turns it on, LAUNCH step 11 (GO-LIVE step 6) |
 | Two networks counting apart was not shown on production, so on-demand stays off | first boot | none: needs a second network | accepted until the owner checks, GO-LIVE step 8 |
 | Duplicate and history token shares are worse than `eval/baseline.json`'s, while the tokens themselves fell | M6 Task 8 | `eval:run --strict` (exits 1 on these two) | accepted by the owner, 2026-12-26 ([RESULTS.md](../eval/RESULTS.md), "M6 close"); gate and baseline unchanged |
-| No off-platform backup can be written on Starter at the seeded size | M6 Task 21 | none: measured in [COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit) | accepted until the owner chooses, LAUNCH (before step 1) |
+| No off-platform backup can be written on Starter at the seeded size | M6 Task 21 | none: measured in [COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit) | accepted by the owner, 2026-12-26: point-in-time restore is the only backup ([RUNBOOK.md](../ops/RUNBOOK.md), "Back up") |
 
 ## Follow-ups accepted from the final review
 

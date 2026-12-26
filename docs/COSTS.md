@@ -4,7 +4,7 @@ What context9 holds on Laravel Cloud and what it costs, from measurements taken 
 
 **The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$50 a month** after the plan's $5 credits with the seed list, 10,000 queries a day included. Postgres's memory sets how many libraries fit: about **250** at the seed sample's mean (1,543 snippets), not the 360 first estimated from the eval corpus's 1,058. The owner decided to seed 260 with `LIBRARY_CAP=300` all the same: see [The seeded launch corpus](#the-seeded-launch-corpus) for what that means and the ways out. Growth, with Postgres held at the 2 CU that keeps the seed list in memory, is about $222 a month, over the $60 spending limit.
 
-**Warning: with the seed list there is no off-platform backup on Starter.** `backup:run` writes the encrypted dump to the instance's disk, and the dump is 1.39 GB at 200 seeds and 1.81 GB at 260; a Flex 2 GiB instance, Starter's largest, has room for about 0.3 GB while it indexes. Point-in-time restore still works, but it is lost with the Cloud account. [The choices](#the-off-platform-backup-does-not-fit).
+**Warning: with the seed list there is no off-platform backup on Starter.** `backup:run` writes the encrypted dump to the instance's disk, and the dump is 1.39 GB at 200 seeds and 1.81 GB at 260; a Flex 2 GiB instance, Starter's largest, has room for about 0.3 GB while it indexes. Point-in-time restore still works, but it is lost with the Cloud account. The owner chose it as the only backup on 2026-12-26. [The choices](#the-off-platform-backup-does-not-fit).
 
 Two findings change the plan's assumptions and are worth reading before the tables:
 
@@ -206,7 +206,7 @@ The month, from the launch table below with the corpus swapped in: (a) its $52.1
 - **Growth with a Pro 8 GiB `indexing` cluster** (the one that runs the scheduler): $40 a month more than Flex 2 GiB, $262 in all (below). Pro 4 GiB is not enough for 260 seeds.
 - **Leave `snippets`' data out of the dump** (a few megabytes then) and re-index every library after a restore: 401,180 snippets are 4.7 h and $0.52 hosted, plus fetching. `deploy/backup.sh` has a fixed list of excluded tables and no setting for it, so this is a change to the script, not made.
 - **Run `deploy/backup.sh` on a machine of your own** with the disk, on your own schedule: it needs `DATABASE_URL`, the bucket's variables and the public key, and no code change. That Cloud's database can be reached from outside Cloud is **not verified**.
-- **Point-in-time restore only** (leave `BACKUP_S3_ENDPOINT` unset): no cost, and losing the Cloud account loses the database; it can be rebuilt from the seed list, but not what people added (API keys, reports, submissions).
+- **Point-in-time restore only** (**chosen** on 2026-12-26; leave `BACKUP_S3_ENDPOINT` unset): no cost, and losing the Cloud account loses the database; it can be rebuilt from the seed list, but not what people added (API keys, reports, submissions).
 
 ### What the owner can do about the memory
 

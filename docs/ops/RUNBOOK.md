@@ -8,7 +8,15 @@ This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVE
 
 **Roll back.** Redeploy an earlier commit from Cloud's Deployments page. Migrations only go forward, so a rollback changes the code and never the schema: it works while the older code runs on the newer schema, which holds for a migration that only adds. Every migration of this milestone adds (a table, a column, a trigger); read `database/migrations` for the ones since the commit you return to before you rely on it, and expect to restore from a backup (below) for one that does not. Not rehearsed: the rehearsal has one build. Before rolling back past the release that added versioned doc folders, set `INGEST_VERSIONED_FOLDERS=false` (so no run adds them again) and run `DELETE FROM library_versions WHERE source = 'folder';` on the database (their documents and snippets go with them): the older build does not know that value.
 
-**Back up.** Cloud keeps 7 days of point-in-time history. The daily dump outside Cloud is `backup:run`, scheduled at 03:15 UTC; run it by hand from the Commands tab, or in the rehearsal:
+**Back up.** Cloud's 7 days of point-in-time history is **the only backup**: the owner chose to stay on Starter, where a dump of the seeded database does not fit on the disk ([COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit)). Losing the Cloud account, or finding damage after 7 days, loses what people added (API keys, reports, submissions); the libraries can be seeded again.
+
+The daily dump outside Cloud is off while `BACKUP_S3_ENDPOINT` is unset: that variable is the only switch. `backup:run` is still scheduled at 03:15 UTC, but it exits 0, starts nothing and raises no alert. To bring it back:
+
+1. Give the dump a disk that holds it (COSTS.md lists the instances), or run `deploy/backup.sh` on a machine of your own.
+2. Set `BACKUP_S3_ENDPOINT` again, check that the bucket, key and `BACKUP_GPG_PUBLIC_KEY` variables of `deploy/cloud.env.example` are set, and redeploy. `config:check` names any that is missing.
+3. Run `context9-server backup:run` once from the Commands tab, then the restore drill ([RESTORE-DRILL.md](RESTORE-DRILL.md#the-restore-drill)).
+
+A run by hand, here in the rehearsal:
 
 ```
 $ context9-server backup:run

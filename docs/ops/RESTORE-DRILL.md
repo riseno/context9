@@ -25,6 +25,8 @@ Serverless Postgres keeps 0 to 30 days of history. Use **7 days**, the "Prod" pr
 
 ## The encrypted copy outside Cloud (the second)
 
+**Off on Cloud since 2026-12-26:** point-in-time restore is the only backup there. [RUNBOOK.md](RUNBOOK.md#operating-on-laravel-cloud), "Back up", says how to bring this copy back.
+
 `backup:run` (the scheduler runs it daily at 03:15 UTC, on one runner) dumps the database with `pg_dump`, encrypts it to the public gpg key `BACKUP_GPG_PUBLIC_KEY`, and uploads it to `$BACKUP_S3_ENDPOINT/$BACKUP_S3_BUCKET/context9-<UTC timestamp>.dump.gpg` with `curl --aws-sigv4`. It needs only what Cloud's Rust image has (`pg_dump` 18, `gpg`, `curl`); the self-host image installs the same. It does nothing without `BACKUP_S3_ENDPOINT`. A failure or a run past `BACKUP_TIMEOUT_SECONDS` (default 1800) logs an error without secrets and raises the `backup_failed` alert once.
 
 The dump leaves out the data of `cache`, `cache_locks`, `sessions` and `jobs`, which a restore rebuilds on its own. The script writes the encrypted dump once, never a plain copy: `pg_dump` feeds `gpg` through a pipe, so the disk holds one encrypted dump while it runs.

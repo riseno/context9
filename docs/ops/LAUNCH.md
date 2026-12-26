@@ -7,36 +7,15 @@ These are the production steps for milestone 6 on `https://context9.example.com`
 **Read before seeding (step 8):**
 
 - **Docs sites are on by default** and no eval number vouches for them. Decide in step 7.
-- **No off-platform backup on Starter at this size.** The dump is 1.39 GB at 200 seeds and 1.81 GB at 260; Flex 2 GiB has disk for about 0.3 GB. `backup:run` will fail and raise `backup_failed`. Choose first: [COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit).
+- **Point-in-time restore (7 days) is the only backup.** The owner chose to stay on Starter, where the daily off-platform dump does not fit. Before seeding, unset `BACKUP_S3_ENDPOINT` and redeploy: `backup:run` then does nothing and raises no alert. Leave the other `BACKUP_*` variables. To bring the dump back: [RUNBOOK.md](RUNBOOK.md#operating-on-laravel-cloud), "Back up".
 - **The cap is decided: seed 260, `LIBRARY_CAP=300`.** 260 libraries at the sample's mean do not fit in the memory of 1 CU (104 %), so reads may get slower.
 - **Raise the Cloud spending limit ($60) before choosing any option in COSTS.md that costs more.**
 
 ## 1. Merge and push
 
-- **Who, where:** you, on your machine. This is your go: it is the first time milestone 6 leaves it.
+Done on 2026-12-26: the history was rewritten to carry one personal address ([HISTORY-SCAN.md](../m6/HISTORY-SCAN.md#the-owners-options)) and milestone 6 was force-pushed to `main`. The repository is still private. A clone or branch made before that date holds the old commits: make it again, and do not merge or push it.
 
-**First, decide who authors the history** ([GO-PUBLIC.md](GO-PUBLIC.md), step 1). This machine's default git identity is the employer address, and a pushed commit keeps the address it was made with. Set the address you chose for this repository; the merge here, and every later commit and tag, then use it:
-
-```shell
-git config user.email <chosen-address>
-```
-
-Then, in the checkout that has `main` (it may be far behind `origin/main`, so fast-forward it before merging):
-
-```shell
-git checkout main
-git fetch origin
-git merge --ff-only origin/main && git merge --no-ff m6-launch   # stop if the fast-forward fails
-git log -1 --format='%ae %ce'
-```
-
-Both addresses of the last line must be the chosen one. If they are not (a `GIT_AUTHOR_EMAIL` or `GIT_COMMITTER_EMAIL` variable overrides the setting), fix that and run `git commit --amend --no-edit --reset-author`. Only then:
-
-```shell
-git push origin main
-```
-
-- **Check:** GitHub shows the merge on `main`, and the `ci` workflow passes on it, its `audit` job and container build included. Neither has run on GitHub before.
+- **Check:** the `ci` workflow passes on `main`, its `audit` job and container build included.
 
 ## 2. The build runs Node 22
 

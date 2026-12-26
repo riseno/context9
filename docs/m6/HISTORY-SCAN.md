@@ -43,7 +43,7 @@ checkpoint refs, under two placeholder identities of its own. Push branches and 
 
 ## The owner's options
 
-None has been taken.
+Option 3 was taken on 2026-12-26, both files included. The tables and counts above describe the history before it. Deleting and re-creating the GitHub repository is still to do ([GO-PUBLIC.md](../ops/GO-PUBLIC.md), step 1).
 
 **1. Leave it.** Nothing changes. The work address is public on the commits above and in the old
 version of the plan, and stays associated with the project.
