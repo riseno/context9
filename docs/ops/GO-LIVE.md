@@ -4,7 +4,9 @@
 
 Milestone 5 ends deploy-ready: nothing here has been done. No Cloud account, repository remote, domain, OAuth app, key or deploy exists, and this is the only file where creating one is a to-do. Do the steps in order; each says what to do, where, the values, and how to see that it worked. [LARAVEL-CLOUD.md](LARAVEL-CLOUD.md) has the reasons and the settings in full; [COSTS.md](../COSTS.md) the money; [RUNBOOK.md](RUNBOOK.md) what to do when something fails afterwards.
 
-Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB**, Postgres **0.25 to 1 CU**, Cloud spending limit **$60 a month**, OpenRouter key credit limit **$30** with a low balance alert, `LIBRARY_CAP=300`. About **$50 a month** after the plan's credits with the seed list. That cap is past what 1 CU keeps in memory (about 250 libraries): seed with `library:seed --limit 200` first, then look, as [COSTS.md](../COSTS.md#the-seeded-launch-corpus) says. On-demand indexing stays **off** until the client-IP check of step 8 passes.
+Values used below come from COSTS.md: **plan Starter**, App cluster **Flex 2 GiB**, Postgres **0.25 to 1 CU**, Cloud spending limit **$60 a month**, OpenRouter key credit limit **$30** with a low balance alert, `LIBRARY_CAP=300`. About **$50 a month** after the plan's credits with the seed list. That cap is past what 1 CU keeps in memory (about 250 libraries): seed with `library:seed --limit 200` first, then look, as [COSTS.md](../COSTS.md#the-seeded-launch-corpus) says ([RUNBOOK.md](RUNBOOK.md#seeding) has the steps).
+
+**Warning: seeding ends the off-platform backup on Starter.** The dump is 1.39 GB at 200 seeds and 1.81 GB at 260; Flex 2 GiB has disk for about 0.3 GB while it indexes (about 66,000 snippets). Choose what to do before seeding: [COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit). On-demand indexing stays **off** until the client-IP check of step 8 passes.
 
 ## 1. The Cloud account and the application
 
@@ -69,7 +71,7 @@ Do these in this order after the first successful deploy. Anything that fails: [
 - **Hostile traffic.** `deploy/hostile.sh --remote https://<domain>` from your machine: the subset that is safe against a real host (the client-IP counters, `/metrics` closed, a 10 MB body refused, a malformed key, the CSRF check). No floods, no kills, no pausing. Every line must be PASS.
 - **Login and a key.** Sign in with GitHub, create an API key on `/account`, and use it from one MCP client (`Authorization: Bearer ctx9sk-…` or the client's key setting) for `resolve-library-id` and `query-docs`.
 - **The first library.** As the operator, add a first library (`/submit` or `context9-server library:add …` in the Commands tab) and watch `/admin/status` until its run finishes; then ask `/api/v2/context` for it.
-- **The first backup and a restore drill.** In the Commands tab run `context9-server backup:run`; check the object in the bucket; fetch it and run `deploy/restore-drill.sh <object> <private-key-file>` on your machine ([RESTORE-DRILL.md](RESTORE-DRILL.md#the-restore-drill)). Record the drill in that file, and the earliest point-in-time restore point from step 3.
+- **The first backup and a restore drill.** In the Commands tab run `context9-server backup:run`; check the object in the bucket; fetch it and run `deploy/restore-drill.sh <object> <private-key-file>` on your machine ([RESTORE-DRILL.md](RESTORE-DRILL.md#the-restore-drill)). This passes on an empty database; a seeded one does not fit (the warning at the top). Record the drill in that file, and the earliest point-in-time restore point from step 3.
 - **Alerts.** Set `ALERT_WEBHOOK_URL`, redeploy, and send the webhook a message of your own from your machine (`curl -d test "$ALERT_WEBHOOK_URL"`) to see where it lands: the app raises an alert only for a real condition ([RUNBOOK.md](RUNBOOK.md#metrics-and-alerts) lists them), so the first real one is its test.
 
 ## 9. Afterwards

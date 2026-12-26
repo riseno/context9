@@ -11,7 +11,7 @@ The hosted profile: what to click and type in Laravel Cloud, with the values. No
 | Postgres | up to 1 CU | up to 4 CU |
 | Logs kept | 1 day | 7 days |
 
-**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$50 a month** for the seed list (260 libraries) and 10,000 queries a day; Growth starts at about $86. The arithmetic, the measured capacity (about 250 libraries in 1 CU's memory, which the decided `LIBRARY_CAP=300` passes) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
+**Recommended: Starter**, App cluster Flex 2 GiB and Serverless Postgres at 0.25 CU minimum, 1 CU maximum: about **$50 a month** for the seed list (260 libraries) and 10,000 queries a day; Growth with Postgres held at 2 CU is about $222. The arithmetic, the measured capacity (about 250 libraries in 1 CU's memory, which the decided `LIBRARY_CAP=300` passes) and the signals for moving to Growth are in [COSTS.md](../COSTS.md). Set a Cloud spending limit of $60 a month.
 
 Worker clusters and autoscaling are Growth features, so on Starter one cluster does everything and a hostile on-demand clone shares CPU, memory and disk with the web server; Growth separates them.
 

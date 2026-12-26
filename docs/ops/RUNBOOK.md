@@ -35,13 +35,25 @@ The owner runs this against production; it was not run while it was built (only 
 context9-server library:seed --dry-run
 ```
 
-It asks GitHub about every entry it would add and changes nothing. Then:
+It asks GitHub about every entry it would add and changes nothing. **Before you seed:** the off-platform backup stops working on Starter at this size (dump: 1.39 GB at 200 seeds, 1.81 GB at 260; room for about 0.3 GB), and 1 CU may not keep 260 libraries in memory. [COSTS.md](../COSTS.md#the-seeded-launch-corpus) has both and the choices. Then seed the first 200:
+
+```
+context9-server library:seed --limit 200
+```
+
+Wait until `context9-server library:seed --report` ends with `0 indexing, 0 queued` in its counts, then read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud):
+
+```
+psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())), (SELECT count(*) FROM snippets) AS snippets"
+```
+
+1 CU has 4 GB. Then, for the rest:
 
 ```
 context9-server library:seed
 ```
 
-It adds the entries of `seed/libraries.json` (built into the server, so a changed list needs a deploy) in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held. The whole list takes hours. While it waits it prints `waiting for N runs`, at once and then every 5 minutes; if that goes on, check the `indexing` worker. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. Before you do, check that no other seeder is still running (the Commands tab's history): nothing stops two, and together they queue more than the limit and can pass the cap. `--limit 25` adds 25 and returns.
+`library:seed` adds the entries of `seed/libraries.json` (built into the server, so a changed list needs a deploy) in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held. The whole list takes hours. While it waits it prints `waiting for N runs`, at once and then every 5 minutes; if that goes on, check the `indexing` worker. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. Before you do, check that no other seeder is still running (the Commands tab's history): nothing stops two, and together they queue more than the limit and can pass the cap. `--limit N` adds N and returns.
 
 `failed: …` names why an entry was not added (not found, private, archived, a licence not indexed); those are not stored, and are asked about again next time. `deferred: …` is a GitHub call that failed (a rate limit, a 5xx): run again later. A run that ended in an error is listed with it and queued again only with `--retry-failed`. A taken-down or disallowed repository is skipped. Then:
 
