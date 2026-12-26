@@ -2,7 +2,7 @@
 
 Free, MIT, self-hostable alternative to [Context7](https://github.com/upstash/context7): up-to-date library docs for AI coding agents, served over MCP. Stack: **Laravel for Rust** (Laravel Rust).
 
-Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready on Laravel Cloud, not deployed**: [docs/m5/SUMMARY.md](m5/SUMMARY.md) has the evidence, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md) is the owner's step list. No GitHub remote exists; the repo stays private/local until the owner decides at go-live (see [Decisions](#7-decisions-owner-resolved)).
+Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready on Laravel Cloud, not deployed**: [docs/m5/SUMMARY.md](m5/SUMMARY.md) has the evidence, [docs/ops/GO-LIVE.md](ops/GO-LIVE.md) is the owner's step list. Going public is decided at go-live (see [Decisions](#7-decisions-owner-resolved)).
 
 ## 0. Findings this plan rests on
 
@@ -21,9 +21,9 @@ Status: M1 to M4 are done (local tags `m1` and `m2`). **M5 is done, deploy-ready
 
 ### 0.2 What "Laravel Rust" is today
 
-Source of truth: `laravel-rust` **0.4.0** when this plan was written (released 2026-12-16, Rust 1.99, edition 2024); the app is on **0.5.0** now, with docs bundled in the crate (`~/.cargo/registry/src/*/laravel-rust-0.5.0/docs/*.md`, also at laravel.com/rust/docs). Built on Axum + Tokio. Reference app on this machine: `~/code/origin` (Laravel Rust + Inertia/React + ClickHouse, with a hand-rolled MCP server in `src/mcp`). Layout: `src/app.rs`, `src/routes`, `src/http/handlers`, `src/models`, `src/console`, `database/migrations`, tests with `#[laravel::test]`.
+Source of truth: `laravel-rust` **0.4.0** when this plan was written (released 2026-12-16, Rust 1.99, edition 2024); the app is on **0.5.0** now, with docs bundled in the crate (`~/.cargo/registry/src/*/laravel-rust-0.5.0/docs/*.md`, also at laravel.com/rust/docs). Built on Axum + Tokio. Conventions follow an internal reference app. Layout: `src/app.rs`, `src/routes`, `src/http/handlers`, `src/models`, `src/console`, `database/migrations`, tests with `#[laravel::test]`.
 
-Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rust` (scheduler/workers/jobs as k8s resources), `laravel-jit` (GitHub/GitLab/Bitbucket provider clients), `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, `laravel-rust-debugbar`, `laravel-organization`, `laravel-workos`, `laravel-clickhouse`, `laravel-mailers`, and others. They show the package pattern (service provider, migrations, commands, `Fake`s).
+Internal packages show the package pattern (service provider, migrations, commands, `Fake`s).
 
 | Need | Laravel Rust 0.4 has | Gap |
 | --- | --- | --- |
@@ -33,11 +33,11 @@ Sibling packages by the owner (own output, `~/code/laravel-*`): `laravel-k8s-rus
 | Queues | database/Redis/SQS drivers, unique jobs, batches, chains, retries, `--concurrency`, failed jobs | none |
 | Durable pipelines | `#[workflow]` with persisted `run.step`, `sleep`, `wait_for`, parallel steps | none (steps may resume on another worker, so file state must go through the DB) |
 | Scheduling, console, processes, HTTP client, cache, rate limiter, events, testing fakes | yes (`laravel::process` for `git`, `client::` with retries/streams/fakes) | none |
-| MCP server | Nothing in the framework. `origin/src/mcp` hand-rolls JSON-RPC (2026-07-28 and legacy versions). `rmcp` 3.x (official Rust SDK) is already used with axum by `~/code/k8s-mcp` | **Package: `laravel-mcp`** |
+| MCP server | Nothing in the framework. The internal reference app hand-rolls JSON-RPC (2026-07-28 and legacy versions). `rmcp` 3.x is the official Rust SDK | **Package: `laravel-mcp`** |
 | LLM/embedding client | Only an OpenAI streaming example in the HTTP client docs | **Package: `laravel-ai`** (M1). Since M3, 0.5's `ai` feature (providers, embeddings, agents, structured output, fakes) does this, and `laravel-ai` is gone |
 | Docs parsing/chunking | Nothing | **Crate: `context9-parser`** (framework-agnostic, publishable) |
 | Website crawler | Nothing | **Package: `laravel-crawler`** (M2) |
-| Git host metadata (stars, license, default branch) | `laravel-jit` has GitHub/GitLab/Bitbucket providers (access management; check whether it exposes repo metadata) | thin client if not |
+| Git host metadata (stars, license, default branch) | Nothing | thin client |
 
 ## 1. Architecture
 
@@ -66,7 +66,7 @@ Workspace crates:
 - `crates/context9-core`: DTOs for the `/v2` API, library-ID parser, text formatters, MCP tool definitions. No framework dependency.
 - `crates/context9-parser`: md/mdx/rst/html/ipynb to sections and code blocks, plus chunker and token counter. Publishable.
 - `crates/context9-cli`: binary `context9`: `mcp` (stdio proxy to an API URL), `search`, `docs`, `add`. Thin and needs no database, so users install a small binary.
-- Repo root: the Laravel Rust app (package `context9`, lib named `app`, like `origin`): models, handlers, jobs, workflows, console commands; the workspace members are `crates/*`. Server ops use the framework's own `laravel` commands (`laravel library:add …`).
+- Repo root: the Laravel Rust app (package `context9`, lib named `app`): models, handlers, jobs, workflows, console commands; the workspace members are `crates/*`. Server ops use the framework's own `laravel` commands (`laravel library:add …`).
 - Gap packages built in-repo first, extracted to their own repos once stable: `laravel-mcp`, `laravel-crawler` (and `laravel-ai` until M3 replaced it with the framework's `ai` feature).
 
 Ingestion (workflow `IndexLibraryVersion`, one run per library version):
@@ -99,10 +99,10 @@ Small per-version filtered scans use an exact scan (btree on `library_version_id
 | Reranker | Dropped in M4: `bge-reranker-base` on CPU took 13.5 s a query and lost MRR (`docs/eval/DECISIONS.md`) | — |
 | LLM enrichment | Removed in M4: on the eval it lost hit@5 and MRR and cost up to 100 times a re-index (`docs/eval/DECISIONS.md`) | — |
 | Git | `git` CLI through `laravel::process` | Simplest, battle-tested; no libgit2/gix build weight |
-| MCP | `laravel-mcp`: own dispatch (extracted from `origin/src/mcp`, handles protocol versions) or `rmcp` underneath. Decide in T11 | rmcp is the official SDK and already used by `k8s-mcp`; Origin's code already implements the newest protocol revision |
+| MCP | `laravel-mcp`: own dispatch (extracted from the internal reference app, handles protocol versions) or `rmcp` underneath. Decide in T11 | rmcp is the official SDK and the reference app's code already implements the newest protocol revision |
 | CLI | `clap` + `reqwest`/rustls in `context9-cli` | Small client binary, no DB |
-| Frontend (M5) | Inertia + React + Tailwind (framework default) | Matches the owner's `origin` app |
-| Ops | `laravel-k8s-rust`, `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, Docker Compose | Owner's own packages; compose for self-hosters |
+| Frontend (M5) | Inertia + React + Tailwind (framework default) | Matches the internal reference app |
+| Ops | Sentry, uptime and server-timing packages, Docker Compose | compose for self-hosters |
 
 Version/API checking: Laravel Rust APIs here come from the version-matched docs bundled with `laravel-rust` (0.4.0 when written, 0.5.0 since; what the owner's `AGENTS.md` mandates), not memory. Context7's own quota ran out mid-planning, so **unverified**: exact Ollama embedding request/response fields, pgvector iterative-scan setting names, and rmcp feature flag names. Each task that touches them must verify first (T07, T11, T29).
 
@@ -163,12 +163,12 @@ Levers: response cache keyed on (library, version, query hash) behind a free CDN
 
 ## 6. Task breakdown
 
-Each task is sized for one implementing agent. Conventions for every task: follow `AGENTS.md` conventions of the `origin` app (read the matching bundled Laravel Rust doc first), write tests with `#[laravel::test]`, run `cargo fmt`, `cargo clippy --all-targets`, `cargo test`, scratch/target dirs under `$SCRATCH/context9-*`, and run the ai-slop-cleaner pass on touched files. "Deps" are the tasks that must be merged first.
+Each task is sized for one implementing agent. Conventions for every task: follow `AGENTS.md` conventions of the internal reference app (read the matching bundled Laravel Rust doc first), write tests with `#[laravel::test]`, run `cargo fmt`, `cargo clippy --all-targets`, `cargo test`, scratch/target dirs under `$SCRATCH/context9-*`, and run the ai-slop-cleaner pass on touched files. "Deps" are the tasks that must be merged first.
 
 ### M1: first usable
 
 **T01 Workspace scaffold.**
-Goal: empty but building project. Scope: Cargo workspace with the four crates (§1), app skeleton copied from `origin`'s shape (`src/app.rs`, routes, console), `compose.yaml` (pgvector Postgres 17, embeddings server), `.env.example`, MIT `LICENSE`, CI (fmt, clippy, test). Deps: none. Done when: `cargo test` green; `docker compose up -d` then `laravel migrate` works on an empty DB.
+Goal: empty but building project. Scope: Cargo workspace with the four crates (§1), app skeleton in the internal reference app's shape (`src/app.rs`, routes, console), `compose.yaml` (pgvector Postgres 17, embeddings server), `.env.example`, MIT `LICENSE`, CI (fmt, clippy, test). Deps: none. Done when: `cargo test` green; `docker compose up -d` then `laravel migrate` works on an empty DB.
 
 **T02 Fit spike.**
 Goal: confirm the framework pieces before committing. Scope: throwaway code proving `table.vector` + `vector_index`, `similar_to`, `db::search` + `relevance()`, an RRF query via `db::query!`, `Snippet::search().hybrid()` against a version-filtered table, a job batch + `workflow wait_for` fan-out, `Throttle`. Write `docs/spikes/laravel-rust-fit.md`: what works, what is missing, and the go/no-go on the framework `search` feature vs a hand-rolled RRF (default: hand-rolled). Deps: T01. Done when: the note exists and each gap in §0.2 is confirmed or corrected.
@@ -198,7 +198,7 @@ Goal: the search brain, no HTTP. Scope: library-ID parser and version resolver i
 Goal: Context7 API clone for reads. Scope: `GET /api/v2/libs/search`, `GET /api/v2/context` (txt/json), error bodies and statuses per CONTRACT, base `Throttle`, request logging without query text. Deps: T09. Done when: contract tests pass against fixtures **and** the unmodified upstream MCP server run with `CONTEXT7_API_URL=http://localhost:…/api` answers both tools (record the manual check in `docs/CONTRACT.md`).
 
 **T11 `laravel-mcp` v0.**
-Goal: reusable MCP server for Laravel Rust. Scope: study `origin/src/mcp` and `rmcp` 3.x, decide extract-vs-wrap and record why; `Tool` trait with JSON-schema from types; `initialize`/`tools/list`/`tools/call`/`ping`, protocol-version negotiation (as Origin does); streamable-HTTP route helper (`route.post("/mcp", …)`) and a stdio runner; test helpers. Deps: T01. Done when: an example echo tool passes a scripted MCP client (initialize, list, call) over both transports and works in MCP Inspector or Claude Code.
+Goal: reusable MCP server for Laravel Rust. Scope: study the reference app's MCP code and `rmcp` 3.x, decide extract-vs-wrap and record why; `Tool` trait with JSON-schema from types; `initialize`/`tools/list`/`tools/call`/`ping`, protocol-version negotiation (as the reference app does); streamable-HTTP route helper (`route.post("/mcp", …)`) and a stdio runner; test helpers. Deps: T01. Done when: an example echo tool passes a scripted MCP client (initialize, list, call) over both transports and works in MCP Inspector or Claude Code.
 
 **T12 context9 MCP tools.**
 Goal: the drop-in tools. Scope: `resolve-library-id` and `query-docs` registered with upstream names, argument names/types, annotations, reworded descriptions (keep the "call resolve first", "max 3 calls" guidance), outputs from T09; server `instructions`; mounted at `/mcp`. Deps: T09, T11. Done when: tool-list JSON matches upstream's argument schema (test); both tools work from Claude Code over HTTP against local data.
@@ -223,7 +223,7 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T20 README/examples fallback.** Goal: libraries with no docs folder still answer. Scope: when no doc files remain after filtering, index README, `examples/`, and doc comments heuristically; flag `quality` low. Deps: T08. Done when: a docs-less fixture repo yields snippets and is labeled as fallback in `resolve-library-id` output.
 
-**T21 More git hosts and metadata.** Goal: GitLab, Bitbucket, generic git URLs; stars/license/default-branch metadata. Scope: reuse `laravel-jit` providers if they expose repo metadata, else a small client; `POST /v2/add/repo/{gitlab,bitbucket,git}` routes. Deps: T08, T10. Done when: each host path covered by faked-HTTP tests; metadata populates `libraries`.
+**T21 More git hosts and metadata.** Goal: GitLab, Bitbucket, generic git URLs; stars/license/default-branch metadata. Scope: a small client; `POST /v2/add/repo/{gitlab,bitbucket,git}` routes. Deps: T08, T10. Done when: each host path covered by faked-HTTP tests; metadata populates `libraries`.
 
 ### M3: versions and freshness
 
@@ -257,9 +257,9 @@ Goal: someone else can reproduce M1. Scope: README quickstart (clone to answer i
 
 **T34 Caching and rate limits.** Goal: cheap at scale. Scope: response cache for `/context` and `/libs/search` (key = library, version, query hash), `ETag`/`Cache-Control` for CDN, tuned anonymous limits, load-shedding order from §5. Deps: T10, T31. Done when: load test shows hit-rate effect and shedding order; limits documented. **Done** (Tasks 15, 16, 23): answers cached by library, generation and query with ETags and `private, max-age=300`; shedding goes lexical, then 503, then 429; `docs/m5/LOADTEST.md` has the hit-rate and shedding tables.
 
-**T35 Observability and backups.** Goal: run it unattended. Scope: `laravel-sentry`, `laravel-uptime`, `laravel-server-timing`, metrics (OTel feature or Prometheus endpoint), alerting on stuck indexing and queue depth, nightly `pg_dump`/WAL archiving to free object storage, restore drill, runbook. Deps: T14. Done when: restore drill performed and recorded. **Done** (Tasks 17–19, 21): JSON access lines, `/metrics` behind a token, alerts to a webhook, optional Sentry, `/ready`; daily encrypted dumps, and a restore drill recorded in `docs/ops/RESTORE-DRILL.md` (three rows, one from the Cloud-like rehearsal).
+**T35 Observability and backups.** Goal: run it unattended. Scope: error reporting, uptime, server timing, metrics (OTel feature or Prometheus endpoint), alerting on stuck indexing and queue depth, nightly `pg_dump`/WAL archiving to free object storage, restore drill, runbook. Deps: T14. Done when: restore drill performed and recorded. **Done** (Tasks 17–19, 21): JSON access lines, `/metrics` behind a token, alerts to a webhook, optional Sentry, `/ready`; daily encrypted dumps, and a restore drill recorded in `docs/ops/RESTORE-DRILL.md` (three rows, one from the Cloud-like rehearsal).
 
-**T36 Deployment.** Goal: reproducible prod. Scope: Dockerfile and release image, single-box compose/systemd recipe, optional `laravel-k8s-rust` manifests (web, workers, scheduler, migrate job), staging environment, CI deploy. Deps: T35. Done when: staging serves `/mcp` and `/api/v2` from CI-built image. **Done** (Tasks 20, 22, 23): the hosted path is Laravel Cloud (`docs/ops/LARAVEL-CLOUD.md`, `deploy/cloud.env.example`), the build measured against Cloud's 15 minutes (`docs/ops/BUILD.md`), a self-host compose behind Caddy, and 14 of 14 hostile-traffic checks passing on a Cloud-like rehearsal (`docs/m5/REHEARSAL.md`). Staging from CI is replaced by the rehearsal; nothing is deployed.
+**T36 Deployment.** Goal: reproducible prod. Scope: Dockerfile and release image, single-box compose/systemd recipe, optional Kubernetes manifests (web, workers, scheduler, migrate job), staging environment, CI deploy. Deps: T35. Done when: staging serves `/mcp` and `/api/v2` from CI-built image. **Done** (Tasks 20, 22, 23): the hosted path is Laravel Cloud (`docs/ops/LARAVEL-CLOUD.md`, `deploy/cloud.env.example`), the build measured against Cloud's 15 minutes (`docs/ops/BUILD.md`), a self-host compose behind Caddy, and 14 of 14 hostile-traffic checks passing on a Cloud-like rehearsal (`docs/m5/REHEARSAL.md`). Staging from CI is replaced by the rehearsal; nothing is deployed.
 
 **T37 Capacity and cost report.** Goal: replace estimates with numbers. Scope: index 500 real libraries on target hardware; measure bytes/snippet, indexing throughput, p50/p95 latency, RAM; update §5. Deps: T29, T36, T39. Done when: `docs/COSTS.md` with measured numbers and a recommended box size. **Done** (Task 24): `docs/COSTS.md`. Measured instead of the 500-library index (embedding takes 1.41 snippets a second on a CPU, so 500 libraries would take 4.3 days): 12 libraries and synthetic rows to 1M. The recommended box is Cloud Starter, about $45 a month.
 
@@ -297,7 +297,7 @@ Parallelism after T01: T02, T03, T05, T06, T07, T11 are independent; T04 follows
 6. **Auth.** Anonymous read access. An optional free key via GitHub login raises limits only.
 7. **Local mode.** Postgres via `docker compose`; no SQLite mode (T41 is dropped).
 8. **Out of scope.** Experimental code tools, diff/upgrade guides, Docs7/Ask sites, private-repo indexing.
-9. **Visibility.** The repo stays private/local until M5 is done. The Creator reviews M1 before work continues.
+9. **Visibility.** Going public is decided after M5.
 10. **Extraction.** Deterministic extraction only: the M4 eval dropped LLM enrichment (`docs/eval/DECISIONS.md`).
 11. **Toolchain.** Rust 1.99 and `laravel-rust` 0.4 accepted.
 

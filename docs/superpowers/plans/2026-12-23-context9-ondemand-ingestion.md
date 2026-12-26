@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust 1.99 / edition 2024, `laravel-rust` 0.5 (`database-postgres`, `ai`), Postgres 17 + pgvector. No new crate dependencies (`globset`, `serde_json`, `sha2` are already in `Cargo.toml`).
 
-**Spec:** the owner's idea and the creator's design calls in the task brief (restated under [Decisions](#decisions-this-plan-makes)); `docs/PLAN.md` (§5 abuse and submission rules, §7 decisions 2, 6, 8); `docs/CONTRACT.md` (MCP and `/api/v2` shapes this must keep); `docs/DEMO.md`; `docs/superpowers/plans/2026-12-23-context9-m3.md` (format, and the code this extends). Upstream behaviour read in `$SCRATCH/context9-ref` (commit `58bb4de`): see [Upstream client facts](#upstream-client-facts).
+**Spec:** the design calls in the task brief (restated under [Decisions](#decisions-this-plan-makes)); `docs/PLAN.md` (§5 abuse and submission rules, §7 decisions 2, 6, 8); `docs/CONTRACT.md` (MCP and `/api/v2` shapes this must keep); `docs/DEMO.md`; `docs/superpowers/plans/2026-12-23-context9-m3.md` (format, and the code this extends). Upstream behaviour read in `$SCRATCH/context9-ref` (commit `58bb4de`): see [Upstream client facts](#upstream-client-facts).
 
 **Base:** branch `m3-versions-freshness` (this branch is cut from it, at `228758e`).
 
@@ -34,15 +34,15 @@ Read from `packages/mcp/src/lib/api.ts` and `utils.ts`; every answer below is ch
 - All new outbound HTTP goes through `ingest::net` (`check_url` on every hop, pinned addresses, byte cap, `INGEST_HTTP_TIMEOUT_SECONDS`), except `api.github.com` with a token (Task 5), which uses the HTTP client directly because `net::fetch` cannot send a header.
 - Compatibility surface keeps its shape: `resolve-library-id`, `query-docs`, `/api/v2/libs/search`, `/api/v2/context`. New: a result with `state: "initial"` and `totalSnippets: -1`; a 202 on `/api/v2/context`. No "Context7" branding in user-visible text.
 - On-demand is **off by default** (`ONDEMAND_ENABLED=false`); `.env.example`, compose and the demo turn it on.
-- The repo stays private/local: commit on this branch, no push, no remote.
+- Commit on this branch; do not push.
 - Out of scope: version indexing on demand (a miss on `/org/project/v2` of a known library keeps today's fallback), website crawling on demand (Decision 4), a quick README answer (Decision 5), accounts and per-key limits (M5), the moderation queue (M5).
 
 ## Decisions this plan makes
 
-(So the implementer does not need to ask. Where it departs from the creator's design calls it says so; the reasons are in the hand-off note.)
+(So the implementer does not need to ask. Where it departs from the brief's design calls it says so; the reasons are in the hand-off note.)
 
 1. **A miss is "no exact name match", not "no result".** `resolve_libraries` is a fuzzy trigram search, so it nearly always returns something. On-demand fires when no result's title or last slug segment equals the asked name after normalisation (lowercase, alphanumerics only, a trailing `js` ignored on both sides). `next` matches `Next.js`; `react` does not match `react-router`. A name that does not look like a package name (`^[A-Za-z0-9@][A-Za-z0-9._@/-]{0,99}$`, so no spaces) never triggers: agents pass sloppy phrases as `libraryName`, and a GitHub search for "react hooks tutorial" would index junk.
-2. **An unknown `/org/project` ID maps straight to `github.com/org/project`** (the creator's call, kept). IDs whose first segment is `websites`, `llmstxt` or `openapi`, host-qualified IDs (`/github.com/o~n`), and IDs of a library that already has a row (any state) never trigger.
+2. **An unknown `/org/project` ID maps straight to `github.com/org/project`** (the brief's call, kept). IDs whose first segment is `websites`, `llmstxt` or `openapi`, host-qualified IDs (`/github.com/o~n`), and IDs of a library that already has a row (any state) never trigger.
 3. **Resolution runs inline, bounded; indexing never does.** Looking up registries takes 1–3 s, and the answer needs the library ID, so it runs inside the call under `ONDEMAND_RESOLVE_SECONDS` (6), after every cheap gate. The clone, parse and embed (77 s for 61 snippets on CPU) run only in the queue worker.
 4. **Registry order and tie-break.** All seven registries are queried concurrently by exact name. If several answer, the repository most of them agree on wins; a tie goes to the fixed order npm, PyPI, crates.io, Packagist, RubyGems, Go, Maven. GitHub search runs only when no registry answers, and its hit must have at least `ONDEMAND_MIN_STARS_SEARCH` (100) stars and the exact repository name. The fallback to a docs site is **llms.txt only** (`https://{homepage host}/llms.txt`, kind `llmstxt`, a registry homepage only): a website crawl is a five-minute outbound crawler that any package author could aim at any host, so crawls stay operator-added.
 5. **No README quick answer.** It needs a second, lexical-only retrieval path, a second "served from README" state in the contract and a second set of tests, to save a minute on a call whose real fix is "ask again". The existing fallback already indexes README and examples when a repository has no docs. Revisit only if the eval (M4) shows agents give up before the retry.

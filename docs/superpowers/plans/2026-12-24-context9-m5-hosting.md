@@ -24,12 +24,12 @@
 - Every task ends green on `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` (plus `npm run types:check && npm run check` once Task 1 has landed and the task touches `resources/js`), then the ai-slop-cleaner pass over the files it touched, then a commit. Frequent commits: one per task, conventional-commit style as in `git log`.
 - **Privacy rule.** The only personal data stored is the GitHub numeric id and login. No email, name, avatar or OAuth token is read into a model, a log line or a metric. Full client IPs appear in no log line and no table; the client *network* (IPv4 /32, IPv6 /48 as `ip_network()` returns it, see Task 2) is used for limits and never persisted except as hashed rate-limit keys.
 - **Exposure rule.** Everything reachable from outside must hold against a hostile caller: bounded memory, time, disk and worker time per request, per lookup and per submission. A new route lands with its limit in the same task.
-- The repo stays private/local: commit on this branch, no push, no remote. The cloud deploy, DNS and every account sign-up are the owner's separate step ([Task 25](#task-25-owner-go-checklist-and-close-out)); no task performs them.
+- Commit on this branch; do not push. The cloud deploy, DNS and every account sign-up are the owner's separate step ([Task 25](#task-25-owner-go-checklist-and-close-out)); no task performs them.
 - Out of scope: paid tiers, email, password login, private-repo indexing, SSR (see Decisions), a CDN at launch, client guides and the seeded corpus (M6), code tools.
 
 ## Decisions this plan makes
 
-(So the implementer does not need to ask. Where this differs from the creator's brief, the report to the owner says so.)
+(So the implementer does not need to ask. Where this differs from the brief, the report to the owner says so.)
 
 1. **Auth.** GitHub OAuth only, through a custom `social::Driver` registered as `github` that requests **no scopes** (the built-in driver asks for the email address; ours reads `/user` for `id` and `login` and nothing else). Session login for the website, bearer keys for API and MCP. An operator is a GitHub id in `OPERATOR_GITHUB_IDS` (comma list); there is no role column and no admin password. `INGEST_ADMIN_TOKEN` keeps guarding the existing machine routes (`/v2/add/repo`, `/v2/refresh`) and is not used by the browser.
 2. **Keys.** `ctx9sk-` + 43 base64url characters (32 random bytes). Stored as `sha256` hex only, shown once, at most 3 active per user, revocable, `last_used_at` written at most hourly. SHA-256 and not a slow hash because the secret is 256 bits of randomness. A key that is well-formed and unknown or revoked answers **401** (never silently downgrades to anonymous, so a revoked key is noticed). A key never unlocks a feature: it changes only the limit class and attributes submissions.
@@ -645,6 +645,6 @@ Clears the od "no-go for anything reachable from outside" verdict (or says exact
 
 ## Self-review
 
-- **Spec coverage.** T31 → Tasks 6–8; T32 → 1, 11–14; T33 → 4, 9, 10; T34 → 8, 15, 16; T35 → 17–19, 21; T36 → 20, 22, 23; T37 → 24; the website-quality note stays out of scope on purpose (it needs document dates the index lacks, and it measures on a website question set that does not exist; PLAN keeps it a later milestone). Creator's calls 1–8 map to: 1 → 20–23, 25; 2 → 2, 4, 8, 15, 16; 3 → 6, 7; 4 → 1, 11–14; 5 → 9, 10; 6 → 17–19; 7 → 24; 8 → 3. Every open item of both reviews is in the ledger with a task or an accepted risk.
+- **Spec coverage.** T31 → Tasks 6–8; T32 → 1, 11–14; T33 → 4, 9, 10; T34 → 8, 15, 16; T35 → 17–19, 21; T36 → 20, 22, 23; T37 → 24; the website-quality note stays out of scope on purpose (it needs document dates the index lacks, and it measures on a website question set that does not exist; PLAN keeps it a later milestone). The brief's calls 1–8 map to: 1 → 20–23, 25; 2 → 2, 4, 8, 15, 16; 3 → 6, 7; 4 → 1, 11–14; 5 → 9, 10; 6 → 17–19; 7 → 24; 8 → 3. Every open item of both reviews is in the ledger with a task or an accepted risk.
 - **Names.** `client_network()` (Task 2) is the one used in 8, 17; `KeyId` (7) in 8, 17; `ops::snapshot()` (19) in 14 (stubbed until 19); `throttle_api` (8); `shed::mode()` (16) in 17–19; settings names are the same in `Limits`, `.env.example` and the tests.
 - **Proportion.** The plan holds interfaces and test names, not bodies; bodies appear nowhere.

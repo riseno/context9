@@ -25,7 +25,7 @@
 - Every task ends green on `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`, then the ai-slop-cleaner pass over the files it touched, then a commit.
 - **Eval rule.** A ranking task's done-when names the metric it must move and the metrics that must not drop. "Not drop" means: on the holdout split, hit@5 and MRR each lose at most 0.01 against the previous row of `docs/eval/RESULTS.md`. Each such task appends its row (before, after, the command, the corpus version) to `docs/eval/RESULTS.md` in the same commit as the change. A default value in `.env.example` or config changes only in the task whose numbers justify it.
 - Untrusted input as in M2/M3 and on-demand: question files and fixtures are ours, but everything the retrieval stage reads from the database (titles, paths, content) is owner-written text; the new code never panics on it and never logs it.
-- The repo stays private/local: commit on this branch, no push, no remote.
+- Commit on this branch; do not push.
 - Out of scope: accounts and per-key limits, the moderation web UI, the web UI for feedback (M5; a console view is built here), code tools, diff/upgrade guides, website crawling on demand.
 
 ## Problems and the number each is tied to
