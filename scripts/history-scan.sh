@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scans the history of a fresh clone (never the working copy): every branch and tag. Exits 1 on a
-# gitleaks finding (in a change or a commit message). Also prints who authored and committed, and
-# counts what public-scan.sh's patterns match anywhere in history, which does not fail the scan.
+# gitleaks finding (in a change, a commit message or an annotated tag). Also prints who authored,
+# committed and tagged, and counts what public-scan.sh's patterns match anywhere in history, which does not fail the scan.
 #
 #   scripts/history-scan.sh [--repo <path>] [--out <dir>]
 #
@@ -27,6 +27,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/history-clone.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 git clone -q --no-hardlinks -- "$repo" "$work/clone" || exit 2
 cd "$work/clone"
+# A committed .gitleaksignore would silence the findings it names.
+rm -f .gitleaksignore
 
 # --ignore-gitleaks-allow: a `gitleaks:allow` comment in some old commit excuses nothing.
 gitleaks=(--config "$here/../.gitleaks.toml" --ignore-gitleaks-allow --redact --no-banner
@@ -41,16 +43,43 @@ check() {
         *) echo "history-scan.sh: gitleaks failed ($status)" >&2; exit 2 ;;
     esac
 }
+# A finding carries its whole commit message, which --redact leaves as written.
+blank_messages() {
+    perl -MJSON::PP -0777 -i -e '
+        my $json = JSON::PP->new->utf8->indent->space_after->canonical;
+        my $findings = $json->decode(<>);
+        $_->{Message} = "" for @$findings;
+        print $json->encode($findings);
+    ' "$1"
+}
 # gitleaks skips what a merge commit itself changes unless it is told to diff merges.
 check gitleaks git "${gitleaks[@]}" --report-path "$out/gitleaks.json" \
     --log-opts="--full-history --all --diff-merges=first-parent" .
-git log --all --format=%B >"$work/messages"
-check gitleaks stdin "${gitleaks[@]}" --report-path "$out/gitleaks-messages.json" <"$work/messages"
+blank_messages "$out/gitleaks.json"
+
+# One file for each commit message and annotated tag, so that a finding's path names it.
+mkdir "$work/messages"
+git log --all -z --format='%H%n%B' >"$work/log"
+while IFS= read -r -d '' entry; do
+    printf '%s' "${entry#*$'\n'}" >"$work/messages/${entry%%$'\n'*}"
+done <"$work/log"
+git for-each-ref --format='%(objecttype) %(refname:strip=2)' refs/tags >"$work/tags"
+while read -r type tag; do
+    [[ $type == tag ]] || continue
+    mkdir -p "$(dirname "$work/messages/tags/$tag")"
+    git cat-file tag "refs/tags/$tag" >"$work/messages/tags/$tag"
+done <"$work/tags"
+cd "$work"
+check gitleaks dir "${gitleaks[@]}" --report-path "$out/gitleaks-messages.json" messages
+blank_messages "$out/gitleaks-messages.json"
+cd clone
 
 for who in "Authors:%an <%ae>" "Committers:%cn <%ce>"; do
     printf '\n%s\n' "${who%%:*}:"
     git log --all --format="${who#*:}" | sort | uniq -c
 done
+printf '\nTaggers (annotated tags):\n'
+git for-each-ref --format='%(taggername) %(taggeremail)' refs/tags | sed -n '/</p' | sort | uniq -c
 
 status=0
 "$here/public-scan.sh" --history >"$out/history-patterns.txt" || status=$?

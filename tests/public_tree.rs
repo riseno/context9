@@ -91,14 +91,18 @@ fn history_scan_script_exits_nonzero_on_a_planted_secret() {
     let repo = temp.path().join("repo");
     let out = temp.path().join("out");
     fs::create_dir(&repo).unwrap();
+    // The exit code, and everything it printed and reported.
     let history_scan = || {
         let output = Command::new(Path::new(ROOT).join("scripts/history-scan.sh"))
             .args(["--repo".as_ref(), repo.as_os_str()])
             .args(["--out".as_ref(), out.as_os_str()])
             .output()
             .unwrap();
-        let report = fs::read_to_string(out.join("gitleaks.json")).unwrap();
-        (output.status.code(), report)
+        let mut all = String::from_utf8(output.stdout).unwrap();
+        for name in ["gitleaks.json", "gitleaks-messages.json"] {
+            all.push_str(&fs::read_to_string(out.join(name)).unwrap());
+        }
+        (output.status.code(), all)
     };
     git(&repo, &["init", "-q"]);
     fs::write(repo.join("notes.md"), "nothing here\n").unwrap();
@@ -111,27 +115,59 @@ fn history_scan_script_exits_nonzero_on_a_planted_secret() {
     let secrets = [
         ["AKIA", "Q3EGRMWZK7HT2XNB"].concat(),
         ["ctx9", "sk-", &"q7Rk2_Zp9-Lm4Xv8Tn3".repeat(3)[..43]].concat(),
+        ["sk-or", "-v1-", &"0123456789abcdef".repeat(4)].concat(),
+        ["ctx9", "sk-", &"Hw3_nB8-qT5yKd1Rf6J".repeat(3)[..43]].concat(),
     ];
-    fs::write(repo.join("env"), secrets.join("\n")).unwrap();
+    let [in_file, also_in_file, in_message, in_tag] = &secrets;
+    let head = || {
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    fs::write(repo.join("env"), format!("{in_file}\n{also_in_file}\n")).unwrap();
     git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-q", "-m", "add"]);
-    let head = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(&repo)
-        .output()
-        .unwrap();
-    let planted = String::from_utf8(head.stdout).unwrap();
+    // The message of the commit with the file secrets holds one too: a finding in the file
+    // must not carry it into the report.
+    git(&repo, &["commit", "-q", "-m", &format!("add {in_message}")]);
+    let added = head();
     git(&repo, &["rm", "-q", "env"]);
     git(&repo, &["commit", "-q", "-m", "remove"]);
+    git(&repo, &["tag", "-a", "v1", "-m", &format!("release {in_tag}")]);
 
     let (code, report) = history_scan();
     assert_eq!(code, Some(1), "{report}");
-    for expected in [planted.trim(), "aws-access-token", "context9-api-key"] {
+    let in_message_of = format!("messages/{added}");
+    for expected in [
+        &added,
+        &in_message_of,
+        "messages/tags/v1",
+        "aws-access-token",
+        "context9-api-key",
+        "openrouter-api-key",
+        "Taggers (annotated tags):\n   1 t <t@example.invalid>",
+    ] {
         assert!(report.contains(expected), "{expected}: {report}");
     }
     for secret in &secrets {
         assert!(!report.contains(secret), "the report is not redacted");
     }
+
+    // A committed .gitleaksignore that names every finding changes nothing.
+    let ignored: String = report
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("\"Fingerprint\": \""))
+        .map(|rest| format!("{}\n", rest.split('"').next().unwrap()))
+        .collect();
+    assert!(ignored.contains(&added), "{report}");
+    fs::write(repo.join(".gitleaksignore"), ignored).unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "ignore"]);
+    let (code, report) = history_scan();
+    assert_eq!(code, Some(1), "{report}");
+    assert!(report.contains("aws-access-token"), "{report}");
 }
 
 #[test]

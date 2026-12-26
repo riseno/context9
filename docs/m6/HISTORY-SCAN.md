@@ -1,12 +1,12 @@
 # History scan and author check
 
 Run `scripts/history-scan.sh` (needs `gitleaks`; this run used 8.30.1). It scans a fresh clone of
-the repository: every branch and tag, merge commits against their first parent, and commit
-messages. The rules are gitleaks' own plus those of [`.gitleaks.toml`](../../.gitleaks.toml).
+the repository: every branch and tag, merge commits against their first parent, commit messages
+and annotated tags. A committed `.gitleaksignore` or `gitleaks:allow` comment has no effect. The rules are gitleaks' own plus those of [`.gitleaks.toml`](../../.gitleaks.toml).
 
 ## Secrets
 
-Run on 2026-12-26: **no finding**, in changes or in messages. So there is no allowlist: no test
+Run on 2026-12-26: **no finding**, in changes, commit messages or annotated tags. So there is no allowlist: no test
 fixture in the history trips a rule. A scan of every local ref, including the tool checkpoint refs
 that a clone does not take, with gitleaks' own rules, also found nothing.
 
@@ -54,7 +54,8 @@ show the personal address for the old commits. The commits themselves do not cha
 `.mailmap` file itself publishes both addresses side by side, and `scripts/public-scan.sh` fails on
 it until they are allowed. No commit id changes.
 
-**3. Rewrite with `git filter-repo`.** On a fresh clone:
+**3. Rewrite with `git filter-repo`.** On a fresh clone (`git clone --no-local`; filter-repo refuses
+the default local one):
 
 ```sh
 git filter-repo --mailmap <mailmap-file> --replace-text <replacements-file>
