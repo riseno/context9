@@ -58,6 +58,9 @@ What these numbers do not show (the M4 review, M5):
 | M6 task 8 (rendered budget) | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.907 | 0.190 | 0.045 | 35 | 59 | 4311 | 4986 |
 | M6 task 8 (rendered budget) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.905 | 0.191 | 0.043 | 35 | 59 | 4329 | 4986 |
 | M6 task 8 (rendered budget) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.920 | 0.186 | 0.055 | 35 | 41 | 4222 | 4959 |
+| M6 task 11 (fallback titles) | all | 127 | 0.622 | 0.787 | 0.850 | 0.945 | 0.831 | 0.730 | 0.800 | 0.907 | 0.190 | 0.045 | 36 | 61 | 4312 | 4986 |
+| M6 task 11 (fallback titles) | tune | 106 | 0.623 | 0.802 | 0.849 | 0.943 | 0.830 | 0.734 | 0.806 | 0.905 | 0.190 | 0.043 | 36 | 61 | 4330 | 4987 |
+| M6 task 11 (fallback titles) | holdout | 21 | 0.619 | 0.714 | 0.857 | 0.952 | 0.833 | 0.706 | 0.769 | 0.920 | 0.186 | 0.055 | 38 | 55 | 4221 | 4959 |
 
 ## Changes
 
@@ -113,6 +116,7 @@ What these numbers do not show (the M4 review, M5):
 | 2026-12-25 | M5 close (Task 25) | B1 on the eval stack (nomic 768), the final tree | all / tune / holdout | hit@5 / MRR / code@10 | 0.850 / 0.730 / 0.800, 0.849 / 0.734 / 0.806, 0.857 / 0.706 / 0.769 (`eval/baseline.json`) | the same: every metric equal to the baseline's, no question failed or unindexed | `eval:run --baseline eval/baseline.json --max-drop 0.01` |
 | 2026-12-25 | M5 Task 24 (HNSW gate at 1024 dimensions) | the qwen3 1024 index of B1, an expression index `((embedding::vector(1024)))` and the query ordering by it; the 113 of 127 questions whose query embedded in every run | all | hit@5 / hit@10 / MRR | exact scan, 5 runs: 0.903–0.912 / 0.938 / 0.729–0.742 | HNSW, 3 runs: 0.903–0.912 / 0.938 / 0.735–0.741: no drop beyond the spread between exact runs; top-50 recall 0.996 on django's own vectors | `docs/COSTS.md`, "HNSW at one million rows" |
 | 2026-12-26 | M6 Task 8 (rendered-answer budget) | B1 | all | answer tokens mean / p95; hit@k, recall@5, MRR, code@10 | 4811 / 6311; 0.622, 0.787, 0.850, 0.945, 0.831, 0.730, 0.800 | 4311 / 4986; the same, overall, per split and per library. `--strict` exits 1 on two ratios only: history share 0.042 → 0.045 (tune 0.039 → 0.043), and duplicate share in the holdout (0.185 → 0.186) and six libraries (commander.js most, 0.152 → 0.166), while their tokens fall (history 41,056 → 37,720, duplicate 87,923 → 77,568, none up on any question): the whole answer shrank more (456,881 → 407,611 snippet tokens). Relevant tokens 38,216 → 37,745; waste 0.916 → 0.907. Stopping at the first snippet that does not fit, instead of skipping it, fails the same two ratios (history 0.045) | `scripts/eval-m6.sh --strict --baseline eval/runs/m6-before.json --out eval/runs/m6-task8.json` |
+| 2026-12-26 | M6 Task 11 (a headingless snippet takes its document's or path's title) | B1, re-indexed (ripgrep, chalk, django, serde, ky, picocolors) | all | untitled snippets; hit@k, recall@5, MRR, code@10; answer tokens mean | 16; 0.622, 0.787, 0.850, 0.945, 0.831, 0.730, 0.800; 4311 | 0; the same, overall, per split and per library; 4312. `--strict` against Task 8 exits 1 on answer tokens (+77 over 22 questions, the headings now printed) and token waste (under 0.0005) only. Against `m6-before.json` it fails the same history and duplicate share ratios Task 8 did, and serde's answer tokens (1982 → 1983) | `EVAL_M6_PREPARE='<library:reindex --sync those six>' scripts/eval-m6.sh --strict --baseline eval/runs/m6-task8.json --out eval/runs/m6-task11.json` |
 
 ## Runs
 

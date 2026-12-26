@@ -9,4 +9,5 @@ pub mod refresh;
 pub mod register;
 pub mod repo_config;
 pub mod source;
+pub mod title;
 pub mod versions;

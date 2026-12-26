@@ -17,7 +17,7 @@ use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
-use crate::ingest::{files, license, register};
+use crate::ingest::{files, license, register, title};
 use crate::models::{
     Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, Takedown,
     VersionState, takedown,
@@ -405,6 +405,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
             let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
             let (format, path) = (file.format, file.path.clone());
+            let library_title = library.title.clone();
             // Reading, parsing and screening hostile input is blocking work, kept off the worker's
             // async thread.
             let (content_hash, parsed, flags) = task::spawn_blocking(move || -> laravel::Result<_> {
@@ -412,6 +413,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
                 let text = String::from_utf8_lossy(&bytes);
                 let mut parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
                 let flags = screen_parsed(&mut parsed);
+                title_untitled(&mut parsed, &path, &library_title);
                 Ok((sha256(&bytes), parsed, flags))
             })
             .await??;
@@ -646,6 +648,21 @@ fn screen_parsed(parsed: &mut ParsedDoc) -> Vec<Flag> {
         flags.extend(found);
     }
     flags
+}
+
+/// Gives every snippet no heading names a title ([`title::fallback_title`]), after screening, which
+/// can empty a title of hidden characters; the path and the library's title are screened too.
+fn title_untitled(parsed: &mut ParsedDoc, path: &str, library_title: &str) {
+    let front_page = title::is_root_index(path).then(|| safety::screen(library_title).text);
+    let fallback = title::fallback_title(
+        parsed.title.as_deref().or(front_page.as_deref()),
+        &safety::screen(path).text,
+    );
+    for snippet in &mut parsed.snippets {
+        if snippet.title.trim().is_empty() {
+            snippet.title.clone_from(&fallback);
+        }
+    }
 }
 
 /// Marks the version's last run failed and deletes what it staged. The served generation, if

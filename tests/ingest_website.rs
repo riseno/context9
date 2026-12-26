@@ -2,7 +2,7 @@ mod support;
 
 use std::time::{Duration, Instant};
 
-use app::models::{Document, IndexRun, Library, LibraryKind, LibraryVersion, VersionState};
+use app::models::{Document, IndexRun, Library, LibraryKind, LibraryVersion, Snippet, VersionState};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use app::workflows::IndexLibraryVersion;
 use laravel::http::client::{self, FakeResponse, HttpFake};
@@ -679,5 +679,36 @@ async fn content_types_are_read_in_any_case(app: Application) -> laravel::Result
     );
     let (paths, _) = crawl(&app).await?;
     assert!(paths.contains(&"site.test/docs/b".to_owned()), "{paths:?}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_website_page_without_a_title_uses_its_url_path(app: Application) -> laravel::Result<()> {
+    let _http = site(
+        text(ROBOTS),
+        &[
+            (
+                "/docs/",
+                html(
+                    "Site Docs",
+                    "The start page links to a page with no title.",
+                    &["getting-started"],
+                ),
+            ),
+            (
+                "/docs/getting-started",
+                client::response()
+                    .header("content-type", "text/html")
+                    .body("<main><p>This page has no heading and no title element at all.</p></main>"),
+            ),
+        ],
+    );
+    crawl(&app).await?;
+
+    let untitled = Snippet::query()
+        .filter(Snippet::content.eq("This page has no heading and no title element at all."))
+        .first_or_fail()
+        .await?;
+    assert_eq!(untitled.title, "Getting started");
     Ok(())
 }

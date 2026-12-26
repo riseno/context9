@@ -8,9 +8,12 @@ use app::config::ingest::Ingest;
 use app::ingest::git::{self, Remote, SizePoll, Verdict};
 use app::ingest::license;
 use app::ingest::repo_config::{DocFilter, RepoConfig};
+use app::models::{Library, LibraryVersion, Snippet};
+use app::workflows::IndexLibraryVersion;
+use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::git::Repo;
-use support::{MIT, noise};
+use support::{MIT, fake_embeddings, noise};
 
 fn repo() -> Repo {
     Repo::new(&[
@@ -470,4 +473,56 @@ fn size_poll_resets_the_failure_count_on_a_good_measurement() {
     assert_eq!(poll.observe(None, 100), Verdict::Within);
     assert_eq!(poll.observe(None, 100), Verdict::Within);
     assert_eq!(poll.observe(None, 100), Verdict::GiveUp);
+}
+
+#[laravel::test]
+async fn a_snippet_without_a_heading_takes_a_title(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let code = "Run the command below to try it in your own project.\n\n```sh\ncargo add demo\n```\n";
+    let repo = Repo::new(&[
+        ("README.md", code),
+        ("serde/README.md", code),
+        ("docs/getting-started.md", code),
+        ("docs/guide.md", &format!("---\ntitle: The guide\n---\n{code}")),
+        ("LICENSE", MIT),
+    ]);
+    let library = create!(Library {
+        slug: "/acme/demo",
+        title: "Demo",
+        description: "",
+        repo_url: repo.url()
+    })
+    .await?;
+    let version = create!(LibraryVersion {
+        library: &library,
+        label: "latest",
+        is_default: true
+    })
+    .await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+
+    let snippets = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id))
+        .get()
+        .await?;
+    for (path, title) in [
+        ("/README.md", "Demo"),
+        ("/serde/README.md", "Serde"),
+        ("/docs/getting-started.md", "Getting started"),
+        ("/docs/guide.md", "The guide"),
+    ] {
+        let of_file: Vec<&str> = snippets
+            .iter()
+            .filter(|snippet| snippet.source_url.ends_with(&format!("{}{path}", repo.head())))
+            .map(|snippet| snippet.title.as_str())
+            .collect();
+        assert!(!of_file.is_empty(), "{path}");
+        assert!(of_file.iter().all(|found| *found == title), "{path}: {of_file:?}");
+    }
+    let untitled = Snippet::query().filter(Snippet::title.eq("")).count().await?;
+    assert_eq!(untitled, 0);
+    Ok(())
 }
