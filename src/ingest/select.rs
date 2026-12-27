@@ -291,7 +291,10 @@ fn has_language_suffix(stem: &str) -> bool {
         let suffix = &stem[at + 1..];
         // `find_by_id` and `log_it` are English names.
         let english = separator == "_" && ["id", "it"].iter().any(|word| suffix.eq_ignore_ascii_case(word));
-        !english && is_locale(suffix, SUFFIX_LANGUAGES)
+        // `_pt` and `_es` also end code names (`quickstart_pt`): after an all-caps name
+        // (`README_es`) only.
+        let code = separator == "_" && is_one_of(suffix, &["pt", "es"]) && stem[..at].contains(char::is_lowercase);
+        !english && !code && is_locale(suffix, SUFFIX_LANGUAGES)
     })
 }
 
@@ -467,6 +470,8 @@ mod tests {
                 "guide_pt_BR.md",
                 "README.id.md",
                 "README.it.md",
+                "README_es.md",
+                "README_pt.md",
             ],
         );
         check(
@@ -502,6 +507,8 @@ mod tests {
                 "docs/filter_lt.md",
                 "docs/find_by_id.md",
                 "docs/log_it.md",
+                "docs/quickstart_pt.md",
+                "docs/usage_es.md",
             ],
         );
     }

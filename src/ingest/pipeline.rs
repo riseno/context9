@@ -17,7 +17,7 @@ use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
 use crate::ingest::source::{self, DocFile, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
-use crate::ingest::{files, license, register, select, title};
+use crate::ingest::{files, git, license, register, select, title};
 use crate::models::{
     Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, Takedown,
     VersionState, takedown,
@@ -612,24 +612,29 @@ fn cap_history(parsed: &mut ParsedDoc, path: &str, budget: Option<u64>) -> Histo
 }
 
 /// The indexes of the `files` written mostly in a non-Latin script, translations their paths did
-/// not name; none when every page is, as that is the library's own language. Examples are code, so
-/// they are neither left out nor counted.
+/// not name; none when the root README or most pages are, as that is the library's own language.
+/// Examples are code, so they are neither left out nor counted.
 async fn foreign_pages(files: &[DocFile], max_file_bytes: u64) -> laravel::Result<HashSet<usize>> {
     let pages: Vec<_> = files
         .iter()
         .enumerate()
         .filter(|(_, file)| file.format != Format::Example)
-        .map(|(index, file)| (index, file.abs.clone(), file.bytes.max(max_file_bytes)))
+        .map(|(index, file)| {
+            let readme = git::is_root_readme(&file.path);
+            (index, readme, file.abs.clone(), file.bytes.max(max_file_bytes))
+        })
         .collect();
     task::spawn_blocking(move || {
         let mut foreign = HashSet::new();
-        for (index, abs, max_bytes) in &pages {
+        let mut foreign_readme = false;
+        for (index, readme, abs, max_bytes) in &pages {
             let bytes = files::read_bounded(abs, *max_bytes)?;
             if select::mostly_foreign_script(&String::from_utf8_lossy(&bytes)) {
                 foreign.insert(*index);
+                foreign_readme |= readme;
             }
         }
-        if foreign.len() == pages.len() {
+        if foreign_readme || foreign.len() * 2 > pages.len() {
             foreign.clear();
         }
         Ok(foreign)

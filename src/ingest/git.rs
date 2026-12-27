@@ -33,7 +33,7 @@ pub struct Checkout {
     pub fallback: bool,
     /// The directories whose `.txt` files are reStructuredText (`""`: the whole tree).
     pub rst_text_roots: Vec<String>,
-    /// Every documentation file checked out, before the owner's filter.
+    /// Every documentation file checked out, before versioned folders are told apart.
     pub doc_paths: Vec<String>,
     /// The default version's versioned doc folders, which its files leave out.
     pub versioned_folders: Vec<VersionedFolder>,
@@ -366,9 +366,18 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
     let (owner, _) = repo_config::load(&checkout.dir, &checkout.left_out_config);
     let (filter, _) = DocFilter::new(owner.as_ref().unwrap_or(last_good));
 
+    let mut foreign_readme = false;
+    for blob in blobs.iter().filter(|blob| fits(blob) && is_root_readme(&blob.path)) {
+        let object = format!("HEAD:{}", blob.path);
+        let text = run_git(config, vec!["-C", &dir, "cat-file", "blob", &object]).await?;
+        foreign_readme |= select::mostly_foreign_script(&text);
+    }
     let is_doc = |path: &str| Format::from_path_in(path, &checkout.rst_text_roots).is_some();
-    let docs = blobs.iter().filter(|blob| fits(blob) && is_doc(&blob.path));
-    let (kept, left_out) = sift(config, &filter, docs.map(|blob| blob.path.as_str()));
+    // A file the filter rejects, such as a `.github` template, is not an English page of the docs.
+    let docs = blobs
+        .iter()
+        .filter(|blob| fits(blob) && is_doc(&blob.path) && filter.allows(&blob.path));
+    let (kept, left_out) = sift(config, &filter, foreign_readme, docs.map(|blob| blob.path.as_str()));
     checkout.doc_paths = kept.iter().map(|path| (*path).to_owned()).collect();
     checkout.warnings.extend(left_out);
     let kept: HashSet<&str> = checkout.doc_paths.iter().map(String::as_str).collect();
@@ -385,8 +394,14 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
 
 /// Splits the documentation files at `paths` into those to index and a warning for each class left
 /// out: test fixtures and generated files the owner's `folders` do not list, and translations
-/// unless `INGEST_INDEX_TRANSLATIONS` is set or nothing else would be left.
-fn sift<'a>(config: &Ingest, filter: &DocFilter, paths: impl Iterator<Item = &'a str>) -> (Vec<&'a str>, Vec<String>) {
+/// unless `INGEST_INDEX_TRANSLATIONS` is set, the root README is mostly in a non-Latin script or
+/// nothing else would be left.
+fn sift<'a>(
+    config: &Ingest,
+    filter: &DocFilter,
+    foreign_readme: bool,
+    paths: impl Iterator<Item = &'a str>,
+) -> (Vec<&'a str>, Vec<String>) {
     let (mut kept, mut translated, mut others) = (Vec::new(), Vec::new(), 0);
     for path in paths {
         match select::classify(path) {
@@ -396,8 +411,8 @@ fn sift<'a>(config: &Ingest, filter: &DocFilter, paths: impl Iterator<Item = &'a
         }
     }
     let mut warnings = Vec::new();
-    if kept.is_empty() && !translated.is_empty() {
-        kept = translated;
+    if (foreign_readme || kept.is_empty()) && !translated.is_empty() {
+        kept.extend(translated);
         warnings.push("kept the translated docs: the repository has no English ones".to_owned());
     } else if !translated.is_empty() {
         warnings.push(format!("left out {} translated files", translated.len()));

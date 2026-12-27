@@ -94,7 +94,7 @@ async fn test_fixtures_and_generated_files_are_left_out_and_counted(app: Applica
         &[
             ("docs/guide.md", ENGLISH),
             ("test/fixtures/x.md", ENGLISH),
-            ("vendor/x/README.md", ENGLISH),
+            ("_build/x.md", ENGLISH),
         ],
     )
     .await?;
@@ -118,7 +118,7 @@ async fn fixtures_under_a_listed_folder_are_kept(app: Application) -> laravel::R
     .await?;
 
     assert_eq!(paths, ["docs/guide.md", "tests/usage.md"]);
-    assert_eq!(warnings, ["left out 1 test or generated files"]);
+    assert!(warnings.is_empty(), "{warnings:?}");
     Ok(())
 }
 
@@ -132,6 +132,78 @@ async fn a_broken_config_keeps_the_folders_last_listed(app: Application) -> lara
     .await?;
 
     assert_eq!(paths, ["tests/usage.md"]);
+    Ok(())
+}
+
+/// A file the config or the default excludes reject is not an English page of the docs.
+#[laravel::test]
+async fn translations_stay_when_the_only_english_files_are_excluded(app: Application) -> laravel::Result<()> {
+    let (paths, _) = index(
+        &app,
+        &[
+            (".github/PULL_REQUEST_TEMPLATE.md", ENGLISH),
+            ("docs/ja/guide.md", JAPANESE),
+        ],
+    )
+    .await?;
+
+    assert_eq!(paths, ["docs/ja/guide.md"]);
+    Ok(())
+}
+
+/// Most of the pages are in another script, so that is the library's language.
+#[laravel::test]
+async fn a_mostly_japanese_library_keeps_its_english_and_code_heavy_pages(app: Application) -> laravel::Result<()> {
+    let code =
+        "# 使い方\n\n```sh\ncargo install demo --locked --features full\ndemo serve --port 8080 --verbose\n```\n";
+    let (paths, warnings) = index(
+        &app,
+        &[
+            ("CONTRIBUTING.md", ENGLISH),
+            ("docs/a.md", JAPANESE),
+            ("docs/b.md", JAPANESE),
+            ("docs/c.md", JAPANESE),
+            ("docs/install.md", code),
+        ],
+    )
+    .await?;
+
+    assert_eq!(
+        paths,
+        [
+            "CONTRIBUTING.md",
+            "docs/a.md",
+            "docs/b.md",
+            "docs/c.md",
+            "docs/install.md"
+        ]
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_readme_in_another_script_keeps_every_page(app: Application) -> laravel::Result<()> {
+    let (paths, warnings) = index(
+        &app,
+        &[
+            ("README.md", JAPANESE),
+            ("docs/a.md", ENGLISH),
+            ("docs/b.md", ENGLISH),
+            ("docs/c.md", JAPANESE),
+            ("docs/ja/d.md", JAPANESE),
+        ],
+    )
+    .await?;
+
+    assert_eq!(
+        paths,
+        ["README.md", "docs/a.md", "docs/b.md", "docs/c.md", "docs/ja/d.md"]
+    );
+    assert_eq!(
+        warnings,
+        ["kept the translated docs: the repository has no English ones"]
+    );
     Ok(())
 }
 
