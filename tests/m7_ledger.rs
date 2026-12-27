@@ -51,3 +51,19 @@ fn the_ten_items_are_closed_or_accepted() {
         );
     }
 }
+
+#[test]
+fn launch_m7_lists_every_production_step() {
+    let launch = include_str!("../docs/ops/LAUNCH-M7.md");
+    assert!(launch.contains("performed by the owner/deployer only; the implementer runs none of it."));
+    let steps: Vec<&str> = launch.split("\n## ").skip(1).collect();
+    let numbers: Vec<&str> = steps.iter().map(|step| step.split('.').next().unwrap_or("")).collect();
+    assert_eq!(numbers, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]);
+    for step in steps {
+        assert!(
+            step.contains("```") || step.contains("dashboard"),
+            "no command and no dashboard: {}",
+            step.lines().next().unwrap_or("")
+        );
+    }
+}

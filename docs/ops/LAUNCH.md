@@ -1,5 +1,7 @@
 # Launching milestone 6 on the live server
 
+**Milestone 7's steps are in [LAUNCH-M7.md](LAUNCH-M7.md).** Where the two differ (seeding, the size stop), follow that file.
+
 **Performed by the owner only. Not done by the implementer.** No agent runs any step of this file.
 
 These are the production steps for milestone 6 on `https://context9.example.com`, in order. "Commands tab" is the environment's Commands tab on Laravel Cloud. [GO-LIVE.md](GO-LIVE.md) has the settings from the first launch, [RUNBOOK.md](RUNBOOK.md) what to do when something fails, [COSTS.md](../COSTS.md#the-seeded-launch-corpus) the money.

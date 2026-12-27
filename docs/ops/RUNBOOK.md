@@ -1,6 +1,6 @@
 # context9 runbook
 
-This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md)), written from the rehearsal in Cloud-like containers ([REHEARSAL.md](../m5/REHEARSAL.md)): what is here as a command was run there. Where Cloud's own console is the tool (the deploy button, a database restore), the rehearsal could only stand in for what it does, and the text says so. A short self-host section ends the file. The owner's one-off steps are elsewhere: [LAUNCH.md](LAUNCH.md) (deploying and seeding milestone 6) and [GO-PUBLIC.md](GO-PUBLIC.md) (opening the repository).
+This runbook is for running context9 on Laravel Cloud ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md)), written from the rehearsal in Cloud-like containers ([REHEARSAL.md](../m5/REHEARSAL.md)): what is here as a command was run there. Where Cloud's own console is the tool (the deploy button, a database restore), the rehearsal could only stand in for what it does, and the text says so. A short self-host section ends the file. The owner's one-off steps are elsewhere: [LAUNCH.md](LAUNCH.md) (deploying and seeding milestone 6), [LAUNCH-M7.md](LAUNCH-M7.md) (milestone 7: pruning, re-indexing, resuming the seed) and [GO-PUBLIC.md](GO-PUBLIC.md) (opening the repository).
 
 ## Operating on Laravel Cloud
 
@@ -49,10 +49,10 @@ It asks GitHub about every entry it would add and changes nothing. **Before you 
 context9-server library:seed --max-minutes 25 --max-db-bytes 3865470566
 ```
 
-Run it again while it ends with `stopped at the time limit`; stop at `stopped at the size limit` or `stopped at the cap`. A batch that retries failed runs needs `--retry-failed` on every rerun too. Between batches read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud), `/api/v2/context` p95 (`scripts/latency-probe.sh`) and the OpenRouter balance:
+Run it again while it ends with `stopped at the time limit`; stop at `stopped at the size limit` or `stopped at the cap`. A batch that retries failed runs needs `--retry-failed` on every rerun too, even when the time stop says `0 waiting`: retries still to do are not counted. Between batches read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud), `/api/v2/context` p95 (`scripts/latency-probe.sh`) and the OpenRouter balance:
 
 ```
-psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())), (SELECT count(*) FROM snippets) AS snippets"
+psql "$DATABASE_URL" -c "SELECT pg_database_size(current_database()) AS bytes, (SELECT count(*) FROM snippets) AS snippets"
 ```
 
 `library:seed` adds the entries of `seed/libraries.json` (built into the server, so a changed list needs a deploy) in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held but the disallowed, the moved and those whose first run failed. The whole list takes hours, and Cloud's Commands tab stops a command after 30 minutes, so each run stops adding after `SEED_MAX_MINUTES` (25, `--max-minutes`, 0 for none), waits at most 3 more for the runs in flight and prints `stopped at the time limit: N added, M waiting; run it again to go on`. Run it again until it no longer does. With `SEED_MAX_DB_BYTES` (`--max-db-bytes`, off by default) it adds nothing to a database of that size and prints `stopped at the size limit`; runs already queued still finish and grow it, so set it below what must not be passed. While it waits it prints `waiting for N runs (M min)`, at once and then every minute; if `N` does not fall, check the `indexing` worker. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. Before you do, check that no other seeder is still running (the Commands tab's history): nothing stops two, and together they queue more than the limit and can pass the cap. `--limit N` adds N and returns.
