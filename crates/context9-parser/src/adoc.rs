@@ -75,7 +75,13 @@ pub fn parse_adoc(source: &str, options: &ParseOptions) -> ParsedDoc {
     // The language of a `[source]` attribute line, for the block it introduces.
     let mut language: Option<String> = None;
     let mut table = false;
-    for line in bounded_lines(source) {
+    // A Markdown fence opens a block only when a later line closes it.
+    let last_fence = bounded_lines(source)
+        .enumerate()
+        .filter(|(_, line)| line.trim_end() == "```")
+        .map(|(at, _)| at)
+        .last();
+    for (at, line) in bounded_lines(source).enumerate() {
         let line = line.trim_end();
         let preprocessor = PREPROCESSOR.iter().any(|name| line.starts_with(name));
         if let Some(open) = &mut block {
@@ -90,6 +96,13 @@ pub fn parse_adoc(source: &str, options: &ParseOptions) -> ParsedDoc {
             continue;
         }
         if preprocessor || DROPPED.iter().any(|name| line.starts_with(name)) || is_attribute_entry(line) {
+            continue;
+        }
+        if let Some(info) = line.strip_prefix("```").map(str::trim)
+            && (info.is_empty() || fence_language(info).is_some())
+            && last_fence.is_some_and(|last| last > at)
+        {
+            block = Some(Verbatim::new("```", info.to_owned(), true));
             continue;
         }
         match delimiter(line) {
@@ -435,5 +448,27 @@ mod tests {
             .collect();
         assert_eq!(found, [(Some("java"), "class A {}")]);
         assert_eq!(prose(&doc), "An open block of ordinary prose, long enough to be kept.");
+    }
+
+    #[test]
+    fn a_closed_markdown_fence_is_code() {
+        let doc = parse("```java\nclass A {}\n```\n\n```\nplain\n```\n");
+        let found: Vec<_> = code(&doc)
+            .iter()
+            .map(|s| (s.language.as_deref(), s.content.as_str()))
+            .collect();
+        assert_eq!(found, [(Some("java"), "class A {}"), (None, "plain")]);
+    }
+
+    #[test]
+    fn an_unmatched_fence_and_tildes_stay_text() {
+        for source in [
+            "```java\n\nThe text after an unmatched fence is still prose.\n",
+            "~~~\n\nThe text between tildes is still prose, not code.\n\n~~~\n",
+        ] {
+            let doc = parse(source);
+            assert!(code(&doc).is_empty(), "{:?}", code(&doc));
+            assert!(prose(&doc).contains("still prose"));
+        }
     }
 }
