@@ -8,10 +8,7 @@ use context9_core::ContextSnippet;
 use crate::config::retrieval::Retrieval;
 use crate::ingest::select;
 
-/// Whether `path` is release history: one of its directories, or its file name without the last
-/// extension, is a history word, or that name starts like a changelog's, case aside.
-/// `docs/releases/5.0.txt` and `CHANGES.rst` are; `docs/releasing.md` and `src/history_view.rs`
-/// are not.
+/// Whether `path` is release history, as [`select::is_history`] defines it.
 pub fn is_history(path: &str) -> bool {
     select::is_history(path)
 }

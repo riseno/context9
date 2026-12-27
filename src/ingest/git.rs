@@ -61,18 +61,17 @@ impl Drop for Checkout {
 /// examples when that is all there is), with the config's title and description (else the
 /// README's summary, when the library has no description yet) and the license.
 pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::Result<Fetch> {
-    let mut checkout = clone_shallow(&library.repo_url, version.git_ref.as_deref()).await?;
-    let (loaded, config_warnings) = repo_config::load(&checkout.dir, &checkout.left_out_config);
     // A broken file on the default branch keeps the last good config, so a typo neither drops the
     // `previousVersions` versions nor lifts a `disallow`.
-    let config = loaded.unwrap_or_else(|| match version.is_default {
-        true => library
-            .config
-            .clone()
-            .and_then(|stored| serde_json::from_value(stored).ok())
-            .unwrap_or_default(),
-        false => RepoConfig::default(),
-    });
+    let last_good: RepoConfig = version
+        .is_default
+        .then(|| library.config.clone())
+        .flatten()
+        .and_then(|stored| serde_json::from_value(stored).ok())
+        .unwrap_or_default();
+    let mut checkout = clone_docs(&library.repo_url, version.git_ref.as_deref(), &last_good).await?;
+    let (loaded, config_warnings) = repo_config::load(&checkout.dir, &checkout.left_out_config);
+    let config = loaded.unwrap_or(last_good);
     let (mut filter, filter_warnings) = DocFilter::new(&config);
     let mut warnings = [checkout.warnings.clone(), config_warnings, filter_warnings].concat();
     if version.is_default
@@ -201,6 +200,11 @@ pub async fn list_tags(url: &str) -> laravel::Result<Vec<String>> {
 /// credential prompts off. Only blobs within the file size cap are fetched, and only the files
 /// ingestion reads are checked out.
 pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<Checkout> {
+    clone_docs(url, git_ref, &RepoConfig::default()).await
+}
+
+/// [`clone_shallow`] for a library whose `last_good` config stands in for a broken one.
+async fn clone_docs(url: &str, git_ref: Option<&str>, last_good: &RepoConfig) -> laravel::Result<Checkout> {
     let config = Ingest::current();
     let remote = remote(url, &config).await?;
     let url = remote.url.as_str();
@@ -226,7 +230,7 @@ pub async fn clone_shallow(url: &str, git_ref: Option<&str>) -> laravel::Result<
     }
     args.extend(["--", url, &dir]);
     clone_within_cap(&config, git_remote(&config, &remote, args)?, &checkout.dir).await?;
-    check_out_docs(&config, &mut checkout).await?;
+    check_out_docs(&config, &mut checkout, last_good).await?;
 
     checkout.commit_sha = run_git(&config, vec!["-C", &dir, "rev-parse", "HEAD"])
         .await?
@@ -339,44 +343,55 @@ async fn list_tree(config: &Ingest, dir: &str) -> laravel::Result<Vec<Blob>> {
 
 /// Checks out the regular files ingestion reads, documentation and the root license and config
 /// files, that are within the size cap. Symlinks stay out, and blobs over the cap were never
-/// fetched. Records the config files left out and where `.txt` files are reStructuredText.
-async fn check_out_docs(config: &Ingest, checkout: &mut Checkout) -> laravel::Result<()> {
+/// fetched. Records the config files left out and where `.txt` files are reStructuredText. The
+/// owner config goes first, as the `folders` it lists decide what else is checked out.
+async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &RepoConfig) -> laravel::Result<()> {
     let dir = checkout.dir.to_string_lossy().into_owned();
     let blobs = list_tree(config, &dir).await?;
     (checkout.rst_text_roots, checkout.warnings) = rst_text_roots(config, &dir, &blobs).await?;
     let fits = |blob: &Blob| blob.regular && blob.size.is_some_and(|bytes| bytes <= config.max_file_bytes);
-    let is_doc = |path: &str| Format::from_path_in(path, &checkout.rst_text_roots).is_some();
-    let docs = blobs.iter().filter(|blob| fits(blob) && is_doc(&blob.path));
-    let (kept, left_out) = sift(config, docs.map(|blob| blob.path.as_str()));
-    checkout.doc_paths = kept.iter().map(|path| (*path).to_owned()).collect();
-    checkout.warnings.extend(left_out);
-    let kept: HashSet<String> = checkout.doc_paths.iter().cloned().collect();
-    let mut paths = Vec::new();
-    let mut bytes = 0;
-    for blob in blobs {
-        let fits = fits(&blob);
-        let path = blob.path.as_str();
-        let owner_config = repo_config::FILES.contains(&path);
-        if owner_config && !fits {
+    let (mut paths, mut bytes) = (Vec::new(), 0);
+    for blob in blobs
+        .iter()
+        .filter(|blob| repo_config::FILES.contains(&blob.path.as_str()))
+    {
+        if fits(blob) {
+            bytes += blob.size.unwrap_or_default();
+            paths.push(blob.path.clone());
+        } else {
             checkout.left_out_config.push(blob.path.clone());
         }
-        if fits && (kept.contains(path) || license::is_file(path) || owner_config) {
+    }
+    check_out(config, &dir, &paths, bytes).await?;
+    let (owner, _) = repo_config::load(&checkout.dir, &checkout.left_out_config);
+    let (filter, _) = DocFilter::new(owner.as_ref().unwrap_or(last_good));
+
+    let is_doc = |path: &str| Format::from_path_in(path, &checkout.rst_text_roots).is_some();
+    let docs = blobs.iter().filter(|blob| fits(blob) && is_doc(&blob.path));
+    let (kept, left_out) = sift(config, &filter, docs.map(|blob| blob.path.as_str()));
+    checkout.doc_paths = kept.iter().map(|path| (*path).to_owned()).collect();
+    checkout.warnings.extend(left_out);
+    let kept: HashSet<&str> = checkout.doc_paths.iter().map(String::as_str).collect();
+    let (mut paths, mut bytes) = (Vec::new(), 0);
+    for blob in &blobs {
+        let path = blob.path.as_str();
+        if fits(blob) && (kept.contains(path) || license::is_file(path)) {
             bytes += blob.size.unwrap_or_default();
-            paths.push(blob.path);
+            paths.push(blob.path.clone());
         }
     }
     check_out(config, &dir, &paths, bytes).await
 }
 
 /// Splits the documentation files at `paths` into those to index and a warning for each class left
-/// out: test fixtures and generated files, and translations unless `INGEST_INDEX_TRANSLATIONS` is
-/// set or nothing else would be left.
-fn sift<'a>(config: &Ingest, paths: impl Iterator<Item = &'a str>) -> (Vec<&'a str>, Vec<String>) {
+/// out: test fixtures and generated files the owner's `folders` do not list, and translations
+/// unless `INGEST_INDEX_TRANSLATIONS` is set or nothing else would be left.
+fn sift<'a>(config: &Ingest, filter: &DocFilter, paths: impl Iterator<Item = &'a str>) -> (Vec<&'a str>, Vec<String>) {
     let (mut kept, mut translated, mut others) = (Vec::new(), Vec::new(), 0);
     for path in paths {
         match select::classify(path) {
             Class::Translation if !config.index_translations => translated.push(path),
-            Class::Fixture | Class::Generated => others += 1,
+            Class::Fixture | Class::Generated if !filter.lists(path) => others += 1,
             _ => kept.push(path),
         }
     }
@@ -498,7 +513,7 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
         } else if is_example(&blob.path)
             && match select::classify(&blob.path) {
                 Class::Translation => config.index_translations,
-                Class::Fixture | Class::Generated => false,
+                Class::Fixture | Class::Generated => filter.lists(&blob.path),
                 Class::Doc | Class::History => true,
             }
             && bytes <= MAX_EXAMPLE_BYTES

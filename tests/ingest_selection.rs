@@ -7,6 +7,7 @@ use app::models::{Document, IndexRun, Library, LibraryVersion};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use serde_json::{Value, json};
 use support::git::Repo;
 use support::{MIT, fake_embeddings};
 
@@ -16,13 +17,23 @@ const JAPANESE: &str = "# ガイド\n\nこのガイドではルートを属性�
 
 /// Indexes a repository of `files`; returns the staged documents' paths and the run's warnings.
 async fn index(app: &Application, files: &[(&str, &str)]) -> laravel::Result<(Vec<String>, Vec<String>)> {
+    index_with(app, None, files).await
+}
+
+/// [`index`] for a library whose last good config is `stored`.
+async fn index_with(
+    app: &Application,
+    stored: Option<Value>,
+    files: &[(&str, &str)],
+) -> laravel::Result<(Vec<String>, Vec<String>)> {
     let _http = fake_embeddings();
     let repo = Repo::new(&[files, &[("LICENSE", MIT)]].concat());
     let library = create!(Library {
         slug: "/acme/i18n-lib",
         title: "i18n-lib",
         description: "",
-        repo_url: repo.url()
+        repo_url: repo.url(),
+        config: stored
     })
     .await?;
     let version = create!(LibraryVersion {
@@ -78,6 +89,37 @@ async fn test_fixtures_and_generated_files_are_left_out_and_counted(app: Applica
 
     assert_eq!(paths, ["docs/guide.md"]);
     assert_eq!(warnings, ["left out 2 test or generated files"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn fixtures_under_a_listed_folder_are_kept(app: Application) -> laravel::Result<()> {
+    let (paths, warnings) = index(
+        &app,
+        &[
+            ("context9.json", r#"{"folders": ["docs", "tests"]}"#),
+            ("docs/guide.md", ENGLISH),
+            ("tests/usage.md", ENGLISH),
+            ("test/fixtures/x.md", ENGLISH),
+        ],
+    )
+    .await?;
+
+    assert_eq!(paths, ["docs/guide.md", "tests/usage.md"]);
+    assert_eq!(warnings, ["left out 1 test or generated files"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_broken_config_keeps_the_folders_last_listed(app: Application) -> laravel::Result<()> {
+    let (paths, _) = index_with(
+        &app,
+        Some(json!({ "folders": ["tests"] })),
+        &[("context9.json", "{"), ("tests/usage.md", ENGLISH)],
+    )
+    .await?;
+
+    assert_eq!(paths, ["tests/usage.md"]);
     Ok(())
 }
 

@@ -272,6 +272,11 @@ impl DocFilter {
         self.only = Some(folder.to_owned());
     }
 
+    /// Whether a `folders` entry names `path` or a directory above it.
+    pub fn lists(&self, path: &str) -> bool {
+        self.include.as_ref().is_some_and(|include| include.is_match(path))
+    }
+
     /// Excludes always win over `folders`. HTML is usually a repository's build output, so it is
     /// indexed only under a `folders` entry.
     pub fn allows(&self, path: &str) -> bool {

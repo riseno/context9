@@ -21,13 +21,17 @@ const HISTORY_PREFIXES: [&str; 4] = ["changelog", "release-notes", "release_note
 const FRAGMENT_DIRS: [&str; 2] = ["changelog.d", "changes.d"];
 
 /// ISO 639-1 without `en` and without the codes that are more often directory names: `as`, `be`,
-/// `by`, `id`, `io`, `is`, `it`, `ml`, `my`, `no`, `or`, `so`, `to`, `ts` and the like.
-const LANGUAGES: &str = "aa ab ae af ak am an ar av ay az ba bg bi bm bn bo br bs ca ce ch co cu cv cy da de dv dz ee \
-    el eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia ie ig ii \
-    ik iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi \
-    mk mn mr ms mt na nb nd ne ng nl nn nr nv ny oc oj om os pa pi pl ps pt qu rm rn ro ru rw sa \
-    sc sd se sg si sk sl sm sn sq sr ss st su sv sw ta te tg th ti tk tl tn tr tt tw ty ug uk ur \
-    uz ve vi vo wa wo xh yi yo za zh zu";
+/// `by`, `id`, `io`, `is`, `it`, `kv`, `ml`, `my`, `no`, `os`, `or`, `so`, `to`, `ts` and the like.
+const LANGUAGES: &str = "aa ab ae af ak am an ar av ay ba bg bi bm bn bo br bs ca ce ch co cu cv cy da de dv dz el eo \
+    es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia ie ig ii ik iu \
+    ja jv ka kg ki kj kk kl km kn ko kr ks ku kw ky la lg li ln lo lt lu lv mg mh mi mk mn mr mt \
+    na nb nd ne nl nn nr nv ny oc oj om pa pi pl ps pt qu rm ro ru rw sa sc sd se sg si sk sl sm \
+    sn sq sr ss st su sv sw ta te tg th ti tk tl tn tr tt tw ty ug uk ur uz ve vi vo wa wo xh yi \
+    yo za zh zu";
+
+/// The languages a file name's ending may name, as docs are commonly translated into them: names
+/// such as `Math.PI.md` and `filter_lt.md` end in other codes.
+const SUFFIX_LANGUAGES: &str = "ar bn de es fa fr he hi hu id it ja ko nl pl pt ru th tr uk vi zh";
 
 /// Directories of translations, or of pages about translating: only a language tells which.
 const TRANSLATION_DIRS: [&str; 8] = [
@@ -59,6 +63,9 @@ const FIXTURE_DIRS: [&str; 13] = [
 
 /// Under one of these, a directory named like a test tree is documentation about testing.
 const DOC_DIRS: [&str; 3] = ["docs", "doc", "documentation"];
+
+/// The generated directory names that, under [`DOC_DIRS`], hold pages about building or vendoring.
+const DOC_TOPIC_DIRS: [&str; 3] = ["build", "dist", "vendor"];
 
 const GENERATED_DIRS: [&str; 13] = [
     "node_modules",
@@ -92,7 +99,7 @@ pub fn classify(path: &str) -> Class {
         Class::Translation
     } else if is_fixture(path) {
         Class::Fixture
-    } else if dirs(path).any(|dir| is_one_of(dir, &GENERATED_DIRS)) {
+    } else if is_generated(path) {
         Class::Generated
     } else if is_history(path) {
         Class::History
@@ -117,15 +124,13 @@ pub fn is_history(path: &str) -> bool {
 }
 
 /// Whether `path` says it is a translation: a directory named after a language, a file name
-/// ending in one (`README.ja.md`, `guide_zh.md`), or a file named after one somewhere under a
-/// translations directory (`locales/ja.md`).
+/// ending in a common one (`README.ja.md`, `guide_zh_CN.md`), or a file named after a language
+/// somewhere under a translations directory (`locales/ja.md`).
 pub fn is_translation_path(path: &str) -> bool {
     let stem = stem(path);
-    dirs(path).any(is_locale)
-        || stem
-            .rsplit_once(['.', '_'])
-            .is_some_and(|(_, suffix)| is_locale(suffix))
-        || (is_locale(stem) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
+    dirs(path).any(|dir| is_locale(dir, LANGUAGES))
+        || has_language_suffix(stem)
+        || (is_locale(stem, LANGUAGES) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
 }
 
 /// Whether more than half the letters in the first 4,000 characters of `text` are of one
@@ -161,16 +166,34 @@ fn is_fixture(path: &str) -> bool {
         .any(|dir| is_one_of(dir, &FIXTURE_DIRS))
 }
 
-/// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: a language code, with an optional two-letter region or
-/// Chinese script.
-fn is_locale(name: &str) -> bool {
+fn is_generated(path: &str) -> bool {
+    let mut in_docs = false;
+    dirs(path).any(|dir| {
+        in_docs |= is_one_of(dir, &DOC_DIRS);
+        is_one_of(dir, &GENERATED_DIRS) && !(in_docs && is_one_of(dir, &DOC_TOPIC_DIRS))
+    })
+}
+
+/// Whether a `.` or `_` in `stem` is followed by nothing but a locale of [`SUFFIX_LANGUAGES`].
+fn has_language_suffix(stem: &str) -> bool {
+    stem.match_indices(['.', '_']).any(|(at, separator)| {
+        let suffix = &stem[at + 1..];
+        // `find_by_id` and `log_it` are English names.
+        let english = separator == "_" && ["id", "it"].iter().any(|word| suffix.eq_ignore_ascii_case(word));
+        !english && is_locale(suffix, SUFFIX_LANGUAGES)
+    })
+}
+
+/// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: one of the `languages`, with an optional two-letter region
+/// or Chinese script.
+fn is_locale(name: &str, languages: &str) -> bool {
     let (language, region) = name
         .split_once(['-', '_'])
         .map_or((name, None), |(language, region)| (language, Some(region)));
     region.is_none_or(|region| {
         (region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()))
             || (language.eq_ignore_ascii_case("zh") && is_one_of(region, &["hans", "hant"]))
-    }) && LANGUAGES
+    }) && languages
         .split_ascii_whitespace()
         .any(|code| language.eq_ignore_ascii_case(code))
 }
@@ -205,7 +228,7 @@ mod tests {
         classify(path) == Class::Fixture
     }
 
-    fn is_generated(path: &str) -> bool {
+    fn is_classed_generated(path: &str) -> bool {
         classify(path) == Class::Generated
     }
 
@@ -260,6 +283,11 @@ mod tests {
                 "docs/zh-Hans/a.md",
                 "docs/zh-hant/a.md",
                 "README.ZH-HANT.md",
+                "README.zh_CN.md",
+                "guide_zh_Hans.md",
+                "guide_pt_BR.md",
+                "README.id.md",
+                "README.it.md",
             ],
         );
         check(
@@ -282,6 +310,19 @@ mod tests {
                 "docs/cr/a.md",
                 "docs/cs/a.md",
                 "guide_ts.md",
+                "docs/kv/a.md",
+                "docs/os/a.md",
+                "docs/ee/a.md",
+                "docs/lb/a.md",
+                "docs/ng/a.md",
+                "docs/ms/a.md",
+                "docs/rn/a.md",
+                "docs/az/a.md",
+                "docs/expr.ne.md",
+                "docs/Math.PI.md",
+                "docs/filter_lt.md",
+                "docs/find_by_id.md",
+                "docs/log_it.md",
             ],
         );
     }
@@ -315,16 +356,28 @@ mod tests {
     #[test]
     fn generated() {
         check(
-            is_generated,
+            is_classed_generated,
             true,
             &[
                 "docs/api/typedoc/classes/X.md",
                 "docs/_build/a.rst",
                 "site/node_modules/x/README.md",
                 "vendor/x/README.md",
+                "build/a.md",
+                "site/dist/a.md",
+                "docs/node_modules/x/README.md",
             ],
         );
-        check(is_generated, false, &["docs/api/index.md"]);
+        check(
+            is_classed_generated,
+            false,
+            &[
+                "docs/api/index.md",
+                "docs/build/a.md",
+                "doc/dist/a.md",
+                "documentation/vendor/a.md",
+            ],
+        );
     }
 
     #[test]
