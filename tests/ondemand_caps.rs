@@ -519,3 +519,14 @@ async fn github_api_body_over_1mb_is_refused_without_reading_it_all(_app: Applic
     }
     Ok(())
 }
+
+/// A library that serves any version holds a place, even when its default version never indexed.
+#[laravel::test]
+async fn a_library_serving_another_version_holds_a_place(_app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() { slug: "/acme/gizmo", origin: LibraryOrigin::OnDemand }).await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error }).await?;
+    create!(LibraryVersion::factory() { library: &library, label: "v1", is_default: false, generation: 1 }).await?;
+
+    assert_eq!((Library::counted().await?, Library::counted_on_demand().await?), (1, 1));
+    Ok(())
+}

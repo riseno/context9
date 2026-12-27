@@ -117,11 +117,14 @@ pub struct Library {
     pub versions: HasMany<LibraryVersion>,
 }
 
-/// Holds a place: not disallowed or moved, and not a first run that failed (a served library whose
-/// re-index failed still holds one). A retry queues the version again, which takes the place back.
-const HOLDS_A_PLACE: &str = "libraries.state NOT IN ('disallowed', 'redirect') AND NOT EXISTS
+/// Holds a place: not disallowed or moved, and serving a version or not yet failed (a first run of
+/// the default version that failed holds none, unless another version is served). A retry queues
+/// the version again, which takes the place back.
+const HOLDS_A_PLACE: &str = "libraries.state NOT IN ('disallowed', 'redirect') AND (NOT EXISTS
     (SELECT 1 FROM library_versions v WHERE v.library_id = libraries.id AND v.is_default
-     AND v.generation = 0 AND v.state = 'error')";
+     AND v.generation = 0 AND v.state = 'error')
+    OR EXISTS
+    (SELECT 1 FROM library_versions v WHERE v.library_id = libraries.id AND v.generation > 0))";
 
 impl Library {
     /// The libraries `LIBRARY_CAP` counts: those that hold a place.
