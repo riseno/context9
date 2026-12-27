@@ -1,0 +1,188 @@
+{
+  "questions": [
+    {
+      "id": "click-upgrade-1",
+      "library": "/pallets/click",
+      "query": "I am moving my project to click 8.2; which APIs did that release deprecate, such as BaseCommand?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.md",
+          "heading": "Version 8.2.0"
+        }
+      ]
+    },
+    {
+      "id": "click-upgrade-2",
+      "library": "/pallets/click",
+      "query": "Upgrading from click 8.3 to 9.0, what happens to CliRunner.isolated_filesystem?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/upgrade-guides.md",
+          "heading": "Deprecations"
+        }
+      ]
+    },
+    {
+      "id": "requests-upgrade-1",
+      "library": "/psf/requests",
+      "query": "Which requests release dropped Python 2.7, so what breaks if I upgrade an old project?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "HISTORY.md",
+          "heading": "2.28.0"
+        }
+      ]
+    },
+    {
+      "id": "requests-upgrade-2",
+      "library": "/psf/requests",
+      "query": "What changed in requests 2.26.0 about chardet and character detection?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "HISTORY.md",
+          "heading": "2.26.0"
+        }
+      ]
+    },
+    {
+      "id": "ripgrep-upgrade-1",
+      "library": "/burntsushi/ripgrep",
+      "query": "I upgraded to ripgrep 14; which release notes describe hyperlink support in results?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "14.0.0"
+        }
+      ]
+    },
+    {
+      "id": "tomli-upgrade-1",
+      "library": "/hukkin/tomli",
+      "query": "Upgrading from tomli 1.x to 2.0, why can't load take a text file object any more?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGELOG.md",
+          "heading": "2.0.0"
+        }
+      ]
+    },
+    {
+      "id": "markupsafe-upgrade-1",
+      "library": "/pallets/markupsafe",
+      "query": "Breaking changes in MarkupSafe 2.1: what was removed and which Python was dropped?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.rst",
+          "heading": "Version 2.1.0"
+        }
+      ]
+    },
+    {
+      "id": "itsdangerous-upgrade-1",
+      "library": "/pallets/itsdangerous",
+      "query": "Upgrading to itsdangerous 2.1, why does importing itsdangerous.json fail now?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "CHANGES.rst",
+          "heading": "Version 2.1.0"
+        }
+      ]
+    },
+    {
+      "id": "django-newer-1",
+      "library": "/django/django",
+      "query": "What should I do about deprecation warnings before upgrading Django to a newer version?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/howto/upgrade-version.txt",
+          "heading": "Resolving deprecation warnings"
+        }
+      ]
+    },
+    {
+      "id": "django-newer-2",
+      "library": "/django/django",
+      "query": "After upgrading Django, how do I replace fail_silently arguments on send_mail?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/howto/mailers-migration.txt",
+          "heading": "Replacing fail_silently"
+        }
+      ]
+    },
+    {
+      "id": "django-newer-3",
+      "library": "/django/django",
+      "query": "How do I move EMAIL_BACKEND settings over to the MAILERS setting when upgrading to Django 6.1?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/howto/mailers-migration.txt",
+          "heading": "Migrating settings"
+        },
+        {
+          "path": "docs/howto/mailers-migration.txt",
+          "heading": "Migrating email to mailers"
+        }
+      ]
+    },
+    {
+      "id": "django-newer-4",
+      "library": "/django/django",
+      "query": "Upgrading to Django 5.2, is PostgreSQL 13 still supported?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/releases/5.2.txt",
+          "heading": "PostgreSQL 13"
+        }
+      ]
+    },
+    {
+      "id": "django-newer-5",
+      "library": "/django/django",
+      "query": "Which third-party database backend changes does the Django 5.2 release require?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "docs/releases/5.2.txt",
+          "heading": "Database backend API"
+        }
+      ]
+    },
+    {
+      "id": "zod-migrate-1",
+      "library": "/colinhacks/zod",
+      "query": "Migrating from Zod 3 to 4, is there a replacement for deepPartial?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "packages/docs/content/v4/changelog.mdx",
+          "heading": "drops .deepPartial"
+        }
+      ]
+    },
+    {
+      "id": "zod-migrate-2",
+      "library": "/colinhacks/zod",
+      "query": "As a library author upgrading to Zod 4, how can my package keep accepting Zod 3 schemas too?",
+      "kind": "version",
+      "expect": [
+        {
+          "path": "packages/docs/content/library-authors.mdx",
+          "heading": "How to support Zod 3 alongside Zod 4"
+        }
+      ]
+    }
+  ]
+}

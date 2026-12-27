@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 pub struct Question {
     /// `<library-name>-<topic>-<n>`.
     pub id: String,
-    /// The library ID, from the question file.
+    /// The library ID: the question file's, or the question's own in a file naming none.
     #[serde(default)]
     pub library: String,
     pub query: String,
@@ -90,6 +90,7 @@ pub fn split(id: &str) -> Split {
 
 #[derive(Deserialize)]
 struct File {
+    #[serde(default)]
     library: String,
     questions: Vec<Question>,
 }
@@ -113,7 +114,9 @@ pub fn load(dir: &Path) -> laravel::Result<Vec<Question>> {
                     question.id
                 )));
             }
-            question.library.clone_from(&file.library);
+            if !file.library.is_empty() {
+                question.library.clone_from(&file.library);
+            }
             questions.push(question);
         }
     }
