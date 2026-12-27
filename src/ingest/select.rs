@@ -41,6 +41,9 @@ const RELEASE_PARTS: [&str; 13] = [
     "patch changes",
 ];
 
+/// A file name starting with one of these is a guide to upgrading, never a release log.
+const GUIDE_PREFIXES: [&str; 3] = ["upgrade", "upgrading", "migrat"];
+
 /// How many of the newest feature releases keep their notes whole: those are the guides to
 /// upgrading to them (Django's `docs/releases/5.2.txt` is where a 5.2 upgrade is described).
 // ponytail: three fits the releases a project still supports; make it a setting if one needs more.
@@ -148,21 +151,53 @@ pub fn is_history(path: &str) -> bool {
         })
 }
 
-/// Whether the history file at `path`, its snippets titled `titles`, is capped. A file only its own
-/// name marks as history, with no release among its titles, is a guide (zod's `changelog.mdx` is
-/// how to migrate to Zod 4).
-pub fn is_release_log(path: &str, titles: &[&str]) -> bool {
+/// The release history a library version indexes: for each of its `files`, given as path and
+/// snippet titles in document order, `None` when it is not a release log (kept whole, not counted),
+/// else the indexes of the snippets kept, ascending. The logs share `budget` snippets, newest file
+/// and newest release first; the newest feature releases' notes stay whole beside them. A budget of
+/// 0 keeps none. `project` is the name release headings may start with (`Django 5.2`).
+pub fn select_history(project: &str, files: &[(&str, Vec<&str>)], budget: u64) -> Vec<Option<Vec<usize>>> {
+    let paths: Vec<&str> = files.iter().map(|(path, _)| *path).collect();
+    let whole = match budget {
+        0 => Vec::new(),
+        _ => whole_release_notes(&paths),
+    };
+    let mut left = usize::try_from(budget).unwrap_or(usize::MAX);
+    let mut selected = vec![None; files.len()];
+    for index in newest_history_files(&paths) {
+        let (path, titles) = &files[index];
+        if !is_release_log(path, titles) {
+            continue;
+        }
+        let mut kept = newest_history(project, titles);
+        if !whole.contains(&index) {
+            kept.truncate(left);
+            left -= kept.len();
+        }
+        kept.sort_unstable();
+        selected[index] = Some(kept);
+    }
+    selected
+}
+
+/// Whether the history file at `path`, its snippets titled `titles`, is capped. An upgrade or
+/// migration guide is not, nor is a file only its own name marks as history with no release among
+/// its titles (zod's `changelog.mdx` is how to migrate to Zod 4).
+fn is_release_log(path: &str, titles: &[&str]) -> bool {
+    let name = stem(path).to_ascii_lowercase();
     is_history(path)
+        && !GUIDE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
         && (dirs(path).any(|dir| is_one_of(dir, &HISTORY_WORDS) || is_one_of(dir, &FRAGMENT_DIRS))
             || titles
                 .iter()
-                .any(|title| title_version(title).is_some() || is_one_of(title.trim(), &RELEASE_PARTS)))
+                .any(|title| dotted_version(title).is_some() || is_one_of(title.trim(), &RELEASE_PARTS)))
 }
 
 /// The indexes of one history file's snippets, newest release first: in file order, or backwards
-/// when the first version its titles name is older than the last.
-pub fn newest_history(titles: &[&str]) -> Vec<usize> {
-    let mut versions = titles.iter().filter_map(|title| title_version(title));
+/// when the first release its titles name is older than the last.
+fn newest_history(project: &str, titles: &[&str]) -> Vec<usize> {
+    let project = project.to_ascii_lowercase();
+    let mut versions = titles.iter().filter_map(|title| release_version(title, &project));
     let first = versions.next();
     let oldest_first = first
         .zip(versions.next_back())
@@ -176,16 +211,20 @@ pub fn newest_history(titles: &[&str]) -> Vec<usize> {
 
 /// The indexes of history files in the order they take a library's budget: the current logs
 /// (`CHANGELOG.md`, no version in the name), then the files named by a version, newest first, then
-/// the rest; ties by path.
-pub fn newest_history_files(paths: &[&str]) -> Vec<usize> {
+/// the rest, fragments of the next changelog among them as their numbers are issues'; ties by path.
+fn newest_history_files(paths: &[&str]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..paths.len()).collect();
     order.sort_by_cached_key(|&index| {
         let path = paths[index];
         let stem = stem(path);
-        let version: Vec<u64> = numbers(stem).flatten().collect();
+        let fragment = dirs(path).any(|dir| is_one_of(dir, &FRAGMENT_DIRS));
+        let version: Vec<u64> = match fragment {
+            true => Vec::new(),
+            false => numbers(stem).flatten().collect(),
+        };
         let group = match version.is_empty() {
             false => 1,
-            true if is_history_name(stem) => 0,
+            true if !fragment && is_history_name(stem) => 0,
             true => 2,
         };
         (group, Reverse(version), path)
@@ -195,7 +234,7 @@ pub fn newest_history_files(paths: &[&str]) -> Vec<usize> {
 
 /// The indexes of the history files kept whole, outside the budget: of those in a history folder
 /// and named for a feature release alone (`releases/5.2.txt`, not `5.2.1.txt`), the newest.
-pub fn whole_release_notes(paths: &[&str]) -> Vec<usize> {
+fn whole_release_notes(paths: &[&str]) -> Vec<usize> {
     newest_history_files(paths)
         .into_iter()
         .filter(|&index| is_feature_notes(paths[index]))
@@ -212,8 +251,22 @@ fn is_feature_notes(path: &str) -> bool {
 }
 
 /// The first dotted number in a title, as `8.2.0` in `Version 8.2.0`.
-fn title_version(title: &str) -> Option<Vec<u64>> {
+fn dotted_version(title: &str) -> Option<Vec<u64>> {
     numbers(title).find(|number| number.len() > 1)
+}
+
+/// The release a heading names: the dotted version it starts with, after at most the lowercase
+/// `project` name, `version` or `release`, `v` and punctuation such as `[`.
+fn release_version(title: &str, project: &str) -> Option<Vec<u64>> {
+    let title = title.to_ascii_lowercase();
+    let mut rest = title.as_str();
+    for word in [project, "version", "release", "v"] {
+        rest = rest.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+        rest = rest.strip_prefix(word).unwrap_or(rest);
+    }
+    rest.starts_with(|c: char| c.is_ascii_digit())
+        .then(|| dotted_version(rest))
+        .flatten()
 }
 
 /// The numbers of `text`, each split at its dots.
@@ -389,14 +442,42 @@ mod tests {
             &["Error customization", "drops .deepPartial"]
         ));
         assert!(!is_release_log("docs/upgrading.md", &["2.0.0"]));
+        for guide in [
+            "docs/releases/migrating.md",
+            "whats-new/Upgrade-3.md",
+            "news/upgrading.rst",
+        ] {
+            assert!(!is_release_log(guide, &["2.0.0"]), "{guide}");
+        }
     }
 
     #[test]
     fn newest_sections_come_first_whichever_way_the_file_is_written() {
-        assert_eq!(newest_history(&["3.2.0 (2024-01-05)", "Fixed", "1.0.0"]), [0, 1, 2]);
-        assert_eq!(newest_history(&["1.0.0", "Fixed", "v3.2.0"]), [2, 1, 0]);
-        assert_eq!(newest_history(&["1.9.0", "1.10.0"]), [1, 0]);
-        assert_eq!(newest_history(&["Added", "Python 3"]), [0, 1]);
+        let order = |titles: &[&str]| newest_history("Django", titles);
+        assert_eq!(order(&["3.2.0 (2024-01-05)", "Fixed", "1.0.0"]), [0, 1, 2]);
+        assert_eq!(order(&["1.0.0", "Fixed", "[v3.2.0]"]), [2, 1, 0]);
+        assert_eq!(order(&["Version 1.9.0", "Django 1.10 release notes"]), [1, 0]);
+        assert_eq!(order(&["Added", "Python 3"]), [0, 1]);
+        // Only a release turns the file around.
+        assert_eq!(order(&["Dropping Python 1.0", "3.0.0", "2.0.0"]), [0, 1, 2]);
+    }
+
+    #[test]
+    fn release_logs_share_the_budget_and_other_files_are_left_alone() {
+        let files = [
+            ("docs/guide.md", vec!["2.0.0"]),
+            ("CHANGELOG-1.md", vec!["1.1.0", "1.2.0", "1.3.0"]),
+            ("CHANGELOG.md", vec!["2.1.0", "2.0.0"]),
+            ("docs/releases/5.2.md", vec!["5.2", "Fixed"]),
+        ];
+        assert_eq!(
+            select_history("x", &files, 3),
+            [None, Some(vec![2]), Some(vec![0, 1]), Some(vec![0, 1])]
+        );
+        assert_eq!(
+            select_history("x", &files, 0),
+            [None, Some(vec![]), Some(vec![]), Some(vec![])]
+        );
     }
 
     #[test]
@@ -409,6 +490,7 @@ mod tests {
             "docs/releases/5.2.1.txt",
             "packages/b/CHANGELOG.md",
             "CHANGELOG.md",
+            "changelog.d/900.fix.md",
         ];
         let order: Vec<&str> = newest_history_files(&paths).into_iter().map(|at| paths[at]).collect();
         assert_eq!(
@@ -420,6 +502,7 @@ mod tests {
                 "docs/releases/5.2.1.txt",
                 "docs/releases/5.2.txt",
                 "docs/releases/1.0.txt",
+                "changelog.d/900.fix.md",
                 "docs/releases/index.txt",
             ]
         );

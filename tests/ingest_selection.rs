@@ -458,3 +458,47 @@ async fn a_budget_of_zero_indexes_no_history(app: Application) -> laravel::Resul
     assert_eq!(warnings, ["release history: kept 0 of 5 snippets"]);
     Ok(())
 }
+
+#[laravel::test]
+async fn upgrade_and_migration_guides_stay_whole_in_a_release_folder(app: Application) -> laravel::Result<()> {
+    let guide = changelog((1..=50).rev());
+    let (found, _) = index_history(
+        &app,
+        &[
+            ("docs/releases/migrating.md", &guide),
+            ("docs/whats-new/upgrading-to-2.md", &guide),
+        ],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "docs/releases/migrating.md").len(), 50);
+    assert_eq!(titles_of(&found, "docs/whats-new/upgrading-to-2.md").len(), 50);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_heading_that_is_not_a_release_does_not_turn_a_file_around(app: Application) -> laravel::Result<()> {
+    let log = format!(
+        "## Dropping Python 1.0\n\nSupport for the old interpreter is removed from the router.\n\n{}",
+        changelog((1..=50).rev())
+    );
+    let (found, _) = index_history(&app, &[("CHANGELOG.md", &log)]).await?;
+
+    assert_eq!(titles_of(&found, "CHANGELOG.md")[1..], releases((12..=50).rev()));
+    Ok(())
+}
+
+#[laravel::test]
+async fn changelog_fragments_take_the_budget_after_versioned_releases(app: Application) -> laravel::Result<()> {
+    let notes = changelog((1..=40).rev());
+    let fragment = "# Fixed\n\nThe router no longer matches a path twice when it ends in a slash.\n";
+    let (found, _) = index_history(
+        &app,
+        &[("changelog.d/900.fix.md", fragment), ("docs/releases/1.0.1.md", &notes)],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "docs/releases/1.0.1.md").len(), 40);
+    assert_eq!(found.len(), 40);
+    Ok(())
+}

@@ -1,7 +1,7 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use context9_parser::{Format, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, SnippetKind, clean};
 use laravel::db::{self, values};
@@ -433,10 +433,8 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             let left_out = format!("left out {} translated files (by their script)", foreign.len());
             staged.warnings.push(left_out);
         }
-        let history = History::of(&fetch.files);
-        let mut history_left = config.history_snippets;
-        for index in history.order {
-            let file = &fetch.files[index];
+        let mut history = history_selection(library, &fetch.files, &foreign, &config).await?;
+        for (index, file) in fetch.files.iter().enumerate() {
             if foreign.contains(&index) {
                 continue;
             }
@@ -444,29 +442,33 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
             let (format, path) = (file.format, file.path.clone());
             let library_title = library.title.clone();
-            // A budget of 0 indexes no history, whole notes included.
-            let whole = config.history_snippets > 0 && history.whole.contains(&index);
-            let budget = (!whole).then_some(history_left);
+            let kept = history.remove(&index);
             // Reading, parsing and screening hostile input is blocking work, kept off the worker's
             // async thread.
-            let (content_hash, parsed, flags, capped) = task::spawn_blocking(move || -> laravel::Result<_> {
+            let (content_hash, parsed, flags, dropped) = task::spawn_blocking(move || -> laravel::Result<_> {
                 let bytes = files::read_bounded(&abs, max_bytes)?;
                 let text = String::from_utf8_lossy(&bytes);
                 let mut parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
-                let capped = cap_history(&mut parsed, &path, budget);
+                let dropped = kept.map(|kept| {
+                    let found = parsed.snippets.len();
+                    let mut at = 0..;
+                    parsed
+                        .snippets
+                        .retain(|_| at.next().is_some_and(|at| kept.binary_search(&at).is_ok()));
+                    (found - parsed.snippets.len()) as u64
+                });
                 let flags = screen_parsed(&mut parsed);
                 title_untitled(&mut parsed, &path, &library_title);
-                Ok((sha256(&bytes), parsed, flags, capped))
+                Ok((sha256(&bytes), parsed, flags, dropped))
             })
             .await??;
-            if !whole {
-                history_left -= capped.kept;
-            }
-            staged.history_kept += capped.kept;
-            staged.history_dropped += capped.dropped;
-            // A history file past the budget leaves no empty document.
-            if capped.dropped > 0 && parsed.snippets.is_empty() {
-                continue;
+            if let Some(dropped) = dropped {
+                staged.history_kept += parsed.snippets.len() as u64;
+                staged.history_dropped += dropped;
+                // A history file past the budget leaves no empty document.
+                if dropped > 0 && parsed.snippets.is_empty() {
+                    continue;
+                }
             }
             if held + staged.snippets + parsed.snippets.len() as u64 > config.max_library_snippets {
                 // A git library's only linked files are its docs site's, which come last: the
@@ -552,63 +554,52 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
     .await
 }
 
-/// Where release history stands among the fetched files.
-struct History {
-    /// The order files are staged in: as fetched, the history files trading places among
-    /// themselves so that the newest takes the budget first.
-    order: Vec<usize>,
-    /// The release notes kept whole, outside the budget.
-    whole: HashSet<usize>,
-}
-
-impl History {
-    fn of(files: &[DocFile]) -> History {
-        let history: Vec<usize> = (0..files.len())
-            .filter(|&index| select::is_history(&files[index].path))
-            .collect();
-        let paths: Vec<&str> = history.iter().map(|&index| files[index].path.as_str()).collect();
-        let mut newest = select::newest_history_files(&paths).into_iter().map(|at| history[at]);
-        let order = (0..files.len())
-            .map(|index| match history.binary_search(&index) {
-                Ok(_) => newest.next().unwrap_or(index),
-                Err(_) => index,
-            })
-            .collect();
-        let whole = select::whole_release_notes(&paths);
-        History {
-            order,
-            whole: whole.into_iter().map(|at| history[at]).collect(),
+/// The snippets each release log among `files` keeps ([`select::select_history`]), by file index.
+/// The titles are the ones stored, screened and never empty, so a prune of stored documents picks
+/// the same.
+async fn history_selection(
+    library: &Library,
+    files: &[DocFile],
+    foreign: &HashSet<usize>,
+    config: &Ingest,
+) -> laravel::Result<HashMap<usize, Vec<usize>>> {
+    let logs: Vec<_> = files
+        .iter()
+        .enumerate()
+        .filter(|(index, file)| !foreign.contains(index) && select::is_history(&file.path))
+        .map(|(index, file)| {
+            let max_bytes = file.bytes.max(config.max_file_bytes);
+            (index, file.format, file.path.clone(), file.abs.clone(), max_bytes)
+        })
+        .collect();
+    let (slug, library_title) = (library.slug.clone(), library.title.clone());
+    let budget = config.history_snippets;
+    task::spawn_blocking(move || {
+        let mut indexes = Vec::new();
+        let mut titled = Vec::new();
+        for (index, format, path, abs, max_bytes) in &logs {
+            let bytes = files::read_bounded(abs, *max_bytes)?;
+            let text = String::from_utf8_lossy(&bytes);
+            let mut parsed = context9_parser::parse(*format, path, &text, &ParseOptions::default());
+            screen_parsed(&mut parsed);
+            title_untitled(&mut parsed, path, &library_title);
+            let titles: Vec<String> = parsed.snippets.into_iter().map(|snippet| snippet.title).collect();
+            indexes.push(*index);
+            titled.push((path, titles));
         }
-    }
-}
-
-#[derive(Default)]
-struct HistoryCount {
-    kept: u64,
-    dropped: u64,
-}
-
-/// Cuts a release log to its `budget` newest snippets, in file order, and counts them; `None`
-/// keeps it whole. Other files are untouched and not counted.
-fn cap_history(parsed: &mut ParsedDoc, path: &str, budget: Option<u64>) -> HistoryCount {
-    let titles: Vec<&str> = parsed.snippets.iter().map(|snippet| snippet.title.as_str()).collect();
-    if !select::is_release_log(path, &titles) {
-        return HistoryCount::default();
-    }
-    let found = titles.len() as u64;
-    let budget = budget
-        .and_then(|budget| usize::try_from(budget).ok())
-        .unwrap_or(usize::MAX);
-    let keep: HashSet<usize> = select::newest_history(&titles).into_iter().take(budget).collect();
-    let mut index = 0;
-    parsed.snippets.retain(|_| {
-        index += 1;
-        keep.contains(&(index - 1))
-    });
-    HistoryCount {
-        kept: keep.len() as u64,
-        dropped: found - keep.len() as u64,
-    }
+        let titled: Vec<(&str, Vec<&str>)> = titled
+            .iter()
+            .map(|(path, titles)| (path.as_str(), titles.iter().map(String::as_str).collect()))
+            .collect();
+        let project = slug.rsplit('/').next().unwrap_or_default();
+        let selected = select::select_history(project, &titled, budget);
+        Ok(indexes
+            .into_iter()
+            .zip(selected)
+            .filter_map(|(index, kept)| Some((index, kept?)))
+            .collect())
+    })
+    .await?
 }
 
 /// The indexes of the `files` written mostly in a non-Latin script, translations their paths did
