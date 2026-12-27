@@ -390,7 +390,7 @@ fn is_option(text: &str) -> bool {
 }
 
 /// Tabs advance to the next multiple of eight, as in docutils.
-fn indent_width(line: &str) -> usize {
+pub(crate) fn indent_width(line: &str) -> usize {
     let mut width = 0;
     for c in line.chars() {
         match c {
@@ -402,7 +402,7 @@ fn indent_width(line: &str) -> usize {
     width
 }
 
-fn dedent(line: &str, columns: usize) -> String {
+pub(crate) fn dedent(line: &str, columns: usize) -> String {
     let content = line.trim_start_matches([' ', '\t']);
     format!("{}{content}", " ".repeat(indent_width(line).saturating_sub(columns)))
 }

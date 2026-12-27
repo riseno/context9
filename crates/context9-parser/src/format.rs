@@ -1,6 +1,6 @@
 use crate::{
-    ParseOptions, ParsedDoc, parse_example, parse_html, parse_ipynb, parse_markdown, parse_mdx, parse_openapi,
-    parse_rst,
+    ParseOptions, ParsedDoc, parse_adoc, parse_example, parse_html, parse_ipynb, parse_markdown, parse_mdx,
+    parse_openapi, parse_rdoc, parse_rst,
 };
 
 /// The kinds of documents the parser reads.
@@ -10,6 +10,8 @@ pub enum Format {
     Mdx,
     Ipynb,
     Rst,
+    Adoc,
+    Rdoc,
     Html,
     /// An `llms.txt` index, which is Markdown; never inferred from a path.
     Llms,
@@ -28,6 +30,8 @@ impl Format {
             "mdx" => Some(Format::Mdx),
             "ipynb" => Some(Format::Ipynb),
             "rst" => Some(Format::Rst),
+            "adoc" | "asciidoc" | "asc" => Some(Format::Adoc),
+            "rdoc" => Some(Format::Rdoc),
             "html" | "htm" => Some(Format::Html),
             _ => None,
         }
@@ -60,6 +64,8 @@ impl Format {
             Format::Mdx => "mdx",
             Format::Ipynb => "ipynb",
             Format::Rst => "rst",
+            Format::Adoc => "adoc",
+            Format::Rdoc => "rdoc",
             Format::Html => "html",
             Format::Llms => "llms",
             Format::Openapi => "openapi",
@@ -75,6 +81,8 @@ pub fn parse(format: Format, path: &str, source: &str, options: &ParseOptions) -
         Format::Mdx => parse_mdx(source, options),
         Format::Ipynb => parse_ipynb(source, options),
         Format::Rst => parse_rst(source, options),
+        Format::Adoc => parse_adoc(source, options),
+        Format::Rdoc => parse_rdoc(source, options),
         Format::Html => parse_html(source, options),
         Format::Openapi => parse_openapi(source, options),
         Format::Example => parse_example(path, source),

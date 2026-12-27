@@ -1,11 +1,13 @@
 //! Documentation files to code and info snippets. Pure functions, no I/O.
 
+mod adoc;
 mod example;
 mod format;
 mod html;
 mod ipynb;
 mod mdx;
 mod openapi;
+mod rdoc;
 mod rst;
 
 use std::ops::Range;
@@ -13,12 +15,14 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 
+pub use adoc::parse_adoc;
 pub use example::{example_language, parse_example};
 pub use format::{Format, parse};
 pub use html::{HtmlMeta, html_links, html_meta, parse_html};
 pub use ipynb::parse_ipynb;
 pub use mdx::parse_mdx;
 pub use openapi::{OpenapiInfo, openapi_info, parse_openapi};
+pub use rdoc::parse_rdoc;
 pub use rst::parse_rst;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +80,8 @@ const MAX_DESCRIPTION_CHARS: usize = 500;
 pub const MAX_TITLE_CHARS: usize = 200;
 /// Links listed from one page.
 const MAX_LINKS: usize = 5000;
+/// A longer line ends an AsciiDoc or RDoc file.
+const MAX_LINE_CHARS: usize = 100_000;
 
 // ponytail: 4 bytes per token approximates BPE tokenizers; swap for a real tokenizer if budgets drift.
 pub fn count_tokens(text: &str) -> u32 {
@@ -343,6 +349,18 @@ pub(crate) fn slug(heading: &str) -> String {
             _ => None,
         })
         .collect()
+}
+
+/// The lines of `source`, up to the first over `MAX_LINE_CHARS`.
+pub(crate) fn bounded_lines(source: &str) -> impl Iterator<Item = &str> {
+    source.lines().take_while(|line| line.chars().count() <= MAX_LINE_CHARS)
+}
+
+/// An AsciiDoc or RDoc heading, `== Section`, as its level and text.
+pub(crate) fn equals_heading(line: &str) -> Option<(usize, &str)> {
+    let level = line.len() - line.trim_start_matches('=').len();
+    let title = line[level..].strip_prefix(' ')?.trim();
+    ((1..=6).contains(&level) && !title.is_empty()).then_some((level, title))
 }
 
 /// Indentation past three spaces cut to three, so CommonMark reads the line as prose or a list

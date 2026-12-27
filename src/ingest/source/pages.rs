@@ -74,6 +74,7 @@ impl PageStore {
                 doc_paths: Vec::new(),
                 versioned_folders: Vec::new(),
                 warnings: Vec::new(),
+                skipped_formats: Default::default(),
             },
             files: Vec::new(),
             bytes: 0,

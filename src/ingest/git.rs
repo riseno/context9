@@ -1,6 +1,6 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,8 @@ pub struct Checkout {
     pub versioned_folders: Vec<VersionedFolder>,
     /// What the checkout skipped, for the run's warnings.
     pub warnings: Vec<String>,
+    /// How many files of each [`UNREAD`] format the checkout passed over, by extension.
+    pub skipped_formats: BTreeMap<String, u64>,
 }
 
 /// A remote git is allowed to contact: the https URL as [`net::check_url`] parsed it, plus the
@@ -221,6 +223,7 @@ async fn clone_docs(url: &str, git_ref: Option<&str>, last_good: &RepoConfig) ->
         doc_paths: Vec::new(),
         versioned_folders: Vec::new(),
         warnings: Vec::new(),
+        skipped_formats: BTreeMap::new(),
     };
     let dir = checkout.dir.to_string_lossy().into_owned();
 
@@ -379,6 +382,14 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
     let (kept, left_out) = sift(config, &filter, foreign_readme, docs.map(|blob| blob.path.as_str()));
     checkout.doc_paths = kept.iter().map(|path| (*path).to_owned()).collect();
     checkout.warnings.extend(left_out);
+    let unread = blobs
+        .iter()
+        .filter(|blob| blob.regular && filter.allows(&blob.path) && unread_format(&blob.path).is_some());
+    let (unread, _) = sift(config, &filter, foreign_readme, unread.map(|blob| blob.path.as_str()));
+    for format in unread.into_iter().filter_map(unread_format) {
+        *checkout.skipped_formats.entry(format).or_default() += 1;
+    }
+    checkout.warnings.extend(unread_warning(&checkout.skipped_formats));
     let kept: HashSet<&str> = checkout.doc_paths.iter().map(String::as_str).collect();
     let (mut paths, mut bytes) = (Vec::new(), 0);
     for blob in &blobs {
@@ -420,6 +431,26 @@ fn sift<'a>(
         warnings.push(format!("left out {others} test or generated files"));
     }
     (kept, warnings)
+}
+
+/// Formats that hold documentation and have no reader.
+const UNREAD: [&str; 4] = ["textile", "org", "pod", "wiki"];
+/// Past this many files in [`UNREAD`] formats a run warns.
+const MAX_QUIET_UNREAD: u64 = 5;
+
+/// The extension of a path in an [`UNREAD`] format.
+fn unread_format(path: &str) -> Option<String> {
+    let extension = path.rsplit_once('.')?.1.to_ascii_lowercase();
+    UNREAD.contains(&extension.as_str()).then_some(extension)
+}
+
+fn unread_warning(counts: &BTreeMap<String, u64>) -> Option<String> {
+    let total: u64 = counts.values().sum();
+    let formats: Vec<String> = counts
+        .iter()
+        .map(|(extension, count)| format!(".{extension} ({count})"))
+        .collect();
+    (total > MAX_QUIET_UNREAD).then(|| format!("skipped {total} files in unread formats: {}", formats.join(", ")))
 }
 
 /// A Sphinx `conf.py` or a docs index is read whole, so it is capped well below a doc file.
@@ -553,12 +584,12 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
     Ok(files)
 }
 
-/// `README`, `README.md`, `.markdown`, `.rst` or `.txt` at the root, in any case.
+/// `README`, `README.md`, `.markdown`, `.rst`, `.adoc`, `.rdoc` or `.txt` at the root, in any case.
 pub(crate) fn is_root_readme(path: &str) -> bool {
     let (stem, extension) = path.split_once('.').unwrap_or((path, ""));
     !path.contains('/')
         && stem.eq_ignore_ascii_case("readme")
-        && ["", "md", "markdown", "rst", "txt"]
+        && ["", "md", "markdown", "rst", "adoc", "rdoc", "txt"]
             .iter()
             .any(|known| extension.eq_ignore_ascii_case(known))
 }

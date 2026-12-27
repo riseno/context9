@@ -44,6 +44,9 @@ pub struct Staged {
     /// What the source skipped or could not read; the run still finalizes.
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Files in formats no reader takes, counted by extension.
+    #[serde(default)]
+    pub skipped_formats: BTreeMap<String, u64>,
     /// Only the README and examples were staged.
     #[serde(default)]
     pub fallback: bool,
@@ -246,6 +249,7 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
         generation: version.generation,
         commit_sha: fetch.checkout.commit_sha.clone(),
         warnings: fetch.warnings,
+        skipped_formats: fetch.checkout.skipped_formats.clone(),
         unchanged: true,
         ..Staged::default()
     }
@@ -424,6 +428,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             generation,
             commit_sha: sha.clone(),
             warnings: fetch.warnings.clone(),
+            skipped_formats: fetch.checkout.skipped_formats.clone(),
             fallback: fetch.checkout.fallback,
             embedding_space: embeddings.space(),
             ..Staged::default()

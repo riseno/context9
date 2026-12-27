@@ -609,3 +609,50 @@ async fn the_best_files_are_taken_until_the_next_passes_the_byte_cap(_app: Appli
     assert!(best(7).contains(&"docs/releases/2.0.md".to_owned()));
     assert_eq!(best(8).len(), 8);
 }
+
+#[laravel::test]
+async fn asciidoc_and_rdoc_files_are_read(app: Application) -> laravel::Result<()> {
+    let adoc =
+        "= Guide\n\nThe guide says routes are declared with attributes.\n\n[source,java]\n----\nclass A {}\n----\n";
+    let (paths, warnings) = index(
+        &app,
+        &[
+            ("README.adoc", adoc),
+            ("docs/a.adoc", adoc),
+            ("docs/b.asciidoc", adoc),
+            (
+                "docs/c.rdoc",
+                "= C\n\nThe guide says routes are declared with attributes.\n",
+            ),
+            ("docs/ja/a.adoc", adoc),
+        ],
+    )
+    .await?;
+
+    assert_eq!(paths, ["README.adoc", "docs/a.adoc", "docs/b.asciidoc", "docs/c.rdoc"]);
+    assert_eq!(warnings, ["left out 1 translated files"]);
+    let java = Snippet::query().filter(Snippet::language.eq("java")).count().await?;
+    assert_eq!(java, 3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn files_in_unread_formats_are_counted_and_warned_about_past_five(app: Application) -> laravel::Result<()> {
+    let mut files = vec![("docs/guide.md", ENGLISH), ("test/fixtures/x.org", ENGLISH)];
+    let unread = ["a.org", "b.org", "c.pod", "d.wiki", "e.textile", "f.textile"];
+    files.extend(unread.map(|path| (path, ENGLISH)));
+
+    let (paths, warnings) = index(&app, &files).await?;
+
+    assert_eq!(paths, ["docs/guide.md"]);
+    assert_eq!(
+        warnings,
+        ["skipped 6 files in unread formats: .org (2), .pod (1), .textile (2), .wiki (1)"]
+    );
+    let run = IndexRun::query().first_or_fail().await?;
+    assert_eq!(
+        run.stats.expect("stats")["skipped_formats"],
+        json!({ "org": 2, "pod": 1, "textile": 2, "wiki": 1 })
+    );
+    Ok(())
+}
