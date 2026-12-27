@@ -82,6 +82,9 @@ pub const MAX_TITLE_CHARS: usize = 200;
 const MAX_LINKS: usize = 5000;
 /// A longer line ends an AsciiDoc or RDoc file.
 const MAX_LINE_CHARS: usize = 100_000;
+/// How far AsciiDoc and RDoc markup is looked for around a bracket, so a long line parses in
+/// linear time.
+const MAX_MARKUP_BYTES: usize = 2000;
 
 // ponytail: 4 bytes per token approximates BPE tokenizers; swap for a real tokenizer if budgets drift.
 pub fn count_tokens(text: &str) -> u32 {
@@ -361,6 +364,17 @@ pub(crate) fn equals_heading(line: &str) -> Option<(usize, &str)> {
     let level = line.len() - line.trim_start_matches('=').len();
     let title = line[level..].strip_prefix(' ')?.trim();
     ((1..=6).contains(&level) && !title.is_empty()).then_some((level, title))
+}
+
+/// `line`, a line of AsciiDoc or RDoc prose, with a ``` or `~~~` that starts it (after any list
+/// marker) escaped, so it opens no Markdown code block.
+pub(crate) fn escape_fence(mut line: String) -> String {
+    let marker = |c: char| c.is_ascii_digit() || " \t-*+>.".contains(c);
+    let body = line.trim_start_matches(marker);
+    if body.starts_with("```") || body.starts_with("~~~") {
+        line.insert(line.len() - body.len(), '\\');
+    }
+    line
 }
 
 /// Indentation past three spaces cut to three, so CommonMark reads the line as prose or a list

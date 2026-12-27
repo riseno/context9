@@ -2,7 +2,10 @@
 //! lines. Lists do not nest; constructs it doesn't know degrade to text; nothing fails.
 
 use crate::rst::{dedent, indent_width};
-use crate::{ParseOptions, ParsedDoc, bounded_lines, cap_indent, equals_heading, fence_for, parse_markdown};
+use crate::{
+    MAX_MARKUP_BYTES, ParseOptions, ParsedDoc, bounded_lines, cap_indent, equals_heading, escape_fence, fence_for,
+    parse_markdown,
+};
 
 pub fn parse_rdoc(source: &str, options: &ParseOptions) -> ParsedDoc {
     let mut out = String::new();
@@ -49,14 +52,14 @@ pub fn parse_rdoc(source: &str, options: &ParseOptions) -> ParsedDoc {
             out.push_str(&format!("\n{} {}\n\n", "#".repeat(level), inline(title)));
             (margin, blank) = (Some(0), true);
         } else if let Some((item, column)) = item {
-            out.push_str(&cap_indent(&inline(&item)));
+            out.push_str(&escape_fence(cap_indent(&inline(&item))));
             out.push('\n');
             margin = column.map(|column| indent + column);
         } else if !is_dropped(text) {
             margin = Some(at.min(indent));
             // A `#` here is text, such as a method's name, not a Markdown heading.
             let escape = if text.starts_with('#') { "\\" } else { "" };
-            out.push_str(&format!("{escape}{}\n", inline(text)));
+            out.push_str(&format!("{escape}{}\n", escape_fence(inline(text))));
         }
     }
     if let Some((_, body)) = code {
@@ -129,14 +132,16 @@ fn without_targets(text: &str) -> String {
     while let Some(at) = rest.find('[') {
         let (head, tail) = rest.split_at(at);
         out.push_str(head);
-        let target = tail.find(']').map(|end| (&tail[1..end], &tail[end + 1..]));
+        let near = &tail[..tail.floor_char_boundary(MAX_MARKUP_BYTES)];
+        let target = near.find(']').map(|end| (&tail[1..end], &tail[end + 1..]));
         if let Some((target, after)) = target
             && ["http://", "https://", "rdoc-ref:", "link:"]
                 .iter()
                 .any(|scheme| target.starts_with(scheme))
         {
+            let near = out.floor_char_boundary(out.len().saturating_sub(MAX_MARKUP_BYTES));
             if out.ends_with('}')
-                && let Some(open) = out.rfind('{')
+                && let Some(open) = out[near..].rfind('{').map(|at| near + at)
             {
                 out.pop();
                 out.remove(open);
@@ -199,5 +204,22 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_fence_in_prose_opens_no_code_block() {
+        let doc = parse("~~~\n\n```ruby\n\n* ~~~\n\nThe text after them is still prose, not code.\n");
+        assert!(of(&doc, SnippetKind::Code).is_empty());
+        assert!(of(&doc, SnippetKind::Info)[0].1.contains("still prose"));
+    }
+
+    #[test]
+    fn hostile_lines_parse_in_linear_time() {
+        for unit in ["[", "a}[http://x]", "é["] {
+            let line = unit.repeat(100_000 / unit.chars().count());
+            let started = std::time::Instant::now();
+            inline(&line);
+            assert!(started.elapsed().as_secs() < 5, "{unit}: {:?}", started.elapsed());
+        }
     }
 }

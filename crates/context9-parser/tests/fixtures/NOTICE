@@ -1,0 +1,37 @@
+The fixtures below are excerpts of other projects' documentation, trimmed.
+
+rake.rdoc
+  Source: https://github.com/ruby/rake, README.rdoc (trimmed)
+  Commit: 09a299d8f43047b7685a65e1862163a23581346a
+  Licence: MIT
+
+spring-boot.adoc
+  Source: https://github.com/spring-projects/spring-boot,
+          documentation/spring-boot-docs/src/docs/antora/modules/reference/pages/features/spring-application.adoc (trimmed)
+  Commit: f92bec5ab820fa1a8792bcae369f93748d67206e
+  Copyright 2012-present the original author or authors.
+  Licence: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+
+rake's licence:
+
+Copyright (c) Jim Weirich
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+

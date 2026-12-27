@@ -2,7 +2,8 @@
 //! lines. Blocks do not nest; constructs it doesn't know degrade to text; nothing fails.
 
 use crate::{
-    ParseOptions, ParsedDoc, bounded_lines, cap_indent, equals_heading, fence_for, fence_language, parse_markdown,
+    MAX_MARKUP_BYTES, ParseOptions, ParsedDoc, bounded_lines, cap_indent, equals_heading, escape_fence, fence_for,
+    fence_language, parse_markdown,
 };
 
 /// Lines the preprocessor acts on, in or out of code. Nothing is included or evaluated.
@@ -17,6 +18,9 @@ const PREPROCESSOR: [&str; 6] = [
 
 /// Block macros whose lines are not prose.
 const DROPPED: [&str; 4] = ["image::", "video::", "audio::", "toc::"];
+
+/// Macros nested deeper than this are left as written.
+const MAX_OPEN_BRACKETS: usize = 32;
 
 /// The inline macros read as their text; any other `name:target[…]` stays as written.
 const MACROS: [&str; 9] = [
@@ -88,12 +92,11 @@ pub fn parse_adoc(source: &str, options: &ParseOptions) -> ParsedDoc {
         if preprocessor || DROPPED.iter().any(|name| line.starts_with(name)) || is_attribute_entry(line) {
             continue;
         }
-        if let Some(info) = line.strip_prefix("```") {
-            block = Some(Verbatim::new("```", info.trim().to_owned(), true));
-            continue;
-        }
         match delimiter(line) {
-            Some('-') => block = Some(Verbatim::new(line, language.take().unwrap_or_default(), true)),
+            // `--` alone is an open block, code only after `[source]`.
+            Some('-') if line != "--" || language.is_some() => {
+                block = Some(Verbatim::new(line, language.take().unwrap_or_default(), true))
+            }
             Some('.') => {
                 language = None;
                 block = Some(Verbatim::new(line, String::new(), true));
@@ -118,16 +121,16 @@ pub fn parse_adoc(source: &str, options: &ParseOptions) -> ParsedDoc {
                     language = None;
                     out.push_str(&format!("\n{} {}\n\n", "#".repeat(level), inline(title)));
                 } else if let Some(title) = block_title(line) {
-                    out.push_str(&format!("\n{}\n\n", inline(title)));
+                    out.push_str(&format!("\n{}\n\n", escape_fence(inline(title))));
                 } else if let Some(language) = language.take() {
                     let mut paragraph = Verbatim::new("", language, true);
                     paragraph.text = format!("{line}\n");
                     block = Some(paragraph);
                 } else if let Some(cell) = line.strip_prefix('|').filter(|_| table) {
-                    out.push_str(&inline(cell.trim()));
+                    out.push_str(&escape_fence(inline(cell.trim())));
                     out.push('\n');
                 } else {
-                    out.push_str(&cap_indent(&inline(&list_item(line))));
+                    out.push_str(&escape_fence(cap_indent(&inline(&list_item(line)))));
                     out.push('\n');
                 }
             }
@@ -191,6 +194,8 @@ fn inline(text: &str) -> String {
     // The open brackets: for a macro's, where it starts in `out`, its name and where its text starts.
     let mut open: Vec<Bracket> = Vec::new();
     let mut rest = text;
+    // Cleared by the first `<<` with no `>>` after it, as no later one has one either.
+    let mut references = true;
     while let Some(at) = rest.find(['`', '[', ']', '<']) {
         let (head, tail) = rest.split_at(at);
         out.push_str(head);
@@ -200,14 +205,19 @@ fn inline(text: &str) -> String {
         {
             read = end + 2;
             out.push_str(&tail[..read]);
-        } else if let Some(reference) = tail.strip_prefix("<<")
-            && let Some(end) = reference.find(">>")
-        {
+        } else if references && let Some(reference) = tail.strip_prefix("<<") {
+            let Some(end) = reference.find(">>") else {
+                references = false;
+                out.push('<');
+                rest = &tail[1..];
+                continue;
+            };
             let target = &reference[..end];
             out.push_str(target.split_once(',').map_or(target, |(_, label)| label.trim()));
             read = end + 4;
         } else if tail.starts_with('[') {
-            let found = macro_before(&out, open.last().map_or(0, |bracket| bracket.label));
+            let within = open.last().map_or(0, |bracket| bracket.label);
+            let found = macro_before(&out, within).filter(|_| open.len() < MAX_OPEN_BRACKETS);
             // `String[]` inside a method's parentheses is an array type, not the macro's text.
             let array = tail.starts_with("[]")
                 && found.is_some_and(|(start, _)| out[start..].contains('(') && !out[start..].contains(')'));
@@ -248,7 +258,9 @@ struct Bracket {
 
 /// The macro ending `text`, no earlier than `from`, as where it starts and its name.
 fn macro_before(text: &str, from: usize) -> Option<(usize, &'static str)> {
-    let word = text[from..].rfind(char::is_whitespace).map_or(from, |at| from + at + 1);
+    let from = from.max(text.floor_char_boundary(text.len().saturating_sub(MAX_MARKUP_BYTES)));
+    let last = text[from..].rsplit(char::is_whitespace).next().unwrap_or_default();
+    let word = text.len() - last.len();
     MACROS
         .iter()
         .filter_map(|name| Some((word + text[word..].find(name)?, *name)))
@@ -381,5 +393,47 @@ mod tests {
         assert_eq!(languages, [None, Some("shell")]);
         assert!(prose(&doc).contains("The `SpringApplication` class provides"));
         assert!(!prose(&doc).contains("include"));
+    }
+
+    #[test]
+    fn multi_byte_whitespace_before_a_bracket() {
+        let doc = parse("See\u{a0}[1] and\u{3000}[2] in the notes, or\u{3000}xref:a.adoc[the page] for all of them.\n");
+        assert_eq!(
+            prose(&doc),
+            "See\u{a0}[1] and\u{3000}[2] in the notes, or\u{3000}the page for all of them."
+        );
+    }
+
+    #[test]
+    fn hostile_lines_parse_in_linear_time() {
+        for unit in ["a[]", "link:(x[]", "<<", "link:a[x", "é["] {
+            let line = unit.repeat(100_000 / unit.chars().count());
+            let started = std::time::Instant::now();
+            inline(&line);
+            assert!(started.elapsed().as_secs() < 5, "{unit}: {:?}", started.elapsed());
+        }
+    }
+
+    #[test]
+    fn a_fence_in_prose_opens_no_code_block() {
+        let doc = parse(
+            "```not a block``` starts this paragraph of plain prose.\n\n~~~\n\n* ```\n\n\
+             The text after them is still prose, not code.\n",
+        );
+        assert!(code(&doc).is_empty(), "{:?}", code(&doc));
+        assert!(prose(&doc).contains("still prose"));
+    }
+
+    #[test]
+    fn an_open_block_is_code_only_after_a_source_attribute() {
+        let doc = parse(
+            "[source,java]\n--\nclass A {}\n--\n\n--\nAn open block of ordinary prose, long enough to be kept.\n--\n",
+        );
+        let found: Vec<_> = code(&doc)
+            .iter()
+            .map(|s| (s.language.as_deref(), s.content.as_str()))
+            .collect();
+        assert_eq!(found, [(Some("java"), "class A {}")]);
+        assert_eq!(prose(&doc), "An open block of ordinary prose, long enough to be kept.");
     }
 }
