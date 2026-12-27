@@ -1,7 +1,12 @@
-//! What a documentation file is, judged from its path (and, for translations, its text), and which
-//! sections of its release history are indexed.
+//! What a documentation file is, judged from its path (and, for translations, its text), which
+//! files of a repository past the caps are indexed, and which sections of its release history.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
+
+use crate::config::ingest::Ingest;
+use crate::ingest::git::is_root_readme;
+use crate::ingest::source::DocFile;
 
 /// Directory names and file stems of release history.
 const HISTORY_WORDS: [&str; 10] = [
@@ -19,6 +24,9 @@ const HISTORY_WORDS: [&str; 10] = [
 
 /// A file stem starting with one of these is release history too (`CHANGELOG-v2`).
 const HISTORY_PREFIXES: [&str; 4] = ["changelog", "release-notes", "release_notes", "releasenotes"];
+
+/// Besides [`DOC_DIRS`], the directories whose files are selected before a repository's others.
+const GUIDE_DIRS: [&str; 3] = ["guide", "guides", "manual"];
 
 /// Directories that hold one fragment of the next changelog per file.
 const FRAGMENT_DIRS: [&str; 2] = ["changelog.d", "changes.d"];
@@ -149,6 +157,66 @@ pub fn is_history(path: &str) -> bool {
                 version.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())
             })
         })
+}
+
+/// The `files` that fit the `max_files` and `max_total_bytes` of `config`, sorted by path, and a
+/// warning when some do not. The best are taken until the next would pass a cap: the root README,
+/// files under a documentation directory, other READMEs, then the rest, each by depth then path;
+/// release history comes after all of these, newest first.
+pub fn select_files(files: Vec<DocFile>, config: &Ingest) -> (Vec<DocFile>, Vec<String>) {
+    let found = files.len();
+    let (history, mut ranked): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| is_history(&file.path));
+    ranked.sort_by_cached_key(|file| {
+        let path = &file.path;
+        let tier = if is_root_readme(path) {
+            0
+        } else if dirs(path).any(|dir| is_one_of(dir, &DOC_DIRS) || is_one_of(dir, &GUIDE_DIRS)) {
+            1
+        } else if stem(path).eq_ignore_ascii_case("readme") {
+            2
+        } else {
+            3
+        };
+        (tier, dirs(path).count(), path.clone())
+    });
+    let paths: Vec<&str> = history.iter().map(|file| file.path.as_str()).collect();
+    let order = newest_history_files(&paths);
+    let mut history: Vec<Option<DocFile>> = history.into_iter().map(Some).collect();
+    ranked.extend(order.into_iter().filter_map(|index| history[index].take()));
+
+    let mut bytes = 0;
+    let fits = ranked
+        .iter()
+        .take(config.max_files)
+        .take_while(|file| {
+            bytes += file.bytes;
+            bytes <= config.max_total_bytes
+        })
+        .count();
+    let left_out = ranked.split_off(fits);
+    ranked.sort_by(|a, b| a.path.cmp(&b.path));
+    if left_out.is_empty() {
+        return (ranked, Vec::new());
+    }
+    let warning = format!(
+        "kept {fits} of {found} documentation files; left out the rest by depth, most under {}",
+        largest_folders(&left_out)
+    );
+    (ranked, vec![warning])
+}
+
+/// The three top-level folders holding the most of `files`, with their counts.
+fn largest_folders(files: &[DocFile]) -> String {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    for file in files {
+        let folder = dirs(&file.path).next().unwrap_or("the root");
+        *counts.entry(folder).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_by_key(|&(folder, count)| (Reverse(count), folder));
+    let largest = counts.iter().take(3);
+    let largest: Vec<String> = largest.map(|(folder, count)| format!("{folder} ({count})")).collect();
+    largest.join(", ")
 }
 
 /// The release history a library version indexes: for each of its `files`, given as path and

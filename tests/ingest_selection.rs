@@ -3,6 +3,9 @@
 
 mod support;
 
+use app::config::ingest::Ingest;
+use app::ingest::select::select_files;
+use app::ingest::source::DocFile;
 use app::models::{Document, IndexRun, Library, LibraryVersion, Snippet};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::create;
@@ -501,4 +504,108 @@ async fn changelog_fragments_take_the_budget_after_versioned_releases(app: Appli
     assert_eq!(titles_of(&found, "docs/releases/1.0.1.md").len(), 40);
     assert_eq!(found.len(), 40);
     Ok(())
+}
+
+fn thirty_files() -> Application {
+    app::testing::configure().with_env("INGEST_MAX_FILES", "30").create()
+}
+
+#[laravel::test(app = thirty_files)]
+async fn past_the_files_cap_the_docs_folder_is_kept(app: Application) -> laravel::Result<()> {
+    let page = |name: &str| {
+        (
+            format!("{name}.md"),
+            format!("# {name}\n\nThe page {name} explains one part of the router.\n"),
+        )
+    };
+    let pages: Vec<(String, String)> = (0..40)
+        .map(|i| page(&format!("docs/{i:02}")))
+        .chain((0..50).map(|i| page(&format!("test/fixtures/{i:02}"))))
+        .chain((0..5).map(|i| page(&format!("extra/{i}"))))
+        .collect();
+    let files: Vec<(&str, &str)> = pages
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()))
+        .collect();
+
+    let (paths, warnings) = index(&app, &files).await?;
+
+    assert_eq!(paths, (0..30).map(|i| format!("docs/{i:02}.md")).collect::<Vec<_>>());
+    assert_eq!(
+        warnings,
+        [
+            "left out 50 test or generated files",
+            "kept 30 of 45 documentation files; left out the rest by depth, most under docs (10), extra (5)",
+        ]
+    );
+    Ok(())
+}
+
+fn doc_file(path: impl Into<String>, bytes: u64) -> DocFile {
+    DocFile {
+        path: path.into(),
+        abs: Default::default(),
+        bytes,
+        format: context9_parser::Format::Md,
+        url: None,
+    }
+}
+
+fn selected(files: Vec<DocFile>, max_files: usize, max_total_bytes: u64) -> (Vec<String>, Vec<String>) {
+    let mut config = Ingest::current();
+    (config.max_files, config.max_total_bytes) = (max_files, max_total_bytes);
+    let (files, warnings) = select_files(files, &config);
+    (files.into_iter().map(|file| file.path).collect(), warnings)
+}
+
+#[laravel::test]
+async fn package_readmes_are_kept_by_depth(_app: Application) {
+    let files = (0..3000)
+        .map(|i| doc_file(format!("packages/{i:04}/README.md"), 1))
+        .chain([doc_file("README.md", 1)])
+        .collect();
+
+    let (paths, warnings) = selected(files, 2000, u64::MAX);
+
+    assert_eq!(paths.len(), 2000);
+    assert_eq!(paths[0], "README.md");
+    assert_eq!(paths[1999], "packages/1998/README.md");
+    assert_eq!(
+        warnings,
+        ["kept 2000 of 3001 documentation files; left out the rest by depth, most under packages (1001)"]
+    );
+}
+
+#[laravel::test]
+async fn the_best_files_are_taken_until_the_next_passes_the_byte_cap(_app: Application) {
+    let files = [
+        "CHANGELOG.md",
+        "a.md",
+        "pkg/README.md",
+        "guides/deep/page.md",
+        "website/docs/intro.md",
+        "README.md",
+        "docs/releases/1.0.md",
+        "docs/releases/2.0.md",
+    ];
+    let best = |count: u64| {
+        let files = files.iter().map(|path| doc_file(*path, 10)).collect();
+        // Five bytes past `count` files: the next would pass the cap.
+        selected(files, 100, count * 10 + 5).0
+    };
+
+    assert_eq!(best(1), ["README.md"]);
+    assert_eq!(best(3), ["README.md", "guides/deep/page.md", "website/docs/intro.md"]);
+    let without_history = [
+        "README.md",
+        "a.md",
+        "guides/deep/page.md",
+        "pkg/README.md",
+        "website/docs/intro.md",
+    ];
+    assert_eq!(best(5), without_history);
+    // Release history comes after every other file, the current log and then the newest first.
+    assert!(best(6).contains(&"CHANGELOG.md".to_owned()));
+    assert!(best(7).contains(&"docs/releases/2.0.md".to_owned()));
+    assert_eq!(best(8).len(), 8);
 }

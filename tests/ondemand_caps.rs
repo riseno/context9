@@ -93,31 +93,14 @@ fn small_on_demand_caps() -> Application {
 async fn an_on_demand_run_ignores_the_operator_caps_being_larger(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let one = |text: &str| format!("# One\n\n{text}\n");
+    // The files and bytes caps select instead (`a_repository_past_the_files_cap_keeps_the_best_files`);
+    // a file over the bytes cap alone leaves nothing to index.
     let cases = [
-        ("snippets", vec![("docs/guide.md".to_owned(), sections(4))]),
-        (
-            "documentation files",
-            (0..3)
-                .map(|i| {
-                    (
-                        format!("docs/{i}.md"),
-                        one(&format!("Widget page {i} explains one more part of the API.")),
-                    )
-                })
-                .collect(),
-        ),
-        (
-            "bytes",
-            vec![("docs/guide.md".to_owned(), one(&"Widgets render forms. ".repeat(100)))],
-        ),
+        ("over the limit of 3 snippets", sections(4)),
+        ("no documentation", one(&"Widgets render forms. ".repeat(100))),
     ];
-    for (index, (cap, files)) in cases.into_iter().enumerate() {
-        let mut files: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(path, text)| (path.as_str(), text.as_str()))
-            .collect();
-        files.push(("LICENSE", MIT));
-        let repo = Repo::new(&files);
+    for (index, (expected, guide)) in cases.into_iter().enumerate() {
+        let repo = Repo::new(&[("docs/guide.md", &guide), ("LICENSE", MIT)]);
 
         let (_, on_demand) = library(&repo, &format!("/acme/widget-{index}"), LibraryOrigin::OnDemand).await?;
         app.workflow(IndexLibraryVersion::new(on_demand.id))
@@ -127,10 +110,7 @@ async fn an_on_demand_run_ignores_the_operator_caps_being_larger(app: Applicatio
             .await?
             .error
             .unwrap_or_default();
-        assert!(
-            error.contains("over the limit") && error.contains(cap),
-            "{cap}: {error}"
-        );
+        assert!(error.contains(expected), "{expected}: {error}");
 
         let (_, operator) = library(&repo, &format!("/acme/operator-{index}"), LibraryOrigin::Operator).await?;
         app.workflow(IndexLibraryVersion::new(operator.id))
@@ -169,10 +149,9 @@ fn on_demand_cap_under_the_operator_cap() -> Application {
         .create()
 }
 
-/// Past the operator's cap the file walk failed first, with an error the step tried again (one
-/// clone each) and that withdrew nothing, so the next lookup cloned it again.
+/// A repository past a files cap is not refused: the run keeps the best that fit.
 #[laravel::test(app = on_demand_cap_under_the_operator_cap)]
-async fn a_repository_past_the_operator_cap_is_withdrawn_at_once(app: Application) -> laravel::Result<()> {
+async fn a_repository_past_the_files_cap_keeps_the_best_files(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let pages: Vec<(String, String)> = (0..5)
         .map(|i| {
@@ -189,33 +168,20 @@ async fn a_repository_past_the_operator_cap_is_withdrawn_at_once(app: Applicatio
     files.push(("LICENSE", MIT));
     let repo = Repo::new(&files);
 
-    let (widget, on_demand) = library(&repo, "/acme/widget", LibraryOrigin::OnDemand).await?;
-    app.workflow(IndexLibraryVersion::new(on_demand.id))
-        .await
-        .assert_failed()
-        .assert_step_tries("fetch and parse", 1);
-    let error = LibraryVersion::find_or_fail(on_demand.id)
-        .await?
-        .error
-        .unwrap_or_default();
-    assert_eq!(error, "over the limit of 2 documentation files");
-    assert_eq!(Library::find_or_fail(widget.id).await?.state, LibraryState::Disallowed);
-
-    // The operator's library fails at its own cap, once, and stays the operator's to fix.
-    let (operator, version) = library(&repo, "/acme/operator", LibraryOrigin::Operator).await?;
-    app.workflow(IndexLibraryVersion::new(version.id))
-        .await
-        .assert_failed()
-        .assert_step_tries("fetch and parse", 1);
-    let error = LibraryVersion::find_or_fail(version.id)
-        .await?
-        .error
-        .unwrap_or_default();
-    assert_eq!(error, "over the limit of 3 documentation files");
-    assert_ne!(
-        Library::find_or_fail(operator.id).await?.state,
-        LibraryState::Disallowed
-    );
+    for (slug, origin, kept) in [
+        ("/acme/widget", LibraryOrigin::OnDemand, 2),
+        ("/acme/operator", LibraryOrigin::Operator, 3),
+    ] {
+        let (_, version) = library(&repo, slug, origin).await?;
+        app.workflow(IndexLibraryVersion::new(version.id))
+            .await
+            .assert_completed();
+        let documents = Document::query()
+            .filter(Document::library_version_id.eq(version.id))
+            .count()
+            .await?;
+        assert_eq!(documents, kept, "{slug}");
+    }
     Ok(())
 }
 

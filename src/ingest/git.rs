@@ -17,7 +17,7 @@ use crate::config::ingest::Ingest;
 use crate::ingest::doc_folders::VersionedFolder;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::select::{self, Class};
-use crate::ingest::source::{self, DocFile, Fetch, docs_site};
+use crate::ingest::source::{DocFile, Fetch, docs_site};
 use crate::ingest::{doc_folders, files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
@@ -91,10 +91,12 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         }
         None => {}
     }
-    let mut files = doc_files(&checkout, &filter, &ingest)?;
-    if version.docs_folder.is_none() && files.iter().all(|file| is_root_readme(&file.path)) {
-        files = check_out_fallback(&mut checkout, &filter).await?;
+    let mut found = doc_files(&checkout, &filter)?;
+    if version.docs_folder.is_none() && found.iter().all(|file| is_root_readme(&file.path)) {
+        found = check_out_fallback(&mut checkout, &filter).await?;
     }
+    let (mut files, left_out) = select::select_files(found, &ingest);
+    warnings.extend(left_out);
     let mut attached = Vec::new();
     warnings.extend(docs_site::supplement(library, version, &mut files, Some(&config), &mut attached).await);
     let readme = || match files.iter().find(|file| file.path.eq_ignore_ascii_case("README.md")) {
@@ -247,11 +249,10 @@ async fn clone_docs(url: &str, git_ref: Option<&str>, last_good: &RepoConfig) ->
 }
 
 /// The checkout's documentation files that `filter` allows, sorted by path. Skips symlinks and
-/// files over the size cap; stops at the first file past the count or total size cap of
-/// `config` (the library's, [`Ingest::for_library`]) with [`source::OverLimit`].
-pub fn doc_files(checkout: &Checkout, filter: &DocFilter, config: &Ingest) -> laravel::Result<Vec<DocFile>> {
+/// files over the size cap.
+pub fn doc_files(checkout: &Checkout, filter: &DocFilter) -> laravel::Result<Vec<DocFile>> {
+    let max_file_bytes = Ingest::current().max_file_bytes;
     let mut files = Vec::new();
-    let mut total = 0;
     let mut pending = vec![checkout.dir.clone()];
     while let Some(dir) = pending.pop() {
         for entry in std::fs::read_dir(&dir)? {
@@ -268,10 +269,9 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter, config: &Ingest) -> la
                 .filter(|_| filter.allows(&path))
             {
                 let bytes = entry.metadata()?.len();
-                if bytes > config.max_file_bytes {
+                if bytes > max_file_bytes {
                     continue;
                 }
-                total += bytes;
                 files.push(DocFile {
                     path,
                     abs: entry.path(),
@@ -279,7 +279,6 @@ pub fn doc_files(checkout: &Checkout, filter: &DocFilter, config: &Ingest) -> la
                     format,
                     url: None,
                 });
-                source::check_caps(config, files.len(), total)?;
             }
         }
     }

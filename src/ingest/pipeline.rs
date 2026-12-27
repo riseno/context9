@@ -131,8 +131,7 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         }
         _ => None,
     };
-    let fetched = source::fetch(&fresh, &version).await;
-    let mut fetch = refuse_past_caps(&mut library, &version, fetched).await?;
+    let mut fetch = source::fetch(&fresh, &version).await?;
     if let Some(refusal) = licence_refusal(
         &library,
         &version,
@@ -367,7 +366,7 @@ async fn apply_owner_state(library: &mut Library, config: &RepoConfig) -> larave
     Ok(warning)
 }
 
-/// `result`, unless the fetch or stage it is from passed one of the library's caps: that ends
+/// `result`, unless the stage it is from passed one of the library's caps: that ends
 /// the run without another try, and a first run of an on-demand library withdraws it, so no
 /// lookup starts it again; a served one keeps serving.
 async fn refuse_past_caps<T>(
@@ -395,7 +394,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
     let host = Host::from_url(base);
     let config = Ingest::for_library(library);
     let max_file_bytes = config.max_file_bytes;
-    // The sources stop at these too, but a fallback checkout lists its files on its own.
+    // The sources keep within these, but a docs site's pages come on top of a repository's files.
     source::check_caps(
         &config,
         fetch.files.len(),
