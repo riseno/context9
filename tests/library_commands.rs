@@ -7,6 +7,7 @@ use app::models::{
     Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState, takedown,
 };
 use app::workflows::IndexLibraryVersion;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::workflow::{self, RunId, Started};
@@ -394,5 +395,75 @@ async fn add_takes_a_docs_url(app: Application) -> laravel::Result<()> {
         .assert_successful();
     let library = Library::query().first_or_fail().await?;
     assert_eq!(library.docs_url.as_deref(), Some("https://serde.rs/"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_docs_site_switch_needs_an_operator_library_a_docs_url_and_a_licence_note(
+    app: Application,
+) -> laravel::Result<()> {
+    let mut library = create!(Library::factory() { slug: "/acme/demo" }).await?;
+    let refused = async |args: &str, about: &str| {
+        app.command(&format!("library:docs-site /acme/demo {args}"))
+            .await
+            .assert_failed()
+            .assert_error_output_contains(about);
+    };
+
+    refused("--enable --licence checked", "library:add --docs-url").await;
+    update!(library {
+        docs_url: Some("https://docs.example.com/".to_owned())
+    })
+    .await?;
+    refused("--enable", "--licence").await;
+    refused("--enable --licence '  '", "--licence").await;
+    refused(&format!("--enable --licence {}", "x".repeat(301)), "300").await;
+    refused("", "--enable or --disable").await;
+    refused("--enable --disable --licence checked", "--enable or --disable").await;
+    refused("--disable --licence checked", "--licence").await;
+    update!(library {
+        origin: LibraryOrigin::OnDemand
+    })
+    .await?;
+    refused("--enable --licence checked", "on-demand").await;
+    let library = Library::find_or_fail(library.id).await?;
+    assert!(!library.docs_site_enabled && library.docs_site_licence.is_none());
+    Ok(())
+}
+
+#[laravel::test]
+async fn list_shows_the_docs_site_licence_note(app: Application) -> laravel::Result<()> {
+    create!(Library::factory() { slug: "/acme/plain" }).await?;
+    create!(Library::factory() {
+        slug: "/acme/sited",
+        docs_url: "https://docs.example.com/",
+    })
+    .await?;
+    app.command("library:docs-site /acme/sited --enable --licence 'MIT, site footer'")
+        .await
+        .assert_successful();
+
+    app.command("library:list")
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/plain")
+        .assert_output_contains("MIT, site footer");
+    Ok(())
+}
+
+#[path = "../database/migrations/2027_01_02_100000_docs_site_switch.rs"]
+mod docs_site_switch;
+
+#[laravel::test]
+async fn the_docs_site_switch_is_off_for_existing_libraries(_app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() {}).await?;
+    db::query!("ALTER TABLE libraries DROP COLUMN docs_site_enabled, DROP COLUMN docs_site_licence")
+        .statement()
+        .await?;
+
+    laravel::db::transaction(async |tx| docs_site_switch::migrate(tx).await).await?;
+
+    let library = Library::find_or_fail(library.id).await?;
+    assert!(!library.docs_site_enabled && library.docs_site_licence.is_none());
     Ok(())
 }

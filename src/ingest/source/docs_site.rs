@@ -45,9 +45,11 @@ fn is_boilerplate(path: &str) -> bool {
 }
 
 /// The site the owner declares: `context9.json` `docsUrl`, else the library's `docs_url`, as
-/// [`repo_config::docs_url`] accepts it.
+/// [`repo_config::docs_url`] accepts it. A switched-on library gets only its `docs_url`, the one
+/// its licence note was recorded against.
 pub fn site_url(library: &Library, config: Option<&RepoConfig>) -> Option<Url> {
     let declared = config
+        .filter(|_| !library.docs_site_enabled)
         .and_then(|config| config.docs_url.as_deref())
         .or(library.docs_url.as_deref())?;
     repo_config::docs_url(declared)
@@ -66,11 +68,15 @@ pub async fn supplement(
     attached: &mut Vec<Checkout>,
 ) -> Vec<String> {
     let ingest = Ingest::for_library(library);
+    let max_pages = match ingest.docs_site_max_pages {
+        0 if library.docs_site_enabled => ingest.docs_site_library_pages,
+        pages => pages,
+    };
     // A site's licence is not checked, so only what the operator added gets one (risk R7).
     if library.origin != LibraryOrigin::Operator
         || !version.is_default
         || version.docs_folder.is_some()
-        || ingest.docs_site_max_pages == 0
+        || max_pages == 0
         || !is_thin(files, &ingest)
     {
         return Vec::new();
@@ -93,7 +99,7 @@ pub async fn supplement(
     let mut budget = Budget::for_library(library);
     // The sitemap is one request more than the pages. The pages are not cut to the files left
     // under `INGEST_MAX_FILES`: a run over it fails, as any run.
-    budget.max_pages = ingest.docs_site_max_pages + 1;
+    budget.max_pages = max_pages + 1;
     // A site too big for the bytes left is cut, so it never costs the repository its docs.
     budget.max_bytes = budget
         .max_bytes

@@ -875,6 +875,104 @@ async fn a_page_budget_of_zero_crawls_no_site(app: Application) -> laravel::Resu
     Ok(())
 }
 
+const LICENCE: &str = "site footer says MIT, https://site.test/, 2026-12-27";
+
+async fn enable(app: &Application, slug: &str) {
+    app.command(&format!("library:docs-site {slug} --enable --licence '{LICENCE}'"))
+        .await
+        .assert_successful();
+}
+
+#[laravel::test(app = no_site_pages)]
+async fn only_the_switched_on_library_crawls_its_site(app: Application) -> laravel::Result<()> {
+    let http = five_pages().with("other.test*", client::response().status(503));
+    let repo = thin_repo();
+    index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+    let other_repo = thin_repo();
+    let mut other = register::register(LibraryKind::Git, "acme/other", None, Some(&other_repo.url()))
+        .await
+        .expect("registered");
+    update!(other.library {
+        docs_url: Some("https://other.test/".to_owned())
+    })
+    .await?;
+    assert_not_requested(&http);
+
+    enable(&app, "/acme/demo").await;
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+    app.workflow(IndexLibraryVersion::new(other.version.id))
+        .await
+        .assert_completed();
+
+    assert_eq!(site_paths().await?.len(), 5);
+    http.assert_not_sent(|request| request.url().contains("other.test"));
+
+    app.command("library:refresh /acme/demo --force")
+        .await
+        .assert_successful();
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+    let library = Library::query()
+        .filter(Library::slug.eq("/acme/demo"))
+        .first_or_fail()
+        .await?;
+    assert!(library.docs_site_enabled);
+    assert_eq!(library.docs_site_licence.as_deref(), Some(LICENCE));
+    assert_eq!(site_paths().await?.len(), 5);
+
+    app.command("library:docs-site /acme/demo --disable")
+        .await
+        .assert_successful();
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+    assert_eq!(site_paths().await?, [""; 0]);
+    Ok(())
+}
+
+/// The licence was checked for the library's `docs_url`, not for whatever its config names later.
+#[laravel::test(app = no_site_pages)]
+async fn a_switched_on_library_crawls_only_the_checked_site(app: Application) -> laravel::Result<()> {
+    let http = five_pages().with("moved.test*", client::response().status(503));
+    let repo = thin_repo();
+    repo.advance(&[("context9.json", r#"{"docsUrl": "https://moved.test/"}"#)]);
+    index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    enable(&app, "/acme/demo").await;
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+
+    assert_eq!(site_paths().await?.len(), 5);
+    http.assert_not_sent(|request| request.url().contains("moved.test"));
+    Ok(())
+}
+
+fn three_library_pages() -> Application {
+    app::testing::configure()
+        .with_env("DOCS_SITE_MAX_PAGES", "0")
+        .with_env("DOCS_SITE_LIBRARY_PAGES", "3")
+        .create()
+}
+
+#[laravel::test(app = three_library_pages)]
+async fn the_switch_has_its_own_page_budget(app: Application) -> laravel::Result<()> {
+    let _http = five_pages();
+    let repo = thin_repo();
+    index_repo(&app, &repo, LibraryOrigin::Operator).await?;
+
+    enable(&app, "/acme/demo").await;
+    app.command("library:reindex /acme/demo --sync")
+        .await
+        .assert_successful();
+
+    assert_eq!(site_paths().await?.len(), 3);
+    Ok(())
+}
+
 /// A first run that took no site (here: on demand, as with `DOCS_SITE_MAX_PAGES=0`) does not
 /// keep a later `library:reindex` of the same commit from taking it.
 #[laravel::test]

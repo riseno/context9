@@ -46,6 +46,17 @@ From `field-attrs.html` (second section): `#[serde(rename = "name")]` "Serialize
 
 Without the site none of the three is answered: the repository's docs are the README, `crates-io.md`, `CONTRIBUTING.md` and `serde_core/README.md`, none of which explains an attribute or a hand-written impl.
 
+## One library at a time (M7)
+
+With `DOCS_SITE_MAX_PAGES=0`, as production has it, no site is crawled. After checking a site's licence, switch on that one library:
+
+```shell
+context9-server library:docs-site /owner/name --enable --licence "<what you checked, where, when>"
+context9-server library:reindex /owner/name
+```
+
+It needs a library the operator added that has a `docs_url` (`library:add --docs-url`), and crawls that URL only, whatever `context9.json` names, up to `DOCS_SITE_LIBRARY_PAGES` (default 120), and only while the repository's own docs are thin. `--disable` stops it at the next re-index. `library:list` shows the notes.
+
 ## Seen on the way
 
 - A page whose headings sit inside list items (`container-attrs.html`, `field-attrs.html`) makes one long snippet titled after its last such heading (`#[serde(field_identifier)]`), and empty anchor links (`[](#rename)`) stay in the text. That is the HTML parser's, so website libraries have it too.

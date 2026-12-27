@@ -85,6 +85,12 @@ pub struct Library {
     pub repo_url: String,
     /// The project's documentation site.
     pub docs_url: Option<String>,
+    /// The operator's `library:docs-site` switch: this library's site is crawled whatever
+    /// `DOCS_SITE_MAX_PAGES` says.
+    #[default]
+    pub docs_site_enabled: bool,
+    /// What the operator checked of the site's licence, where and when.
+    pub docs_site_licence: Option<String>,
     pub default_branch: Option<String>,
     pub license: Option<String>,
     pub stars: Option<i64>,

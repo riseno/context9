@@ -207,6 +207,85 @@ pub async fn score_trust(
     Ok(())
 }
 
+/// Switch a library's docs site on or off, whatever `DOCS_SITE_MAX_PAGES` says. Takes effect at
+/// the library's next index run.
+#[command("library:docs-site")]
+pub async fn docs_site(
+    /// The library ID, such as `/owner/name`.
+    slug: String,
+    /// Crawl the site at the library's docs URL; needs --licence.
+    #[arg(long)]
+    enable: bool,
+    /// Stop crawling it for this library.
+    #[arg(long)]
+    disable: bool,
+    /// What you checked of the site's licence, where and when.
+    #[arg(long)]
+    licence: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    if enable == disable {
+        return Err(laravel::Error::msg("pass --enable or --disable"));
+    }
+    let licence = licence
+        .map(|note| note.trim().to_owned())
+        .filter(|note| !note.is_empty());
+    let mut library = find(&slug).await?;
+    if disable {
+        if licence.is_some() {
+            return Err(laravel::Error::msg("--licence goes with --enable"));
+        }
+        update!(library {
+            docs_site_enabled: false,
+            docs_site_licence: None::<String>
+        })
+        .await?;
+        console.success(format!("Docs site off for {}.", library.slug));
+    } else {
+        let Some(licence) = licence.filter(|note| note.chars().count() <= 300) else {
+            return Err(laravel::Error::msg(
+                "--enable needs --licence \"<what you checked, where, when>\", at most 300 characters",
+            ));
+        };
+        if library.origin != LibraryOrigin::Operator {
+            return Err(laravel::Error::msg(format!(
+                "{} is on-demand; only the operator's libraries get a docs site",
+                library.slug
+            )));
+        }
+        let Some(url) = library.docs_url.as_deref().and_then(repo_config::docs_url) else {
+            return Err(laravel::Error::msg(format!(
+                "{0} has no docs URL; set one with library:add --docs-url (run library:remove {0} first)",
+                library.slug
+            )));
+        };
+        update!(library {
+            docs_site_enabled: true,
+            docs_site_licence: Some(licence)
+        })
+        .await?;
+        console.success(format!(
+            "Docs site {url} on for {}; it is crawled only while the repository's own docs are thin.",
+            library.slug
+        ));
+    }
+    console.info(format!("Run library:reindex {} to apply it.", library.slug));
+    Ok(())
+}
+
+/// List the libraries, with the licence note of each switched-on docs site.
+#[command("library:list")]
+pub async fn list(console: &mut Console) -> laravel::Result<()> {
+    for library in Library::query().order_by(Library::slug).get().await? {
+        let site = library
+            .docs_site_licence
+            .map(|note| format!("  docs site on: {note}"))
+            .unwrap_or_default();
+        console.line(format!("{}{site}", library.slug));
+    }
+    Ok(())
+}
+
 /// Remove a library with its versions and snippets.
 #[command("library:remove")]
 pub async fn remove(

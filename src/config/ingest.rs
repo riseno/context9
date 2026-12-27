@@ -53,6 +53,10 @@ pub struct Ingest {
     /// Pages taken from a docs site; `0` crawls none.
     #[env("DOCS_SITE_MAX_PAGES", default = 120)]
     pub docs_site_max_pages: usize,
+    /// Pages taken for a library switched on with `library:docs-site` while
+    /// [`docs_site_max_pages`](Self::docs_site_max_pages) is `0`.
+    #[env("DOCS_SITE_LIBRARY_PAGES", default = 120)]
+    pub docs_site_library_pages: usize,
     /// Versions per library, `latest` included.
     #[env("INGEST_MAX_VERSIONS", default = 10)]
     pub max_versions: usize,
@@ -120,6 +124,7 @@ impl fmt::Debug for Ingest {
             .field("docs_site_thin_files", &self.docs_site_thin_files)
             .field("docs_site_thin_bytes", &self.docs_site_thin_bytes)
             .field("docs_site_max_pages", &self.docs_site_max_pages)
+            .field("docs_site_library_pages", &self.docs_site_library_pages)
             .field("max_versions", &self.max_versions)
             .field("versioned_folders", &self.versioned_folders)
             .field("index_translations", &self.index_translations)
