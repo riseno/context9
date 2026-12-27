@@ -571,6 +571,18 @@ fn the_self_host_profile_is_ollama_nomic() {
     assert_eq!(embeddings.query_prefix, "search_query: ");
 }
 
+/// The latency probe is pointed at production by the deployer: it only reads.
+#[test]
+fn latency_probe_reads_only() {
+    let script = read("scripts/latency-probe.sh");
+    for forbidden in ["POST", "PUT", "DELETE", "-X"] {
+        assert!(
+            !script.contains(forbidden),
+            "scripts/latency-probe.sh has `{forbidden}`"
+        );
+    }
+}
+
 fn gen_secrets(out: &Path) -> Output {
     Command::new(Path::new(env!("CARGO_MANIFEST_DIR")).join("deploy/gen-secrets.sh"))
         .arg(out)
