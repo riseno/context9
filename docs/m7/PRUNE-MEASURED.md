@@ -42,7 +42,27 @@ removes; a re-index does.
   112 MB; expect it to grow about in step with the size.
 - The commands reported 141.5 MB of rows (53.8 history, 87.7 translations). That is row bytes
   from a sample; the files shrank by 202.8 MB, indexes included.
-- Both prunes took under 5 s each.
+- Both prunes took under 5 s each (at this size; see below for production's).
+
+## Time at production's size on 0.25 CPU
+
+Measured 2026-12-27, with the index on `snippets.document_id`. The M6 eval dump copied 23 times
+over (337,042 snippets, 19,964 documents, 322 versions, 388 MB of `snippets` heap, 1,837 MB
+database); Postgres 17 limited to 0.25 CPU and 1 GB of memory, 128 MB `shared_buffers`; the
+command itself ran on the host.
+
+| step | time |
+| --- | --- |
+| the migration that builds the index | 1.7 s |
+| `library:prune-history` (dry run) | 5.2 s |
+| `library:prune-history --apply` (68,701 snippets, 9,016 documents) | 18.1 s |
+| the same again (frees 0) | 6.1 s |
+| `library:prune-translations --apply` (3,335 snippets, after the history prune) | 7.9 s |
+
+Production is not this: it reads from Neon's storage when its cache is cold, and its corpus is
+many different libraries with more translated pages than these copies have. Without the index each
+deleted document scans the whole table (34 ms each at 300,000 rows on two full CPUs, measured by
+the M7 review), so the same delete would have taken many minutes.
 
 ## Running it in production
 

@@ -76,6 +76,7 @@ context9-server library:prune-history --apply
 - **Success:** the last line reads `freed N snippets (...)` with nothing about skipped versions.
 - **If the last line ends `skipped N versions (busy, staged or indexed again), run again for them`:** wait until `/admin/status` shows no run queued or indexing, and run the same command again until it no longer does.
 - **If it errors:** stop. Each batch is its own transaction, so what was printed as removed is gone and the rest is untouched; running it again is safe. If the dry run or a result looks wrong (a library losing most of its snippets), do not go on. What `--apply` removed comes back only by a point-in-time restore to step 3's time: `library:reindex` applies the same rules and leaves the same pages out. Read the folders in the dry run before `--apply`: a `folders` entry in the repository's `context9.json` keeps translated and generated pages (not release history).
+- **Time:** about 20 s for `--apply` over 337,000 snippets on 0.25 CPU locally ([PRUNE-MEASURED.md](../m7/PRUNE-MEASURED.md#time-at-productions-size-on-025-cpu)); not measured on Cloud.
 - **If the Commands tab stops it at 30 minutes:** that is safe; run the same command again until it ends with `freed`.
 
 ## 5. Prune translated pages
