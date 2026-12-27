@@ -11,6 +11,7 @@ use laravel::db;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::time::ToSpan;
 use serde_json::{Value, json};
 
 /// Starts stay in the `jobs` table, so a queued run is counted and never run.
@@ -62,6 +63,10 @@ struct Worker {
     /// How many versions were in flight at each wait.
     seen: Mutex<Vec<usize>>,
     meanwhile: Option<Meanwhile>,
+    /// Each wait moves this application's clock by the 15 seconds a real one takes.
+    clock: Option<Application>,
+    /// No run finishes.
+    stuck: bool,
 }
 
 /// What someone else does while the seeder waits.
@@ -78,8 +83,14 @@ impl Throttle for Worker {
             Some(Meanwhile::TakesDown(repo_url)) => take_down(repo_url).await.unwrap(),
             None => {}
         }
+        if let Some(app) = &self.clock {
+            app.travel(15.seconds());
+        }
         let flying = in_flight().await;
         self.seen.lock().unwrap().push(flying.len());
+        if self.stuck {
+            return;
+        }
         let mut oldest = flying.into_iter().next().expect("a run to wait for");
         update!(oldest {
             state: VersionState::Finalized,
@@ -94,11 +105,31 @@ fn worker(app: &Application) -> Arc<Worker> {
     swap(app, None)
 }
 
+/// A worker on a clock that stands still but for its waits.
+fn timed(app: &Application, stuck: bool) -> Arc<Worker> {
+    app.freeze_time();
+    install(
+        app,
+        Worker {
+            clock: Some(app.clone()),
+            stuck,
+            ..Worker::default()
+        },
+    )
+}
+
 fn swap(app: &Application, meanwhile: Option<Meanwhile>) -> Arc<Worker> {
-    let worker = Arc::new(Worker {
-        meanwhile,
-        ..Worker::default()
-    });
+    install(
+        app,
+        Worker {
+            meanwhile,
+            ..Worker::default()
+        },
+    )
+}
+
+fn install(app: &Application, worker: Worker) -> Arc<Worker> {
+    let worker = Arc::new(worker);
     app.swap_as(Arc::clone(&worker) as Arc<dyn Throttle>);
     worker
 }
@@ -464,7 +495,7 @@ async fn a_cap_filled_during_a_wait_stops_the_run(app: Application) -> laravel::
     app.command(&list.command("--reserve 8 --max-inflight 1"))
         .await
         .assert_successful()
-        .assert_output_contains("waiting for 1 runs")
+        .assert_output_contains("waiting for 1 runs (0 min)")
         .assert_output_contains("stopped at the cap: 1 added, 1 waiting");
 
     assert_eq!(slugs().await?, ["/acme/a", "/other/lib"]);
@@ -557,6 +588,89 @@ async fn the_queue_never_holds_more_than_max_inflight(app: Application) -> larav
 
     // Before each of the last four registrations: two of the seeder's (the default) and the other's.
     assert_eq!(*worker.seen.lock().unwrap(), [3; 4]);
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn at_the_time_limit_it_adds_no_more_and_a_rerun_goes_on(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    timed(&app, false);
+    let list = List::new("time", &SIX);
+    let command = list.command("--max-inflight 1 --max-minutes 1");
+
+    app.command(&command)
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the time limit: 4 added, 2 waiting; run it again to go on");
+    assert_eq!(slugs().await?, acme(&SIX[..4]));
+
+    app.command(&command)
+        .await
+        .assert_successful()
+        .assert_output_contains("2 added, 0 failed, 0 deferred");
+    assert_eq!(slugs().await?, acme(&SIX));
+    app.assert_database_count("jobs", 6).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_stop_waits_three_minutes_more_and_leaves_the_runs_queued_once(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    let stuck = timed(&app, true);
+    let list = List::new("stuck", &SIX);
+
+    let run = app.command(&list.command("--max-inflight 2 --max-minutes 1")).await;
+    run.assert_successful()
+        .assert_output_contains("stopped at the time limit: 2 added, 4 waiting");
+    // A line each minute of the waiting, so a console that ends silent commands stays.
+    for minute in 0..4 {
+        run.assert_output_contains(&format!("waiting for 2 runs ({minute} min)"));
+    }
+    // Four minutes of waits: the limit and the three more.
+    assert_eq!(stuck.seen.lock().unwrap().len(), 16);
+    assert_eq!(in_flight().await.len(), 2);
+    app.assert_database_count("jobs", 2).await;
+
+    timed(&app, false);
+    app.command(&list.command("--max-minutes 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("4 added");
+    assert_eq!(slugs().await?, acme(&SIX));
+    app.assert_database_count("jobs", 6).await;
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn no_minutes_means_no_time_limit(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    let worker = timed(&app, false);
+    let list = List::new("unlimited", &EIGHT);
+
+    app.command(&list.command("--max-inflight 1 --max-minutes 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("8 added");
+
+    assert_eq!(worker.seen.lock().unwrap().len(), 7);
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
+async fn a_database_at_the_size_limit_takes_nothing(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("size", &["a", "b"]);
+
+    app.command(&list.command("--max-db-bytes 1000"))
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the size limit: ")
+        .assert_output_contains(" of 1000 bytes")
+        .assert_output_contains("0 added");
+
+    assert_eq!(slugs().await?, Vec::<String>::new());
+    app.assert_database_count("jobs", 0).await;
     Ok(())
 }
 

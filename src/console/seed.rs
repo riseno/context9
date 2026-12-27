@@ -7,9 +7,11 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use laravel::console::{Console, command};
+use laravel::db;
 use laravel::model::update;
 use laravel::prelude::Inject;
 use laravel::task;
+use laravel::time::Timestamp;
 
 use crate::config::limits::Limits;
 use crate::config::ondemand::OnDemand;
@@ -28,8 +30,11 @@ use crate::workflows::IndexLibraryVersion;
 const THIN_SNIPPETS: i64 = 10;
 /// The committed list, built in: the deploy need not ship the file.
 const COMMITTED: &[u8] = include_bytes!("../../seed/libraries.json");
-/// While waiting for room, say so at the first wait and at every this many: 5 minutes of them.
-const WAITS_PER_NOTICE: usize = 20;
+/// While waiting, say so at the first wait and at every this many: a minute of them. A console that
+/// stays silent for 15 is ended.
+const WAITS_PER_NOTICE: usize = 4;
+/// After the time limit, how long the runs in flight are still waited for.
+const DRAIN_SECONDS: u64 = 3 * 60;
 
 /// What the database holds for a list entry.
 enum Held {
@@ -46,6 +51,47 @@ enum Held {
         reason: String,
         retry: Option<u64>,
     },
+}
+
+/// What ends a seeding run before the list does.
+struct Bounds {
+    started: Timestamp,
+    max_seconds: Option<u64>,
+    max_db_bytes: Option<u64>,
+    full_at: Option<u64>,
+}
+
+enum Stop {
+    Time,
+    Size { held: u64, limit: u64 },
+    Cap,
+}
+
+impl Bounds {
+    fn seconds(&self) -> u64 {
+        u64::try_from(laravel::now().timestamp().duration_since(self.started).as_secs()).unwrap_or(0)
+    }
+
+    /// Why nothing more may be added now.
+    async fn stop(&self, would_hold: u64) -> laravel::Result<Option<Stop>> {
+        if self.max_seconds.is_some_and(|max| self.seconds() >= max) {
+            return Ok(Some(Stop::Time));
+        }
+        if let Some(limit) = self.max_db_bytes {
+            let held = db::query!("SELECT pg_database_size(current_database())")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0)
+                .unsigned_abs();
+            if held >= limit {
+                return Ok(Some(Stop::Size { held, limit }));
+            }
+        }
+        Ok(match self.full_at {
+            Some(full_at) if Library::counted().await? + would_hold >= full_at => Some(Stop::Cap),
+            _ => None,
+        })
+    }
 }
 
 /// Add the seed list's libraries and queue their indexing, a few at a time, up to the library cap.
@@ -75,6 +121,12 @@ pub async fn seed(
     /// Print where each entry stands and do nothing else.
     #[arg(long)]
     report: bool,
+    /// Stop adding after this many minutes, 0 for no limit (default: `SEED_MAX_MINUTES`).
+    #[arg(long = "max-minutes")]
+    max_minutes: Option<u64>,
+    /// Add nothing to a database of this many bytes, 0 for no limit (default: `SEED_MAX_DB_BYTES`).
+    #[arg(long = "max-db-bytes")]
+    max_db_bytes: Option<u64>,
     throttle: Inject<dyn Throttle>,
     console: &mut Console,
 ) -> laravel::Result<()> {
@@ -85,7 +137,12 @@ pub async fn seed(
         return print_report(&entries, console).await;
     }
     let cap = Limits::current().library_cap;
-    let full_at = (cap > 0).then(|| cap.saturating_sub(reserve.unwrap_or(config.reserve)));
+    let bounds = Bounds {
+        started: laravel::now().timestamp(),
+        max_seconds: Some(max_minutes.unwrap_or(config.max_minutes).saturating_mul(60)).filter(|max| *max > 0),
+        max_db_bytes: Some(max_db_bytes.unwrap_or(config.max_db_bytes)).filter(|max| *max > 0),
+        full_at: (cap > 0).then(|| cap.saturating_sub(reserve.unwrap_or(config.reserve))),
+    };
     let max_inflight = max_inflight.unwrap_or(config.max_inflight).max(1);
     let slugs = entries
         .iter()
@@ -102,6 +159,8 @@ pub async fn seed(
     let (mut added, mut failed, mut deferred) = (0, 0, 0);
     // The places a dry run would have taken, which the database does not show.
     let mut would_hold = 0;
+    // Why the list was left, and the place of the first entry not looked at.
+    let mut stopped = None;
     for (place, entry) in entries.iter().enumerate() {
         let repo = repo(entry)?;
         let slug = &repo.slug;
@@ -109,22 +168,26 @@ pub async fn seed(
             Held::Waiting => {}
             Held::Failed { retry: Some(_), .. } if retry_failed => {
                 if !dry_run {
-                    wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
+                    wait_for(&slugs, max_inflight, 0, &bounds, &*throttle, console).await?;
                 }
                 match held(&repo).await? {
-                    Held::Failed { retry: Some(_), .. } if is_full(full_at, would_hold).await? => {
-                        console.line(format!("{slug}: not retried, no place free"));
-                    }
-                    Held::Failed { retry: Some(_), .. } if dry_run => {
-                        console.line(format!("{slug}: would queue again"));
-                        would_hold += 1;
-                    }
                     Held::Failed {
                         retry: Some(version), ..
-                    } => {
-                        retry(version).await?;
-                        console.line(format!("{slug}: queued again"));
-                    }
+                    } => match bounds.stop(would_hold).await? {
+                        Some(Stop::Cap) => console.line(format!("{slug}: not retried, no place free")),
+                        Some(stop) => {
+                            stopped = Some((stop, place));
+                            break;
+                        }
+                        None if dry_run => {
+                            console.line(format!("{slug}: would queue again"));
+                            would_hold += 1;
+                        }
+                        None => {
+                            retry(version).await?;
+                            console.line(format!("{slug}: queued again"));
+                        }
+                    },
                     now => console.line(format!("{slug}: {}", skipped(&now))),
                 }
                 continue;
@@ -141,8 +204,8 @@ pub async fn seed(
         if limit.is_some_and(|limit| added >= limit) {
             break;
         }
-        if is_full(full_at, would_hold).await? {
-            print_stopped(&entries[place..], added, console).await?;
+        if let Some(stop) = bounds.stop(would_hold).await? {
+            stopped = Some((stop, place));
             break;
         }
         match refusal(&repo.url).await {
@@ -160,7 +223,7 @@ pub async fn seed(
                 would_hold += 1;
             }
             Ok(None) => {
-                wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
+                wait_for(&slugs, max_inflight, 0, &bounds, &*throttle, console).await?;
                 // The wait may have been long: a takedown, a lookup or an operator may have come.
                 let now = held(&repo).await?;
                 if !matches!(now, Held::Waiting) {
@@ -169,8 +232,8 @@ pub async fn seed(
                 }
                 // ponytail: a lookup between this count and the insert puts the cap one over; a
                 // lock around both, shared with every writer of libraries, if that ever matters.
-                if is_full(full_at, 0).await? {
-                    print_stopped(&entries[place..], added, console).await?;
+                if let Some(stop) = bounds.stop(0).await? {
+                    stopped = Some((stop, place));
                     break;
                 }
                 match add(entry).await {
@@ -186,6 +249,12 @@ pub async fn seed(
                 }
             }
         }
+    }
+    if let Some((stop, place)) = stopped {
+        if matches!(stop, Stop::Time) && !dry_run {
+            wait_for(&slugs, 1, DRAIN_SECONDS, &bounds, &*throttle, console).await?;
+        }
+        print_stopped(stop, &entries[place..], added, console).await?;
     }
     let verb = if dry_run { "would be added" } else { "added" };
     console.line(format!("{added} {verb}, {failed} failed, {deferred} deferred."));
@@ -271,20 +340,19 @@ fn skipped(held: &Held) -> &'static str {
     }
 }
 
-async fn is_full(full_at: Option<u64>, would_hold: u64) -> laravel::Result<bool> {
-    Ok(match full_at {
-        Some(full_at) => Library::counted().await? + would_hold >= full_at,
-        None => false,
-    })
-}
-
-/// `rest` starts at the entry the cap turned away.
-async fn print_stopped(rest: &[Entry], added: usize, console: &mut Console) -> laravel::Result<()> {
+/// `rest` starts at the first entry not looked at.
+async fn print_stopped(stop: Stop, rest: &[Entry], added: usize, console: &mut Console) -> laravel::Result<()> {
     let mut waiting = 0;
     for entry in rest {
         waiting += usize::from(matches!(held(&repo(entry)?).await?, Held::Waiting));
     }
-    console.line(format!("stopped at the cap: {added} added, {waiting} waiting"));
+    console.line(match stop {
+        Stop::Time => {
+            format!("stopped at the time limit: {added} added, {waiting} waiting; run it again to go on")
+        }
+        Stop::Size { held, limit } => format!("stopped at the size limit: {held} of {limit} bytes"),
+        Stop::Cap => format!("stopped at the cap: {added} added, {waiting} waiting"),
+    });
     Ok(())
 }
 
@@ -452,19 +520,25 @@ async fn in_flight(slugs: &[String]) -> laravel::Result<Vec<LibraryVersion>> {
         .await
 }
 
-async fn wait_for_room(
+/// Wait while `limit` or more of the list's runs are in flight, but not past `grace` seconds after
+/// the time limit.
+async fn wait_for(
     slugs: &[String],
-    max_inflight: u64,
+    limit: u64,
+    grace: u64,
+    bounds: &Bounds,
     throttle: &dyn Throttle,
     console: &mut Console,
 ) -> laravel::Result<()> {
+    let until = bounds.max_seconds.map(|max| max.saturating_add(grace));
     for wait in 0.. {
         let flying = in_flight(slugs).await?.len();
-        if (flying as u64) < max_inflight {
+        let seconds = bounds.seconds();
+        if (flying as u64) < limit || until.is_some_and(|until| seconds >= until) {
             break;
         }
         if wait % WAITS_PER_NOTICE == 0 {
-            console.line(format!("waiting for {flying} runs"));
+            console.line(format!("waiting for {flying} runs ({} min)", seconds / 60));
         }
         throttle.wait().await;
     }
