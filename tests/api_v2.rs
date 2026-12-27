@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use context9_core::{NOT_FOUND_TEXT, format_context};
 use context9_parser::count_tokens;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use support::{every_snippet, fake_embeddings, seed_demo, seed_sections};
@@ -268,5 +269,45 @@ async fn tokens_is_clamped(app: Application) -> laravel::Result<()> {
     assert_eq!(keys_of(&response.json()), keys_of(&fixture("error_400.json")));
     assert_eq!(response.json()["error"], "invalid_request");
     assert_eq!(response.json()["message"], "tokens must be an integer");
+    Ok(())
+}
+
+/// The phases of an answer's `Server-Timing` header, with their milliseconds.
+fn server_timing(response: &TestResponse) -> Vec<(String, f64)> {
+    let header = response.header("server-timing").expect("a Server-Timing header");
+    header
+        .split(", ")
+        .map(|entry| {
+            let (name, millis) = entry.split_once(";dur=").expect("name;dur=millis");
+            (name.to_owned(), millis.parse().expect("milliseconds"))
+        })
+        .collect()
+}
+
+#[laravel::test]
+async fn server_timing_names_the_phases_that_ran(app: Application) -> laravel::Result<()> {
+    // What a loaded machine may spend between phases, past the 5 ms allowed.
+    const SLACK_MS: f64 = 20.0;
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    let url = "/api/v2/context?libraryId=/acme/demo&query=a-secret-question";
+
+    let uncached = app.get(url).await;
+    uncached.assert_ok();
+    let phases = server_timing(&uncached);
+    let names: Vec<&str> = phases.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["total", "cache", "embed", "sql", "rank"]);
+    let (total, sum) = (phases[0].1, phases[1..].iter().map(|(_, millis)| millis).sum::<f64>());
+    assert!((total - sum).abs() <= 5.0 + SLACK_MS, "{phases:?}");
+
+    let cached = app.get(url).await;
+    cached.assert_ok();
+    let names: Vec<String> = server_timing(&cached).into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["total", "cache"]);
+
+    for response in [uncached, cached] {
+        let header = response.header("server-timing").expect("a Server-Timing header");
+        assert!(!header.contains("secret"), "{header}");
+    }
     Ok(())
 }

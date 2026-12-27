@@ -1152,3 +1152,29 @@ async fn a_webhook_that_never_answers_is_given_up_after_5_seconds(_app: Applicat
     );
     Ok(())
 }
+
+#[laravel::test(app = metered)]
+async fn metrics_time_each_phase_of_a_context_request(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    app.get(CONTEXT).await.assert_ok();
+
+    let scraped = scrape(&app).await;
+
+    assert!(
+        scraped.contains("# TYPE context9_context_phase_seconds histogram"),
+        "{scraped}"
+    );
+    for phase in ["cache", "embed", "sql", "rank"] {
+        for series in [
+            format!("context9_context_phase_seconds_bucket{{phase=\"{phase}\",le=\"0.01\"}} "),
+            format!("context9_context_phase_seconds_bucket{{phase=\"{phase}\",le=\"10\"}} "),
+            format!("context9_context_phase_seconds_sum{{phase=\"{phase}\"}} "),
+        ] {
+            assert!(scraped.contains(&series), "no {series} in\n{scraped}");
+        }
+        let none = format!("context9_context_phase_seconds_count{{phase=\"{phase}\"}} 0\n");
+        assert!(!scraped.contains(&none), "{phase} was not observed:\n{scraped}");
+    }
+    Ok(())
+}

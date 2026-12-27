@@ -17,6 +17,7 @@ use crate::app::statement_cancelled;
 use crate::config::feedback::Feedback;
 use crate::config::ondemand::OnDemand;
 use crate::models::feedback::{self, Rating, Recorded};
+use crate::observability::metrics::Phases;
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
 use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT};
@@ -95,7 +96,7 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
     };
     let budget = retrieval::clamp_budget(integer(&arguments, "tokens")?);
     // The text `/v2/context` sends, so the two share cached answers.
-    let answer = retrieval::query_or_request(&request, Kind::Text, budget)
+    let answer = retrieval::query_or_request(&request, Kind::Text, budget, &mut Phases::start())
         .await
         .map_err(failed)?;
     // A library on its way is an ordinary answer telling the agent to ask again, never an error.

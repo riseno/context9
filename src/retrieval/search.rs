@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use context9_core::version::{self, Candidate, MAX_REQUEST_CHARS, Resolution};
 use context9_core::{ContextSnippet, LibraryId, format_context};
 use context9_parser::count_tokens;
@@ -13,6 +15,7 @@ use crate::app::statement_cancelled;
 use crate::config::embeddings::Embeddings;
 use crate::config::retrieval::Retrieval;
 use crate::models::{Library, LibraryState, LibraryVersion};
+use crate::observability::metrics::{Phase, Phases};
 use crate::ondemand::{self, Lookup};
 
 pub const DEFAULT_TOKEN_BUDGET: u32 = 5000;
@@ -93,29 +96,40 @@ pub enum Answer {
 /// before (nothing is embedded), else kept there; either way one of the library's queries. A
 /// degraded answer marks the request (`shed::mark_lexical`), but for a timed out one; a shed one is
 /// kept a minute under its own key, which only a lexical query reads. For a library nothing is served of, or no snippet of
-/// answers, an on-demand lookup of its ID, which is never kept.
-pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget: u32) -> laravel::Result<Answer> {
-    if let Some(served) = served_version(request).await? {
+/// answers, an on-demand lookup of its ID, which is never kept. The time of each phase run is added
+/// to `phases` and observed.
+pub async fn query_or_request(
+    request: &ContextRequest,
+    kind: Kind,
+    token_budget: u32,
+    phases: &mut Phases,
+) -> laravel::Result<Answer> {
+    let answer = answer_or_request(request, kind, token_budget, phases).await;
+    phases.observe();
+    answer
+}
+
+async fn answer_or_request(
+    request: &ContextRequest,
+    kind: Kind,
+    token_budget: u32,
+    phases: &mut Phases,
+) -> laravel::Result<Answer> {
+    if let Some(served) = phases.time(Phase::Cache, served_version(request)).await? {
         let key = cache::key(request, &served, kind, token_budget);
-        if let Some(answer) = cache::lookup(&key).await? {
-            count_query(served.library_id).await;
-            return Ok(Answer::Context {
-                answer,
-                degraded: false,
-            });
+        if let Some(kept) = phases.time(Phase::Cache, kept(&key, served.library_id)).await? {
+            return Ok(kept);
         }
         let degraded_key = cache::degraded(&key);
-        if shed::mode().await? == Mode::Lexical
-            && let Some(answer) = cache::lookup(&degraded_key).await?
-        {
-            count_query(served.library_id).await;
-            return Ok(degraded(answer));
-        }
-        if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &Retrieval::current()).await?
-        {
+        let tuning = Retrieval::current();
+        if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &tuning, phases).await? {
+            let started = Instant::now();
             let answer = cache::render(kind, request, &found)?;
+            phases.add(Phase::Rank, started);
             let Some(why) = found.degraded else {
-                cache::store(&key, &answer, cache::context_ttl()).await;
+                phases
+                    .time(Phase::Cache, cache::store(&key, &answer, cache::context_ttl()))
+                    .await;
                 return Ok(Answer::Context {
                     answer,
                     degraded: false,
@@ -124,7 +138,9 @@ pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget
             // Only a lexical query reads it, and a failed embedding is no reason to be one.
             let ttl = cache::degraded_ttl();
             if why == Degraded::Shed && !ttl.is_zero() {
-                cache::store(&degraded_key, &answer, ttl).await;
+                phases
+                    .time(Phase::Cache, cache::store(&degraded_key, &answer, ttl))
+                    .await;
             }
             // Not the embedder's doing, so the request is not marked lexical.
             return Ok(match why {
@@ -134,6 +150,22 @@ pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget
         }
     }
     Ok(Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?))
+}
+
+/// The answer kept under `key`, or while queries are shed the degraded one, counted as a query.
+async fn kept(key: &str, library_id: u64) -> laravel::Result<Option<Answer>> {
+    let kept = match cache::lookup(key).await? {
+        Some(answer) => Some(Answer::Context {
+            answer,
+            degraded: false,
+        }),
+        None if shed::mode().await? == Mode::Lexical => cache::lookup(&cache::degraded(key)).await?.map(degraded),
+        None => None,
+    };
+    if kept.is_some() {
+        count_query(library_id).await;
+    }
+    Ok(kept)
 }
 
 fn degraded(answer: Cached) -> Answer {
@@ -162,7 +194,7 @@ pub async fn query_context_tuned(
     tuning: &Retrieval,
 ) -> laravel::Result<ContextOutcome> {
     match served_version(request).await? {
-        Some(served) => query_served(served, request, token_budget, tuning).await,
+        Some(served) => query_served(served, request, token_budget, tuning, &mut Phases::start()).await,
         None => Ok(ContextOutcome::NotFound),
     }
 }
@@ -261,6 +293,7 @@ async fn query_served(
     request: &ContextRequest,
     token_budget: u32,
     tuning: &Retrieval,
+    phases: &mut Phases,
 ) -> laravel::Result<ContextOutcome> {
     let query: String = request.query.trim().chars().take(MAX_QUERY_CHARS).collect();
     if query.is_empty() {
@@ -272,7 +305,7 @@ async fn query_served(
     // server busy with indexing (or down) gives no query vector, and while queries are shed.
     let space = Embeddings::current().space();
     let embedded = match served.embedding_space.as_deref() == Some(space.as_str()) {
-        true => Some(ai::embed_query(&query).await),
+        true => Some(phases.time(Phase::Embed, ai::embed_query(&query)).await),
         false => None,
     };
     if let Some(Err(error)) = &embedded
@@ -283,24 +316,28 @@ async fn query_served(
     let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
     let (version_id, candidates) = (served.id, tuning.candidates);
     let mut timed_out = false;
-    let rows = match ranking(version_id, &space, query_vec, &query, candidates).await {
-        Err(error) if error.downcast_ref::<DatabaseError>().is_some_and(statement_cancelled) => {
-            tracing::warn!("the ranking query was cancelled; ranking by full text alone");
-            timed_out = true;
-            let rows = db::transaction(async |_| {
-                db::query!("SET LOCAL statement_timeout = '3s'").statement().await?;
-                ranking(version_id, &space, None, &query, (candidates / 4).max(1)).await
-            })
-            .await?;
-            // Finding nothing this way says nothing about the library.
-            if rows.is_empty() {
-                return Err(error);
+    let ranked_rows = async {
+        match ranking(version_id, &space, query_vec, &query, candidates).await {
+            Err(error) if error.downcast_ref::<DatabaseError>().is_some_and(statement_cancelled) => {
+                tracing::warn!("the ranking query was cancelled; ranking by full text alone");
+                timed_out = true;
+                let rows = db::transaction(async |_| {
+                    db::query!("SET LOCAL statement_timeout = '3s'").statement().await?;
+                    ranking(version_id, &space, None, &query, (candidates / 4).max(1)).await
+                })
+                .await?;
+                // Finding nothing this way says nothing about the library.
+                if rows.is_empty() {
+                    return Err(error);
+                }
+                Ok(rows)
             }
-            rows
+            rows => rows,
         }
-        rows => rows?,
     };
+    let rows = phases.time(Phase::Sql, ranked_rows).await?;
 
+    let started = Instant::now();
     let found = rows
         .iter()
         .map(|row| {
@@ -343,14 +380,18 @@ async fn query_served(
         .take(PACKED_FROM)
         .map(|ranked| ranked.snippet)
         .collect();
-    count_query(library_id).await;
+    phases.add(Phase::Rank, started);
+    phases.time(Phase::Cache, count_query(library_id)).await;
+    let started = Instant::now();
     let note = match timed_out {
         true => Some(note.map_or_else(|| TIMEOUT_NOTE.to_owned(), |note| format!("{note}; {TIMEOUT_NOTE}"))),
         false => note,
     };
     let note_tokens = count_tokens(&format_context(&[], note.as_deref()));
+    let snippets = pack(ranked, token_budget.saturating_sub(note_tokens));
+    phases.add(Phase::Rank, started);
     Ok(ContextOutcome::Found(ContextAnswer {
-        snippets: pack(ranked, token_budget.saturating_sub(note_tokens)),
+        snippets,
         note,
         requested,
         served: served.label,

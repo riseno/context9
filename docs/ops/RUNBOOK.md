@@ -139,6 +139,8 @@ Three things tell the operator how the server is doing: the status page, a Prome
 
 **`GET /admin/status`**, signed in as an operator, shows the queues (jobs waiting, the oldest one ready to run, submissions waiting for review), the runs (queued, indexing, failed, overdue by 15 minutes, and the libraries the daily trust recompute could not score), GitHub's calls left this hour, whether queries are answered from full text alone and for how long, the readiness checks, and the runs failed in the last 24 hours by library ID and version.
 
+**`Server-Timing`** on `GET /api/v2/context` answers where one slow request went, without `/metrics`: `total` and the phases above that ran, in milliseconds (`total;dur=412.0, cache;dur=3.1, embed;dur=350.2, sql;dur=55.4, rank;dur=2.8`). A cached answer has `total` and `cache` only. Errors carry no header.
+
 **`GET /metrics`** answers `404` while `METRICS_TOKEN` is unset: leave it unset on Laravel Cloud, which has metrics of its own and no proxy in front that could keep `/metrics` private. Set, it needs `Authorization: Bearer <METRICS_TOKEN>` (`401` otherwise) and answers Prometheus' text format, `no-store`. It is outside the web and API groups, so it starts no session and is answered while the in-flight gate turns callers away. Its labels are route templates and fixed words only: no library ID, query, key or address.
 
 | Metric | Type | What it counts |
@@ -148,6 +150,7 @@ Three things tell the operator how the server is doing: the status page, a Prome
 | `context9_shed_total{mode}` | counter | Queries answered with their vector (`normal`), and from full text alone, as they were shed or their embedding failed (`lexical`). |
 | `context9_embed_seconds{kind}` | histogram | Embedding calls' wall time, `query` or `document`, in buckets from 25 ms to 120 s. `/ready`'s probes count as queries. |
 | `context9_embed_failures_total{kind}` | counter | Embedding calls that failed. |
+| `context9_context_phase_seconds{phase}` | histogram | Time context requests (REST and MCP) spent in each phase they ran, in buckets from 10 ms to 10 s: `cache` (picking the served version, reading and keeping the cached answer, counting the query), `embed` (the query embedding), `sql` (the ranking query and its retry after a timeout), `rank` (ordering, packing and rendering). |
 | `context9_db_up` | gauge | `1` when the database answered this scrape's queries within 2 seconds; the gauges below are only there then. |
 | `context9_queue_depth{queue}` | gauge | Jobs waiting on `indexing`, `ondemand` and `default`. |
 | `context9_oldest_queued_seconds` | gauge | How long the oldest job ready to run has waited. |

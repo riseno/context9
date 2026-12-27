@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use super::{ApiError, busy, rate_limited, required, sent, with_etag};
+use crate::observability::metrics::Phases;
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
 use crate::retrieval::{self, Answer, ContextRequest};
@@ -23,7 +24,9 @@ pub struct ContextParams {
 
 /// `GET /api/v2/context?libraryId&query[&language][&version][&type=txt|json][&tokens]`, from the response
 /// cache when the served version answered the same before.
+/// `Server-Timing` says how long each phase of it took.
 pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel::Result<Response> {
+    let mut phases = Phases::start();
     let library_id: LibraryId = required("libraryId", params.library_id.as_deref())?
         .parse()
         .map_err(ApiError::from)?;
@@ -43,14 +46,16 @@ pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel
         .map_err(|_| ApiError::InvalidRequest("tokens must be an integer"))?;
     let json = params.format.as_deref() == Some("json");
     let kind = if json { Kind::Json } else { Kind::Text };
-    match retrieval::query_or_request(&request, kind, retrieval::clamp_budget(tokens)).await? {
+    let budget = retrieval::clamp_budget(tokens);
+    let response = match retrieval::query_or_request(&request, kind, budget, &mut phases).await? {
         Answer::Context {
             answer,
             degraded: false,
-        } => Ok(with_etag(answer, &http)),
-        Answer::Context { answer, degraded: true } => Ok(sent(answer)),
-        Answer::Unavailable(lookup) => unavailable(&lookup, json),
-    }
+        } => with_etag(answer, &http),
+        Answer::Context { answer, degraded: true } => sent(answer),
+        Answer::Unavailable(lookup) => unavailable(&lookup, json)?,
+    };
+    Ok(response.with_header("server-timing", phases.server_timing()))
 }
 
 /// A library being indexed, or whose first run failed and will be retried, is a 202 saying when

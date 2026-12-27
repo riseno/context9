@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::{Display, Write};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::ops;
 
@@ -37,26 +37,110 @@ impl Embeds {
     }
 }
 
-/// Observations over [`EMBED_BUCKETS`]; each bucket counts those at or under its bound, as
+/// The upper bounds, in seconds, of the context phase buckets.
+const PHASE_BUCKETS: [f64; 10] = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0];
+
+/// A part of answering a context request, in the order it runs.
+#[derive(Debug, Clone, Copy)]
+pub enum Phase {
+    /// Picking the served version, reading and keeping the cached answer, counting the query.
+    Cache,
+    /// The query embedding.
+    Embed,
+    /// The ranking query, and its retry after a timeout.
+    Sql,
+    /// Ordering, packing and rendering the snippets.
+    Rank,
+}
+
+const PHASE_NAMES: [&str; 4] = ["cache", "embed", "sql", "rank"];
+static PHASE_SECONDS: [Histogram<10>; 4] = [const { Histogram::with_bounds(PHASE_BUCKETS) }; 4];
+
+/// How long one context request spent in each [`Phase`] it ran.
+pub struct Phases {
+    started: Instant,
+    spent: [Option<Duration>; 4],
+}
+
+impl Phases {
+    pub fn start() -> Self {
+        Self {
+            started: Instant::now(),
+            spent: [None; 4],
+        }
+    }
+
+    /// Adds the time since `since` to `phase`.
+    pub fn add(&mut self, phase: Phase, since: Instant) {
+        *self.spent[phase as usize].get_or_insert_default() += since.elapsed();
+    }
+
+    /// Runs `work` as part of `phase`.
+    pub async fn time<T>(&mut self, phase: Phase, work: impl Future<Output = T>) -> T {
+        let started = Instant::now();
+        let done = work.await;
+        self.add(phase, started);
+        done
+    }
+
+    /// Counts each phase that ran in `context9_context_phase_seconds`.
+    pub fn observe(&self) {
+        for (histogram, spent) in PHASE_SECONDS.iter().zip(self.spent) {
+            if let Some(spent) = spent {
+                histogram.observe(spent);
+            }
+        }
+    }
+
+    /// A `Server-Timing` header's value: the time since [`Phases::start`], then each phase that ran,
+    /// in milliseconds.
+    pub fn server_timing(&self) -> String {
+        let millis = |name, spent: Duration| format!("{name};dur={:.1}", spent.as_secs_f64() * 1e3);
+        let phases = PHASE_NAMES
+            .into_iter()
+            .zip(self.spent)
+            .filter_map(|(name, spent)| Some(millis(name, spent?)));
+        std::iter::once(millis("total", self.started.elapsed()))
+            .chain(phases)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Observations over its bounds; each bucket counts those at or under its bound, as
 /// Prometheus reads them, and `count` is the `+Inf` bucket.
-#[derive(Default)]
-pub struct Histogram {
-    buckets: [AtomicU64; EMBED_BUCKETS.len()],
+pub struct Histogram<const N: usize = 12> {
+    bounds: [f64; N],
+    buckets: [AtomicU64; N],
     count: AtomicU64,
     sum_micros: AtomicU64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Snapshot {
-    pub buckets: [u64; EMBED_BUCKETS.len()],
+pub struct Snapshot<const N: usize = 12> {
+    pub buckets: [u64; N],
     pub count: u64,
     pub sum_seconds: f64,
 }
 
 impl Histogram {
+    /// Over [`EMBED_BUCKETS`].
     pub const fn new() -> Self {
+        Self::with_bounds(EMBED_BUCKETS)
+    }
+}
+
+impl Default for Histogram {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<const N: usize> Histogram<N> {
+    const fn with_bounds(bounds: [f64; N]) -> Self {
         Self {
-            buckets: [const { AtomicU64::new(0) }; EMBED_BUCKETS.len()],
+            bounds,
+            buckets: [const { AtomicU64::new(0) }; N],
             count: AtomicU64::new(0),
             sum_micros: AtomicU64::new(0),
         }
@@ -64,7 +148,7 @@ impl Histogram {
 
     pub fn observe(&self, elapsed: Duration) {
         let seconds = elapsed.as_secs_f64();
-        for (bucket, bound) in self.buckets.iter().zip(EMBED_BUCKETS) {
+        for (bucket, bound) in self.buckets.iter().zip(self.bounds) {
             if seconds <= bound {
                 bucket.fetch_add(1, Ordering::Relaxed);
             }
@@ -75,7 +159,7 @@ impl Histogram {
     }
 
     /// The counts now; read one at a time, so an observation made meanwhile may show in some.
-    pub fn snapshot(&self) -> Snapshot {
+    pub fn snapshot(&self) -> Snapshot<N> {
         Snapshot {
             buckets: self.buckets.each_ref().map(|bucket| bucket.load(Ordering::Relaxed)),
             count: self.count.load(Ordering::Relaxed),
@@ -165,20 +249,7 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
         [],
     );
     for (kind, embeds) in kinds {
-        let seconds = embeds.seconds.snapshot();
-        let bounds = EMBED_BUCKETS.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
-        for (bound, count) in bounds.zip(seconds.buckets.into_iter().chain([seconds.count])) {
-            let _ = writeln!(
-                out,
-                "context9_embed_seconds_bucket{{kind=\"{kind}\",le=\"{bound}\"}} {count}"
-            );
-        }
-        let _ = writeln!(
-            out,
-            "context9_embed_seconds_sum{{kind=\"{kind}\"}} {}",
-            seconds.sum_seconds
-        );
-        let _ = writeln!(out, "context9_embed_seconds_count{{kind=\"{kind}\"}} {}", seconds.count);
+        series(&mut out, "context9_embed_seconds", "kind", kind, &embeds.seconds);
     }
     family(
         &mut out,
@@ -187,6 +258,16 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
         "Embedding calls that failed, by kind.",
         labelled("kind", kinds.map(|(kind, embeds)| (kind, load(&embeds.failures)))),
     );
+    family::<u64>(
+        &mut out,
+        "context9_context_phase_seconds",
+        "histogram",
+        "The time context requests spent in each phase they ran, over REST and MCP.",
+        [],
+    );
+    for (phase, histogram) in PHASE_NAMES.into_iter().zip(&PHASE_SECONDS) {
+        series(&mut out, "context9_context_phase_seconds", "phase", phase, histogram);
+    }
     family(
         &mut out,
         "context9_db_up",
@@ -308,6 +389,17 @@ fn family<V: Display>(
             labels => writeln!(out, "{name}{{{labels}}} {value}"),
         };
     }
+}
+
+/// The bucket, sum and count lines of the `histogram` named `name` and labelled `label="{value}"`.
+fn series<const N: usize>(out: &mut String, name: &str, label: &str, value: &str, histogram: &Histogram<N>) {
+    let seen = histogram.snapshot();
+    let bounds = histogram.bounds.iter().map(f64::to_string).chain(["+Inf".to_owned()]);
+    for (bound, count) in bounds.zip(seen.buckets.into_iter().chain([seen.count])) {
+        let _ = writeln!(out, "{name}_bucket{{{label}=\"{value}\",le=\"{bound}\"}} {count}");
+    }
+    let _ = writeln!(out, "{name}_sum{{{label}=\"{value}\"}} {}", seen.sum_seconds);
+    let _ = writeln!(out, "{name}_count{{{label}=\"{value}\"}} {}", seen.count);
 }
 
 /// One sample per value, labelled `label="{its name}"`.
