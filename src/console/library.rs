@@ -253,9 +253,16 @@ pub async fn docs_site(
                 library.slug
             )));
         }
+        if library.kind != LibraryKind::Git {
+            return Err(laravel::Error::msg(format!(
+                "{} is not a git repository; a docs site only supplements one",
+                library.slug
+            )));
+        }
         let Some(url) = library.docs_url.as_deref().and_then(repo_config::docs_url) else {
             return Err(laravel::Error::msg(format!(
-                "{0} has no docs URL; set one with library:add --docs-url (run library:remove {0} first)",
+                "{0} has no docs URL; set one with library:add --docs-url after library:remove {0}, which also \
+                 deletes the library's feedback and query statistics",
                 library.slug
             )));
         };

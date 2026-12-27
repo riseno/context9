@@ -411,6 +411,7 @@ async fn the_docs_site_switch_needs_an_operator_library_a_docs_url_and_a_licence
     };
 
     refused("--enable --licence checked", "library:add --docs-url").await;
+    refused("--enable --licence checked", "feedback and query statistics").await;
     update!(library {
         docs_url: Some("https://docs.example.com/".to_owned())
     })
@@ -426,6 +427,13 @@ async fn the_docs_site_switch_needs_an_operator_library_a_docs_url_and_a_licence
     })
     .await?;
     refused("--enable --licence checked", "on-demand").await;
+    let mut library = Library::find_or_fail(library.id).await?;
+    update!(library {
+        origin: LibraryOrigin::Operator,
+        kind: LibraryKind::Website
+    })
+    .await?;
+    refused("--enable --licence checked", "not a git repository").await;
     let library = Library::find_or_fail(library.id).await?;
     assert!(!library.docs_site_enabled && library.docs_site_licence.is_none());
     Ok(())
