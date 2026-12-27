@@ -8,16 +8,21 @@ use context9_core::tools::{
     optional, required,
 };
 use context9_core::{LibraryId, LibraryIdError, NOT_FOUND_TEXT};
+use laravel::db::DatabaseError;
 use laravel::validation::{Validate, ValidationError};
 use laravel_mcp::{Server, Tool, ToolDefinition, ToolResult};
 use serde_json::Value;
 
+use crate::app::statement_cancelled;
 use crate::config::feedback::Feedback;
 use crate::config::ondemand::OnDemand;
 use crate::models::feedback::{self, Rating, Recorded};
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
 use crate::retrieval::{self, Answer, ContextRequest, DEFAULT_SEARCH_LIMIT};
+
+/// What a tool says when its statements were stopped for taking too long.
+const BUSY_TEXT: &str = "The library is busy; try again";
 
 /// The MCP server; its tools resolve services from the running application on each call.
 pub fn server() -> &'static Server {
@@ -149,7 +154,10 @@ async fn submit_feedback(arguments: Value) -> Result<ToolResult, String> {
 
 /// Logs the failure and returns the text the model sees, without internal details.
 fn failed(error: laravel::Error) -> String {
-    let message = format!("context9 could not answer: {}", laravel::errors::public_message(&error));
+    let message = match error.downcast_ref::<DatabaseError>() {
+        Some(database) if statement_cancelled(database) => BUSY_TEXT.to_owned(),
+        _ => format!("context9 could not answer: {}", laravel::errors::public_message(&error)),
+    };
     laravel::report(error);
     message
 }

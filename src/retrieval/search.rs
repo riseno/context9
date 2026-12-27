@@ -1,7 +1,7 @@
 use context9_core::version::{self, Candidate, MAX_REQUEST_CHARS, Resolution};
 use context9_core::{ContextSnippet, LibraryId, format_context};
 use context9_parser::count_tokens;
-use laravel::db;
+use laravel::db::{self, DatabaseError, Row, Vector};
 use laravel::time::Timestamp;
 
 use super::cache::{self, Cached, Kind};
@@ -9,6 +9,7 @@ use super::pack;
 use super::rank::{self, Ranked};
 use super::shed::{self, Mode, Shedding};
 use crate::ai;
+use crate::app::statement_cancelled;
 use crate::config::embeddings::Embeddings;
 use crate::config::retrieval::Retrieval;
 use crate::models::{Library, LibraryState, LibraryVersion};
@@ -22,6 +23,8 @@ pub const MAX_TOKEN_BUDGET: u32 = 20_000;
 const MAX_QUERY_CHARS: usize = 1000;
 /// The best-ranked snippets an answer is packed from.
 const PACKED_FROM: usize = 30;
+/// Said by an answer made after its ranking query was cancelled ([`Degraded::Timeout`]).
+const TIMEOUT_NOTE: &str = "the library is busy; ranked by full text alone";
 
 #[derive(Debug, Clone)]
 pub struct ContextRequest {
@@ -43,8 +46,8 @@ pub struct ContextAnswer {
     pub served: String,
     pub status: VersionStatus,
     pub indexed_at: Option<Timestamp>,
-    /// Why it was ranked by full text alone where its vectors could have ranked it: a later call
-    /// may rank better.
+    /// Why it was ranked by full text alone where its vectors could have ranked it, or where the
+    /// full ranking ran out of time: a later call may rank better.
     pub degraded: Option<Degraded>,
 }
 
@@ -54,6 +57,8 @@ pub enum Degraded {
     Failed,
     /// The query was not embedded, as queries are shed (`shed::mode`).
     Shed,
+    /// The ranking query was cancelled by the statement timeout.
+    Timeout,
 }
 
 /// How the served version relates to the requested one.
@@ -86,8 +91,8 @@ pub enum Answer {
 
 /// [`query_context`] as `kind`, from the response cache when the served version answered the same
 /// before (nothing is embedded), else kept there; either way one of the library's queries. A
-/// degraded answer marks the request (`shed::mark_lexical`); a shed one is kept a minute under its
-/// own key, which only a lexical query reads. For a library nothing is served of, or no snippet of
+/// degraded answer marks the request (`shed::mark_lexical`), but for a timed out one; a shed one is
+/// kept a minute under its own key, which only a lexical query reads. For a library nothing is served of, or no snippet of
 /// answers, an on-demand lookup of its ID, which is never kept.
 pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget: u32) -> laravel::Result<Answer> {
     if let Some(served) = served_version(request).await? {
@@ -121,7 +126,11 @@ pub async fn query_or_request(request: &ContextRequest, kind: Kind, token_budget
             if why == Degraded::Shed && !ttl.is_zero() {
                 cache::store(&degraded_key, &answer, ttl).await;
             }
-            return Ok(degraded(answer));
+            // Not the embedder's doing, so the request is not marked lexical.
+            return Ok(match why {
+                Degraded::Timeout => Answer::Context { answer, degraded: true },
+                Degraded::Shed | Degraded::Failed => degraded(answer),
+            });
         }
     }
     Ok(Answer::Unavailable(ondemand::request_by_id(&request.library_id).await?))
@@ -239,6 +248,8 @@ async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Serv
 /// The snippets of `served`'s generation that best answer the query, fused from vector and
 /// full-text rankings (full text alone without a query vector, or for a version embedded in
 /// another space), within `token_budget` rendered tokens. A served version with no snippets is not found.
+/// A ranking cancelled by the statement timeout is run once more, by full text alone over a quarter
+/// of the candidates within 3 s.
 async fn query_served(
     Served {
         version: served,
@@ -270,46 +281,25 @@ async fn query_served(
         ai::warn_failed(error, "ranking by full text alone");
     }
     let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
-    let fallback = query_vec.is_none();
     let (version_id, candidates) = (served.id, tuning.candidates);
-    // Reads the served generation and its space in the snippets' snapshot: `served`, read before
-    // the embedding call, may have been replaced and deleted by a re-index since. A vector of
-    // another length than the query's (in a generation mixed before reuse checked lengths) is
-    // left out of the vector ranking, as pgvector refuses to compare the two. Full text alone,
-    // the fallback, matches any word of the question, as hardly one snippet holds all of them;
-    // beside the vector ranking it needs them all, which ranks better there.
-    // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval at M4 (docs/spikes/retrieval-latency.md) but passed the gate in M5 as an expression index (docs/COSTS.md, "HNSW at one million rows"): adopt it, per that recipe, when one version passes 100k snippets.
-    let rows = db::query!(
-        "WITH vec AS (
-             SELECT id, rank() OVER (ORDER BY distance) AS r FROM (
-                 SELECT id, embedding <=> {query_vec} AS distance
-                 FROM snippets
-                 WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND {query_vec}::vector IS NOT NULL
-                   AND vector_dims(embedding) = vector_dims({query_vec}::vector)
-                   AND generation = (SELECT generation FROM library_versions
-                                     WHERE id = {version_id} AND embedding_space = {space})
-                 ORDER BY distance LIMIT {candidates}
-             ) nearest
-         ), fts AS (
-             SELECT id, rank() OVER (ORDER BY score DESC) AS r FROM (
-                 SELECT id, ts_rank_cd(tsv, terms) AS score
-                 FROM snippets, CAST(CASE WHEN {fallback}
-                     THEN replace(plainto_tsquery('english', {query})::text, ' & ', ' | ')
-                     ELSE websearch_to_tsquery('english', {query})::text END AS tsquery) AS terms
-                 WHERE library_version_id = {version_id} AND tsv @@ terms
-                   AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
-                 ORDER BY score DESC LIMIT {candidates}
-             ) matched
-         )
-         SELECT vec.r AS vector_rank, fts.r AS fts_rank, s.document_id,
-                s.kind, s.title, s.description, s.language, s.code, s.content, s.source_url, s.token_count,
-                d.title AS page_title, d.path AS source_file
-         FROM vec FULL JOIN fts ON fts.id = vec.id
-         JOIN snippets s ON s.id = COALESCE(vec.id, fts.id) JOIN documents d ON d.id = s.document_id
-         ORDER BY s.id"
-    )
-    .select()
-    .await?;
+    let mut timed_out = false;
+    let rows = match ranking(version_id, &space, query_vec, &query, candidates).await {
+        Err(error) if error.downcast_ref::<DatabaseError>().is_some_and(statement_cancelled) => {
+            tracing::warn!("the ranking query was cancelled; ranking by full text alone");
+            timed_out = true;
+            let rows = db::transaction(async |_| {
+                db::query!("SET LOCAL statement_timeout = '3s'").statement().await?;
+                ranking(version_id, &space, None, &query, (candidates / 4).max(1)).await
+            })
+            .await?;
+            // Finding nothing this way says nothing about the library.
+            if rows.is_empty() {
+                return Err(error);
+            }
+            rows
+        }
+        rows => rows?,
+    };
 
     let found = rows
         .iter()
@@ -354,6 +344,10 @@ async fn query_served(
         .map(|ranked| ranked.snippet)
         .collect();
     count_query(library_id).await;
+    let note = match timed_out {
+        true => Some(note.map_or_else(|| TIMEOUT_NOTE.to_owned(), |note| format!("{note}; {TIMEOUT_NOTE}"))),
+        false => note,
+    };
     let note_tokens = count_tokens(&format_context(&[], note.as_deref()));
     Ok(ContextOutcome::Found(ContextAnswer {
         snippets: pack(ranked, token_budget.saturating_sub(note_tokens)),
@@ -363,11 +357,66 @@ async fn query_served(
         status,
         indexed_at: served.indexed_at,
         degraded: match &embedded {
+            _ if timed_out => Some(Degraded::Timeout),
             Some(Err(error)) if error.is::<Shedding>() => Some(Degraded::Shed),
             Some(Err(_)) => Some(Degraded::Failed),
             _ => None,
         },
     }))
+}
+
+/// The ids both rankings find in `version_id`'s served generation, with their places and their
+/// snippets; full text alone without a `query_vec`.
+async fn ranking(
+    version_id: u64,
+    space: &str,
+    query_vec: Option<Vector>,
+    query: &str,
+    candidates: i64,
+) -> laravel::Result<Vec<Row>> {
+    let fallback = query_vec.is_none();
+    // Reads the served generation and its space in the snippets' snapshot: `served`, read before
+    // the embedding call, may have been replaced and deleted by a re-index since. A vector of
+    // another length than the query's (in a generation mixed before reuse checked lengths) is
+    // left out of the vector ranking, as pgvector refuses to compare the two. It is told by its
+    // stored size (4 bytes a dimension and a header of at most 8; a vector column is never
+    // compressed), as `vector_dims` would read every vector from TOAST a second time, a third of
+    // the ranking's time (`docs/m7/FASTAPI-500.md`). Full text alone,
+    // the fallback, matches any word of the question, as hardly one snippet holds all of them;
+    // beside the vector ranking it needs them all, which ranks better there.
+    // ponytail: exact vector scan of the version (no ANN index): 74 ms for django's 10k snippets, p95 0.25 s at 100k and 1.6 s at 300k; HNSW lowered the eval at M4 (docs/spikes/retrieval-latency.md) but passed the gate in M5 as an expression index (docs/COSTS.md, "HNSW at one million rows"): adopt it, per that recipe, when one version passes 100k snippets.
+    db::query!(
+        "WITH vec AS (
+             SELECT id, rank() OVER (ORDER BY distance) AS r FROM (
+                 SELECT id, embedding <=> {query_vec} AS distance
+                 FROM snippets
+                 WHERE library_version_id = {version_id} AND embedding IS NOT NULL AND {query_vec}::vector IS NOT NULL
+                   AND pg_column_size(embedding) BETWEEN 4 * vector_dims({query_vec}::vector) + 4
+                                                     AND 4 * vector_dims({query_vec}::vector) + 8
+                   AND generation = (SELECT generation FROM library_versions
+                                     WHERE id = {version_id} AND embedding_space = {space})
+                 ORDER BY distance LIMIT {candidates}
+             ) nearest
+         ), fts AS (
+             SELECT id, rank() OVER (ORDER BY score DESC) AS r FROM (
+                 SELECT id, ts_rank_cd(tsv, terms) AS score
+                 FROM snippets, CAST(CASE WHEN {fallback}
+                     THEN replace(plainto_tsquery('english', {query})::text, ' & ', ' | ')
+                     ELSE websearch_to_tsquery('english', {query})::text END AS tsquery) AS terms
+                 WHERE library_version_id = {version_id} AND tsv @@ terms
+                   AND generation = (SELECT generation FROM library_versions WHERE id = {version_id})
+                 ORDER BY score DESC LIMIT {candidates}
+             ) matched
+         )
+         SELECT vec.r AS vector_rank, fts.r AS fts_rank, s.document_id,
+                s.kind, s.title, s.description, s.language, s.code, s.content, s.source_url, s.token_count,
+                d.title AS page_title, d.path AS source_file
+         FROM vec FULL JOIN fts ON fts.id = vec.id
+         JOIN snippets s ON s.id = COALESCE(vec.id, fts.id) JOIN documents d ON d.id = s.document_id
+         ORDER BY s.id"
+    )
+    .select()
+    .await
 }
 
 /// Adds one to today's served queries of the library, for refresh tiers; a failure is reported.

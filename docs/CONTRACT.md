@@ -177,7 +177,7 @@ On-demand lookups (a library nobody added, [below](#unknown-libraries-on-demand)
 | `LIMIT_SUBMISSIONS_PER_DAY` | `5` | libraries a user submits a day |
 | `LIMIT_REPORTS_PER_DAY` | `5` | reports a user sends a day |
 
-A query whose database work takes more than `DB_WEB_STATEMENT_TIMEOUT_MS` (8000) is stopped and answered `503` with `{"error":"timeout"}` and `Retry-After` on `/v2` (a tool error on MCP).
+A query whose database work takes more than `DB_WEB_STATEMENT_TIMEOUT_MS` (8000) is stopped and answered `503` with `{"error":"timeout"}` and `Retry-After` on `/v2` (on MCP the tool error `The library is busy; try again`). The ranking query of `/v2/context` and `query-docs` is first run once more, by full text alone within 3 s: that answer is a `200` whose text notes `the library is busy; ranked by full text alone`, with no `ETag`, and is not cached.
 
 A call is counted before its handler runs, and the handler's answer carries the caller's limit and what is left of it. Anonymously:
 

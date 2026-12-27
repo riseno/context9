@@ -976,3 +976,71 @@ async fn the_full_text_fallback_needs_any_word_of_the_question(_app: Application
     assert_eq!(titles(&answer), ["Routing", "Handlers"]);
     Ok(())
 }
+
+/// The fastapi "Server Error" (`docs/m7/FASTAPI-500.md`): the vector ranking reads every vector of
+/// the version from TOAST, and read each twice. A 768-dimension vector is two chunks there.
+#[laravel::test]
+async fn a_large_versions_ranking_reads_each_vector_once(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (version, document) = served("/acme/big", "Big", "latest", true).await?;
+    let (version_id, document_id) = (version.id, document.id);
+    // 60 % of the version matches the query's words.
+    db::query!(
+        "INSERT INTO snippets (library_version_id, document_id, generation, kind, title, description,
+                               content, source_url, token_count, position, content_hash, embedding)
+         SELECT {version_id}, {document_id}, 1, 'info', 'Section ' || i, '',
+                CASE WHEN i % 5 < 3 THEN 'Declare a dependency.' ELSE 'Other prose.' END,
+                'https://example.com/' || i, 5, i, i::text,
+                array_fill(0.1::real, ARRAY[768])::vector
+         FROM generate_series(1, 20000) AS i"
+    )
+    .statement()
+    .await?;
+    let before = chunks_read().await?;
+
+    let answer = answer(&request("/acme/big", "declare a dependency")).await?;
+
+    assert!(!answer.snippets.is_empty());
+    assert_eq!(chunks_read().await? - before, 2 * 20_000);
+    Ok(())
+}
+
+/// The TOAST chunks of `snippets` this session has read through the index.
+async fn chunks_read() -> laravel::Result<i64> {
+    db::query!("SELECT pg_stat_force_next_flush()").statement().await?;
+    db::query!(
+        "SELECT pg_stat_get_tuples_fetched(i.indexrelid) + pg_stat_get_xact_tuples_fetched(i.indexrelid) AS chunks
+         FROM pg_class c JOIN pg_index i ON i.indrelid = c.reltoastrelid
+         WHERE c.oid = 'snippets'::regclass"
+    )
+    .scalar()
+    .await?
+    .ok_or_else(|| laravel::Error::msg("snippets has no TOAST table"))
+}
+
+/// No snippet has a language, so asking for one changes the cache key and nothing else.
+#[laravel::test]
+async fn a_language_no_snippet_has_changes_nothing(_app: Application) -> laravel::Result<()> {
+    let _http = fake_query_embeddings();
+    let (_, document) = served("/acme/demo", "Demo", "latest", true).await?;
+    for (index, title) in ["Depends", "Depends with yield", "Sub-dependencies"]
+        .into_iter()
+        .enumerate()
+    {
+        snippet(
+            &document,
+            1,
+            title,
+            "Declare a dependency with Depends.",
+            None,
+            axis(index),
+        )
+        .await?;
+    }
+    let mut asked = request("/acme/demo", "Depends");
+    let without = answer(&asked).await?;
+    asked.language = Some("Python".to_owned());
+
+    assert_eq!(answer(&asked).await?.snippets, without.snippets);
+    Ok(())
+}

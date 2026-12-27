@@ -25,6 +25,13 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 /// Postgres' `query_canceled`.
 const QUERY_CANCELED: &str = "57014";
 
+/// Whether Postgres stopped the statement, as it does past the web server's statement timeout.
+pub(crate) fn statement_cancelled(error: &DatabaseError) -> bool {
+    error
+        .as_server_error()
+        .is_some_and(|server| server.code.as_deref() == Some(QUERY_CANCELED))
+}
+
 pub fn configure() -> ApplicationBuilder {
     let app = application();
     #[cfg(feature = "sentry")]
@@ -71,10 +78,7 @@ fn application() -> ApplicationBuilder {
             });
             // The web server's statement timeout: the query was too broad for now, not a fault.
             errors.render(|error: &DatabaseError, request, _status| {
-                let cancelled = error
-                    .as_server_error()
-                    .is_some_and(|server| server.code.as_deref() == Some(QUERY_CANCELED));
-                (cancelled && request.path().starts_with("/api/")).then(|| {
+                (statement_cancelled(error) && request.path().starts_with("/api/")).then(|| {
                     error_body("timeout", QUERY_TIMEOUT_TEXT)
                         .with_status(StatusCode::SERVICE_UNAVAILABLE)
                         .with_header("retry-after", "30")

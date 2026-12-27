@@ -10,6 +10,7 @@ use app::models::{Takedown, User};
 use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 use support::logs::Logs;
 use support::{fake_embeddings, seed_demo};
 
@@ -44,6 +45,90 @@ async fn a_slow_query_is_cancelled_and_answered_as_a_clean_error(app: Applicatio
     assert!(response.header("retry-after").is_some());
     assert_eq!(response.json()["error"], "timeout");
     assert!(!logs.text().contains("a-secret-question"), "{}", logs.text());
+    Ok(())
+}
+
+/// Every read of the snippets sleeps `first` seconds under the web's limit, and `retry` seconds
+/// under the retry's.
+async fn slow_snippets(first: f64, retry: f64) -> laravel::Result<()> {
+    // A view's definition takes no bind parameters, so it reads them from a table.
+    db::query!("CREATE TABLE naps AS SELECT {first}::float8 AS first, {retry}::float8 AS retry")
+        .statement()
+        .await?;
+    db::query!("ALTER TABLE snippets RENAME TO snippets_kept")
+        .statement()
+        .await?;
+    db::query!(
+        "CREATE VIEW snippets AS SELECT s.* FROM snippets_kept s, naps n,
+         pg_sleep(CASE current_setting('statement_timeout') WHEN '3s' THEN n.retry ELSE n.first END)"
+    )
+    .statement()
+    .await?;
+    Ok(())
+}
+
+fn query_docs(query: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "query-docs", "arguments": { "libraryId": "/acme/demo", "query": query } } })
+}
+
+#[laravel::test(app = web)]
+async fn a_cancelled_ranking_answers_from_full_text(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    slow_snippets(2.0, 0.0).await?;
+
+    let response = app.get("/api/v2/context?libraryId=/acme/demo&query=routing").await;
+
+    response.assert_ok();
+    let body = response.text();
+    assert!(
+        body.contains("the library is busy; ranked by full text alone"),
+        "{body}"
+    );
+    assert!(body.contains("Routing maps paths to handlers"), "{body}");
+    assert!(response.header("etag").is_none(), "not to be kept");
+    assert!(response.header("x-context9-degraded").is_none(), "no embedder shed");
+
+    // The test's transaction outlives the retry's, so its `SET LOCAL` would too.
+    db::query!("SET statement_timeout = 1000").statement().await?;
+
+    let response = app
+        .post("/mcp")
+        .header("accept", "application/json, text/event-stream")
+        .json(query_docs("routing handlers"))
+        .await;
+
+    response.assert_ok();
+    let result = &response.json()["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    let text = result["content"][0]["text"].as_str().expect("text");
+    assert!(text.contains("the library is busy"), "{text}");
+    assert!(text.contains("Routing maps paths to handlers"), "{text}");
+    Ok(())
+}
+
+#[laravel::test(app = web)]
+async fn a_ranking_cancelled_twice_is_busy_never_a_server_error(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    seed_demo().await?;
+    slow_snippets(2.0, 5.0).await?;
+
+    let response = app.get("/api/v2/context?libraryId=/acme/demo&query=routing").await;
+
+    response.assert_status(503);
+    assert_eq!(response.json()["error"], "timeout");
+
+    let response = app
+        .post("/mcp")
+        .header("accept", "application/json, text/event-stream")
+        .json(query_docs("routing handlers"))
+        .await;
+
+    response.assert_ok();
+    let result = &response.json()["result"];
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(result["content"][0]["text"], "The library is busy; try again");
     Ok(())
 }
 
