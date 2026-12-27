@@ -3,6 +3,7 @@ mod feedback;
 mod inspire;
 mod library;
 mod ops;
+mod prune;
 mod seed;
 
 use laravel::schedule::{self, Schedule};

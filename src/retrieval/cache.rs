@@ -62,7 +62,8 @@ impl Cached {
 }
 
 /// `ctx:{slug}:{version_id}:{generation}:{sha256 of the rest}`: when the version was indexed (a
-/// library withdrawn and allowed again serves generation 1 again), the query lowercased with its
+/// library withdrawn and allowed again serves generation 1 again), how many snippets it holds (a
+/// prune removes some without a new generation), the query lowercased with its
 /// whitespace collapsed, the language, the versions asked for (the answer says how it served
 /// them), the answer's `kind` and its token budget.
 pub(super) fn key(request: &ContextRequest, served: &Served, kind: Kind, budget: u32) -> String {
@@ -78,7 +79,16 @@ pub(super) fn key(request: &ContextRequest, served: &Served, kind: Kind, budget:
         Kind::Text => "txt",
         Kind::Json => "json",
     };
-    let asked = json!([indexed, query, request.language, versions, kind, budget]).to_string();
+    let asked = json!([
+        indexed,
+        served.version.total_snippets,
+        query,
+        request.language,
+        versions,
+        kind,
+        budget
+    ])
+    .to_string();
     format!(
         "ctx:{}:{}:{}:{}",
         request.library_id.slug(),

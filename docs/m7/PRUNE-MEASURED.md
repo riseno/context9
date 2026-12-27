@@ -1,0 +1,55 @@
+# What the prune commands free
+
+Measured 2026-12-27. Scratch database: the M6 eval dump (django among its libraries) plus
+fastapi, typescript-eslint and pandas indexed by the code at `a685431`, which has none of the M7
+ingest rules. Those three have random unit vectors of 768 dimensions in place of model
+embeddings (same bytes; the other libraries have real ones).
+
+## Snippets per library
+
+| library (default version) | before | removed by history | removed by translations | after | fresh M7 index |
+| --- | --- | --- | --- | --- | --- |
+| /fastapi/fastapi | 20637 | 829 | 17846 | 1962 | 1769 |
+| /typescript-eslint/typescript-eslint | 8338 | 5614 | 0 | 2724 | 2696 |
+| /django/django | 10453 | 2705 | 0 | 7748 | 7744 |
+| /pandas-dev/pandas | 5083 | 2662 | 0 | 2421 | 2421 |
+| /tj/commander.js | 498 | 132 | 145 | 221 | 221 |
+| /psf/requests | 392 | 110 | 0 | 282 | 278 |
+| /burntsushi/ripgrep | 291 | 21 | 0 | 270 | 270 |
+| /pallets/click | 653 | 19 | 0 | 634 | 634 |
+
+Nine other versions (zod, zod v3, serde, ky, chalk, picocolors, tomli, itsdangerous, markupsafe)
+lose nothing. In all, 48712 snippets become 18629. Every version's `total_snippets` and
+`total_tokens` matched its rows afterwards, and a second `--apply` of each command freed 0.
+
+"Fresh M7 index" is the same eight repositories at the same commits indexed by this code. Compared
+snippet by snippet (path, title, content), the pruned database holds every snippet of the fresh
+one. What it holds beyond that (229 snippets) is test and fixture files, which neither command
+removes; a re-index does.
+
+## Database size
+
+| step | `pg_database_size` | `snippets` with indexes and TOAST | `snippets` heap |
+| --- | --- | --- | --- |
+| before | 331.5 MB | 320.4 MB | 75.6 MB |
+| after both prunes | 331.5 MB | 320.4 MB | 75.6 MB |
+| after `VACUUM snippets` | 331.5 MB | 320.4 MB | 75.6 MB |
+| after `VACUUM (FULL) snippets` (2.4 s) | 122.7 MB | 111.6 MB | 23.6 MB |
+
+- A delete and a plain `VACUUM` give the disk nothing back; the space is reused by later runs.
+- Only `VACUUM (FULL) snippets` shrinks the files. It holds an `ACCESS EXCLUSIVE` lock, so every
+  query on `snippets` waits until it ends, and it needs free disk for the new copy. 2.4 s here for
+  112 MB; expect it to grow about in step with the size.
+- The commands reported 141.5 MB of rows (53.8 history, 87.7 translations). That is row bytes
+  from a sample; the files shrank by 208.8 MB, indexes included.
+- Both prunes took under 5 s each.
+
+## Running it in production
+
+1. `context9-server library:prune-translations` and `library:prune-history`: dry runs.
+2. The same two with `--apply`. A library being indexed is reported (`busy`, or a staged
+   generation) and left; run the command again once the queues are idle.
+3. If the disk is wanted back, at a quiet time: `VACUUM (FULL) snippets`.
+
+Translated pages stay, with a line saying why, where no root README is indexed (a docs folder
+version, a `folders` setting) or the library has no English docs.
