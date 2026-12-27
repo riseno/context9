@@ -837,7 +837,7 @@ async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel:
         "context9_runs_failed_24h 1",
         "context9_runs_overdue 0",
         "context9_github_rate_remaining 4321",
-        "context9_libraries 3",
+        "context9_libraries 2",
         "context9_pending_reviews 0",
         "context9_trust_failures 0",
     ] {
@@ -856,6 +856,8 @@ async fn metrics_expose_queue_depth_and_run_states(app: Application) -> laravel:
     ] {
         assert!(scraped.contains(name), "no {name} in\n{scraped}");
     }
+    // The gauge is what the cap counts: the failed first run holds no place.
+    assert_eq!(Library::counted().await?, 2);
 
     app.travel(601.seconds());
     assert_eq!(

@@ -17,7 +17,9 @@ use crate::config::seed::Seed;
 use crate::ingest::host::{self, RepoMeta};
 use crate::ingest::license;
 use crate::ingest::register::{self, Named, RegisterError, Repo};
-use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState};
+use crate::models::{
+    IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState,
+};
 use crate::seed::Throttle;
 use crate::seed::list::{self, Entry, Expect, MIN_STARS, Problem};
 use crate::workflows::IndexLibraryVersion;
@@ -35,8 +37,15 @@ enum Held {
     Withdrawn,
     Queued,
     Indexing,
-    Served { snippets: i64, fallback: bool },
-    Failed { reason: String, retry: Option<u64> },
+    Served {
+        version: u64,
+        snippets: i64,
+        fallback: bool,
+    },
+    Failed {
+        reason: String,
+        retry: Option<u64>,
+    },
 }
 
 /// Add the seed list's libraries and queue their indexing, a few at a time, up to the library cap.
@@ -91,25 +100,32 @@ pub async fn seed(
     }
 
     let (mut added, mut failed, mut deferred) = (0, 0, 0);
+    // The places a dry run would have taken, which the database does not show.
+    let mut would_hold = 0;
     for (place, entry) in entries.iter().enumerate() {
         let repo = repo(entry)?;
         let slug = &repo.slug;
         match held(&repo).await? {
             Held::Waiting => {}
-            Held::Failed {
-                retry: Some(version), ..
-            } if retry_failed => {
-                if dry_run {
-                    console.line(format!("{slug}: would queue again"));
-                } else {
+            Held::Failed { retry: Some(_), .. } if retry_failed => {
+                if !dry_run {
                     wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
-                    match held(&repo).await? {
-                        Held::Failed { retry: Some(_), .. } => {
-                            retry(version).await?;
-                            console.line(format!("{slug}: queued again"));
-                        }
-                        now => console.line(format!("{slug}: {}", skipped(&now))),
+                }
+                match held(&repo).await? {
+                    Held::Failed { retry: Some(_), .. } if is_full(full_at, would_hold).await? => {
+                        console.line(format!("{slug}: not retried, no place free"));
                     }
+                    Held::Failed { retry: Some(_), .. } if dry_run => {
+                        console.line(format!("{slug}: would queue again"));
+                        would_hold += 1;
+                    }
+                    Held::Failed {
+                        retry: Some(version), ..
+                    } => {
+                        retry(version).await?;
+                        console.line(format!("{slug}: queued again"));
+                    }
+                    now => console.line(format!("{slug}: {}", skipped(&now))),
                 }
                 continue;
             }
@@ -125,7 +141,6 @@ pub async fn seed(
         if limit.is_some_and(|limit| added >= limit) {
             break;
         }
-        let would_hold = if dry_run { added as u64 } else { 0 };
         if is_full(full_at, would_hold).await? {
             print_stopped(&entries[place..], added, console).await?;
             break;
@@ -142,6 +157,7 @@ pub async fn seed(
             Ok(None) if dry_run => {
                 console.line(format!("{slug}: would add"));
                 added += 1;
+                would_hold += 1;
             }
             Ok(None) => {
                 wait_for_room(&slugs, max_inflight, &*throttle, console).await?;
@@ -362,6 +378,7 @@ async fn held(repo: &Repo) -> laravel::Result<Held> {
     };
     Ok(match version.state {
         _ if version.generation > 0 => Held::Served {
+            version: version.id,
             snippets: version.total_snippets,
             fallback: version.fallback,
         },
@@ -454,6 +471,26 @@ async fn wait_for_room(
     Ok(())
 }
 
+/// What the version's last finalized run left unread for its format, as `, thin: 3 .org files not
+/// read`; empty when it read everything.
+async fn unread(version_id: u64) -> laravel::Result<String> {
+    let run = IndexRun::query()
+        .filter(IndexRun::library_version_id.eq(version_id) & IndexRun::stage.eq("finalized"))
+        .order_by(IndexRun::id.desc())
+        .first()
+        .await?;
+    let formats: Vec<String> = run
+        .iter()
+        .filter_map(|run| run.stats.as_ref()?.get("skipped_formats")?.as_object())
+        .flatten()
+        .map(|(extension, count)| format!("{count} .{extension}"))
+        .collect();
+    Ok(match formats.is_empty() {
+        true => String::new(),
+        false => format!(", thin: {} files not read", formats.join(", ")),
+    })
+}
+
 async fn print_report(entries: &[Entry], console: &mut Console) -> laravel::Result<()> {
     let [mut served, mut indexing, mut queued, mut waiting, mut withdrawn] = [0; 5];
     let (mut failures, mut thin) = (Vec::new(), Vec::new());
@@ -461,11 +498,16 @@ async fn print_report(entries: &[Entry], console: &mut Console) -> laravel::Resu
         let repo = repo(entry)?;
         let slug = &repo.slug;
         let line = match held(&repo).await? {
-            Held::Served { snippets, fallback } => {
+            Held::Served {
+                version,
+                snippets,
+                fallback,
+            } => {
                 served += 1;
                 let mark = if fallback { ", fallback" } else { "" };
                 if fallback || snippets < THIN_SNIPPETS {
-                    thin.push(format!("  {slug} ({snippets} snippets{mark})"));
+                    let unread = unread(version).await?;
+                    thin.push(format!("  {slug} ({snippets} snippets{mark}){unread}"));
                 }
                 format!("served, {snippets} snippets{mark}")
             }

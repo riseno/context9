@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use app::ingest::register;
-use app::models::{Library, LibraryKind, LibraryOrigin, LibraryVersion, Takedown, VersionState};
+use app::models::{IndexRun, Library, LibraryKind, LibraryOrigin, LibraryVersion, Takedown, VersionState};
 use app::seed::Throttle;
 use async_trait::async_trait;
 use laravel::db;
@@ -343,6 +343,86 @@ async fn reserve_zero_fills_the_cap(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+fn cap_of_three() -> Application {
+    app_with(&[("LIBRARY_CAP", "3")])
+}
+
+/// The operator's library, off the list, whose default version failed at `generation`.
+async fn errored(generation: i32) -> laravel::Result<Library> {
+    let library = Library::factory().create().await?;
+    create!(LibraryVersion::factory() { library: &library, state: VersionState::Error, generation }).await?;
+    Ok(library)
+}
+
+#[laravel::test(app = cap_of_three)]
+async fn a_failed_first_run_holds_no_place(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    for _ in 0..3 {
+        errored(0).await?;
+    }
+    let list = List::new("unheld", &["a", "b", "c", "d"]);
+
+    app.command(&list.command("--reserve 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the cap: 3 added, 1 waiting");
+
+    assert_eq!(Library::counted().await?, 3);
+    Ok(())
+}
+
+#[laravel::test(app = cap_of_three)]
+async fn a_served_library_whose_reindex_failed_keeps_its_place(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    errored(1).await?;
+    let list = List::new("held", &["a", "b", "c"]);
+
+    app.command(&list.command("--reserve 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("stopped at the cap: 2 added, 1 waiting");
+    Ok(())
+}
+
+#[laravel::test(app = cap_of_three)]
+async fn a_retry_needs_a_free_place(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("no-place", &["a", "b"]);
+    for repo in ["acme/a", "acme/b"] {
+        unqueued(repo).await?;
+    }
+    for slug in ["/acme/a", "/acme/b"] {
+        let mut version = version_of(slug).await?;
+        update!(version {
+            state: VersionState::Error
+        })
+        .await?;
+    }
+    errored(1).await?;
+    errored(1).await?;
+
+    // One place for two: a dry run says so too, and changes nothing.
+    app.command(&list.command("--retry-failed --reserve 0 --dry-run"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: would queue again")
+        .assert_output_contains("/acme/b: not retried, no place free");
+    app.assert_database_count("jobs", 0).await;
+
+    app.command(&list.command("--retry-failed --reserve 0"))
+        .await
+        .assert_successful()
+        .assert_output_contains("/acme/a: queued again")
+        .assert_output_contains("/acme/b: not retried, no place free");
+
+    app.assert_database_count("jobs", 1).await;
+    assert_eq!(version_of("/acme/b").await?.state, VersionState::Error);
+    Ok(())
+}
+
 #[laravel::test(app = seeding)]
 async fn a_disallowed_library_is_never_added(app: Application) -> laravel::Result<()> {
     let _http = github();
@@ -541,6 +621,14 @@ async fn report_lists_thin_libraries(app: Application) -> laravel::Result<()> {
         })
         .await?;
     }
+    let version = version_of("/acme/b").await?;
+    create!(IndexRun {
+        library_version_id: version.id,
+        stage: "finalized",
+        stats: Some(json!({ "skipped_formats": { "adoc": 228 } })),
+        started_at: laravel::now(),
+    })
+    .await?;
     let mut version = version_of("/acme/d").await?;
     update!(version {
         state: VersionState::Error,
@@ -559,7 +647,9 @@ async fn report_lists_thin_libraries(app: Application) -> laravel::Result<()> {
         .assert_output_contains("3 served, 0 indexing, 0 queued, 1 failed, 1 waiting, 0 withdrawn")
         .assert_output_contains("why an entry was not added is not stored")
         .assert_output_contains("Failed:\n  /acme/d: boom\n")
-        .assert_output_contains("Thin:\n  /acme/b (9 snippets)\n  /acme/c (40 snippets, fallback)\n");
+        .assert_output_contains(
+            "Thin:\n  /acme/b (9 snippets), thin: 228 .adoc files not read\n  /acme/c (40 snippets, fallback)\n",
+        );
     Ok(())
 }
 

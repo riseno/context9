@@ -1,4 +1,4 @@
-use laravel::db;
+use laravel::db::{self, AssertSqlSafe};
 use laravel::model::{Faker, HasMany, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -111,28 +111,33 @@ pub struct Library {
     pub versions: HasMany<LibraryVersion>,
 }
 
+/// Holds a place: not disallowed or moved, and not a first run that failed (a served library whose
+/// re-index failed still holds one). A retry queues the version again, which takes the place back.
+const HOLDS_A_PLACE: &str = "libraries.state NOT IN ('disallowed', 'redirect') AND NOT EXISTS
+    (SELECT 1 FROM library_versions v WHERE v.library_id = libraries.id AND v.is_default
+     AND v.generation = 0 AND v.state = 'error')";
+
 impl Library {
-    /// The libraries `LIBRARY_CAP` counts: every one but those disallowed or moved.
+    /// The libraries `LIBRARY_CAP` counts: those that hold a place.
     pub async fn counted() -> laravel::Result<u64> {
-        Ok(
-            db::query!("SELECT count(*) FROM libraries WHERE state NOT IN ('disallowed', 'redirect')")
-                .scalar::<u64>()
-                .await?
-                .unwrap_or(0),
-        )
+        Library::query()
+            .filter(db::raw!(AssertSqlSafe(HOLDS_A_PLACE)))
+            .count()
+            .await
     }
 
     /// The [`counted`](Self::counted) ones that `ONDEMAND_LIBRARY_CAP` counts: added by a lookup,
     /// or a submission queued as one, and never approved by an operator.
     pub async fn counted_on_demand() -> laravel::Result<u64> {
-        Ok(db::query!(
-            "SELECT count(*) FROM libraries l
-             WHERE l.origin = 'on_demand' AND l.state NOT IN ('disallowed', 'redirect')
-               AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.library_id = l.id AND s.reviewed_at IS NOT NULL)"
-        )
-        .scalar::<u64>()
-        .await?
-        .unwrap_or(0))
+        Library::query()
+            .filter(Library::origin.eq(LibraryOrigin::OnDemand))
+            .filter(db::raw!(AssertSqlSafe(HOLDS_A_PLACE)))
+            .filter(db::raw!(
+                "NOT EXISTS (SELECT 1 FROM submissions s
+                 WHERE s.library_id = libraries.id AND s.reviewed_at IS NOT NULL)"
+            ))
+            .count()
+            .await
     }
 }
 

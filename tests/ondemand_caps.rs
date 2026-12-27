@@ -382,6 +382,35 @@ async fn on_demand_libraries_have_their_own_cap(_app: Application) -> laravel::R
     Ok(())
 }
 
+/// A first run that failed gives its place up, and takes one again only when there is one.
+#[laravel::test(app = sub_capped)]
+async fn a_failed_on_demand_library_holds_no_place(app: Application) -> laravel::Result<()> {
+    let _http = client::fake()
+        .with(
+            "registry.npmjs.org/widget/*",
+            json!({ "repository": "github:acme/widget" }),
+        )
+        .with(
+            "api.github.com/repos/*",
+            json!({ "stargazers_count": 500, "archived": false, "license": { "spdx_id": "MIT" } }),
+        )
+        .with("*", 404);
+    let _workflows = workflow::fake();
+    let failed =
+        create!(Library::factory() { slug: "/acme/gizmo", title: "gizmo", origin: LibraryOrigin::OnDemand }).await?;
+    create!(LibraryVersion::factory() { library: &failed, state: VersionState::Error }).await?;
+    assert_eq!((Library::counted().await?, Library::counted_on_demand().await?), (0, 0));
+
+    assert!(matches!(
+        ondemand::request_by_name("widget").await?,
+        Lookup::Pending { .. }
+    ));
+    app.travel(2.days());
+    assert_eq!(ondemand::request_by_name("gizmo").await?, Lookup::Busy);
+    assert_eq!(Library::counted_on_demand().await?, 1);
+    Ok(())
+}
+
 async fn pending_on(queue_name: &str) -> laravel::Result<u64> {
     let manager = queue::manager();
     let sizes = manager.sizes(manager.default_connection(), queue_name).await?;

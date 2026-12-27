@@ -465,6 +465,10 @@ async fn start(kind: LibraryKind, target: &str, found_via: FoundVia, config: &On
 /// Starts the failed first run again: the version is queued anew, so it reads as pending.
 async fn restart(slug: &str, config: &OnDemand) -> laravel::Result<Lookup> {
     with_room(config, || async {
+        // A failed first run holds no place, so starting it again takes one.
+        if no_room_for_a_lookup().await? {
+            return Ok(Lookup::Busy);
+        }
         let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
         let mut version = LibraryVersion::query()
             .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))

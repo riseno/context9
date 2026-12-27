@@ -266,7 +266,7 @@ pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
         &mut out,
         "context9_libraries",
         "gauge",
-        "Libraries held, every one but those disallowed or moved: what LIBRARY_CAP counts.",
+        "Libraries holding a place, not disallowed, moved or failed on their first run: what LIBRARY_CAP counts.",
         one(snapshot.libraries),
     );
     family(
