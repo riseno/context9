@@ -4,7 +4,6 @@
 
 use std::collections::HashSet;
 
-use context9_parser::Format;
 use laravel::console::{Console, command};
 use laravel::db::{self, DatabaseError, Json};
 
@@ -74,7 +73,6 @@ enum Rule {
 struct Doc {
     id: i64,
     path: String,
-    kind: String,
     snippets: Vec<i64>,
     titles: Vec<String>,
     /// The start of its text as stored, and of its prose alone, to tell its script.
@@ -100,7 +98,7 @@ async fn prune(
         }
         None => Library::query().order_by(Library::id).get().await?,
     };
-    let (mut total, mut total_bytes) = (0, 0);
+    let (mut total, mut total_bytes, mut skipped) = (0, 0, 0);
     for library in libraries {
         let slug = &library.slug;
         if matches!(library.state, LibraryState::Disallowed | LibraryState::Redirect)
@@ -121,6 +119,7 @@ async fn prune(
                 console.info(format!(
                     "{name}: skipped, a newer generation is staged (run again once it is indexed)"
                 ));
+                skipped += 1;
                 continue;
             }
             let docs = load(&version).await?;
@@ -159,10 +158,12 @@ async fn prune(
                     Ok(Some(count)) => deleted += count,
                     Ok(None) => {
                         console.info(format!("{name}: stopped, it was indexed again meanwhile; run again"));
+                        skipped += 1;
                         break;
                     }
                     Err(error) if is_busy(&error) => {
                         console.info(format!("{name}: busy (an index run holds its lock); run again later"));
+                        skipped += 1;
                         break;
                     }
                     Err(error) => return Err(error),
@@ -179,10 +180,15 @@ async fn prune(
         total_bytes += bytes;
     }
     let size = megabytes(total_bytes);
-    console.line(match apply {
+    let again = match skipped {
+        0 => String::new(),
+        _ => format!("; skipped {skipped} versions (busy, staged or indexed again), run again for them"),
+    };
+    let done = match apply {
         true => format!("freed {total} snippets ({size} of rows; the file shrinks only after VACUUM FULL)"),
         false => format!("would remove {total} snippets ({size} of rows); run with --apply to delete them"),
-    });
+    };
+    console.line(done + &again);
     Ok(())
 }
 
@@ -204,7 +210,7 @@ async fn staged(version: &LibraryVersion) -> laravel::Result<bool> {
 async fn load(version: &LibraryVersion) -> laravel::Result<Vec<Doc>> {
     let (id, generation) = (version.id, version.generation);
     let rows = db::query!(
-        "SELECT d.id, d.path, d.kind,
+        "SELECT d.id, d.path,
                 COALESCE(json_agg(s.id ORDER BY s.position, s.id) FILTER (WHERE s.id IS NOT NULL), '[]') AS snippets,
                 COALESCE(json_agg(s.title ORDER BY s.position, s.id) FILTER (WHERE s.id IS NOT NULL), '[]') AS titles,
                 COALESCE(left(string_agg(s.title || E'\\n' || s.content, E'\\n' ORDER BY s.position, s.id), 4000), '') AS text,
@@ -221,7 +227,6 @@ async fn load(version: &LibraryVersion) -> laravel::Result<Vec<Doc>> {
             Ok(Doc {
                 id: row.try_get("id")?,
                 path: row.try_get("path")?,
-                kind: row.try_get("kind")?,
                 snippets: row.try_get::<Json<Vec<i64>>>("snippets")?.0,
                 titles: row.try_get::<Json<Vec<String>>>("titles")?.0,
                 text: row.try_get("text")?,
@@ -240,8 +245,9 @@ struct Translations {
     note: Option<String>,
 }
 
-/// Ingest's rules on a stored version: `git::sift` by path (a git repository's files only, not its
-/// docs site's pages), then `pipeline::foreign_pages` by script.
+/// `git::sift`'s path rules on a stored version: a git repository's files only, not its docs
+/// site's pages (`site/`). `pipeline::foreign_pages` is left to a re-index: it judges the raw file,
+/// and the stored text is not that.
 fn translations(library: &Library, docs: &[Doc]) -> Translations {
     let mut found = Translations {
         removable: HashSet::new(),
@@ -254,9 +260,7 @@ fn translations(library: &Library, docs: &[Doc]) -> Translations {
         .and_then(|config| serde_json::from_value(config).ok())
         .unwrap_or_default();
     let (filter, _) = DocFilter::new(&config);
-    let repo_file = |doc: &Doc| {
-        library.kind == LibraryKind::Git && !(doc.kind == Format::Html.as_str() && doc.path.starts_with("site/"))
-    };
+    let repo_file = |doc: &Doc| library.kind == LibraryKind::Git && !doc.path.starts_with("site/");
     let (mut translated, mut others) = (Vec::new(), 0);
     for doc in docs.iter().filter(|doc| repo_file(doc)) {
         match select::classify(&doc.path) {
@@ -267,37 +271,24 @@ fn translations(library: &Library, docs: &[Doc]) -> Translations {
             _ => others += 1,
         }
     }
-    let readme = docs
-        .iter()
-        .find(|doc| is_root_readme(&doc.path) && !doc.text.is_empty());
-    // Either text being foreign keeps the translations, as the raw file may read either way.
-    let foreign_readme =
-        readme.is_some_and(|doc| select::mostly_foreign_script(&doc.text) || select::mostly_foreign_script(&doc.prose));
+    let readmes: Vec<&Doc> = docs.iter().filter(|doc| is_root_readme(&doc.path)).collect();
     if !translated.is_empty() {
-        if readme.is_none() {
+        if readmes.iter().any(|doc| reads_foreign(doc)) || others == 0 {
+            found.note = Some("kept translated paths: the library has no English docs".to_owned());
+        } else if readmes.is_empty() || readmes.iter().any(|doc| doc.text.is_empty()) {
             found.aside.extend(translated);
             found.note = Some("kept translated paths: no root README is indexed to tell its language".to_owned());
-        } else if foreign_readme || others == 0 {
-            found.note = Some("kept translated paths: the library has no English docs".to_owned());
         } else {
             found.removable.extend(translated);
         }
     }
-    let pages: Vec<&Doc> = docs
-        .iter()
-        .filter(|doc| {
-            doc.kind != Format::Example.as_str() && !found.aside.contains(&doc.id) && !found.removable.contains(&doc.id)
-        })
-        .collect();
-    let foreign: Vec<i64> = pages
-        .iter()
-        .filter(|doc| select::mostly_foreign_script(&doc.text))
-        .map(|doc| doc.id)
-        .collect();
-    if !foreign_readme && foreign.len() * 2 <= pages.len() {
-        found.removable.extend(foreign);
-    }
     found
+}
+
+/// Whether the stored text or its prose alone is mostly in a non-Latin script; either is enough to
+/// keep a page, as the raw file may read either way.
+fn reads_foreign(doc: &Doc) -> bool {
+    select::mostly_foreign_script(&doc.text) || select::mostly_foreign_script(&doc.prose)
 }
 
 /// The release history past `keep` snippets, chosen as `stage` chooses it, among the documents a
@@ -314,6 +305,8 @@ fn history(library: &Library, docs: &[Doc], keep: u64) -> (Removals, Option<Stri
                 .as_ref()
                 .is_none_or(|found| !found.removable.contains(&doc.id) && !found.aside.contains(&doc.id))
         })
+        // A fresh index may leave these out by their script; uncounted and untouched is safe either way.
+        .filter(|doc| !reads_foreign(doc))
         .collect();
     let files: Vec<(&str, Vec<&str>)> = held
         .iter()

@@ -31,25 +31,30 @@ removes; a re-index does.
 
 | step | `pg_database_size` | `snippets` with indexes and TOAST | `snippets` heap |
 | --- | --- | --- | --- |
-| before | 331.5 MB | 320.4 MB | 75.6 MB |
-| after both prunes | 331.5 MB | 320.4 MB | 75.6 MB |
-| after `VACUUM snippets` | 331.5 MB | 320.4 MB | 75.6 MB |
-| after `VACUUM (FULL) snippets` (2.4 s) | 122.7 MB | 111.6 MB | 23.6 MB |
+| before | 325.6 MB | 314.5 MB | 68.3 MB |
+| after both prunes | 325.6 MB | 314.5 MB | 68.3 MB |
+| after `VACUUM snippets` | 325.6 MB | 314.5 MB | 68.3 MB |
+| after `VACUUM (FULL) snippets` (0.5 to 2.4 s) | 122.9 MB | 111.7 MB | 23.7 MB |
 
 - A delete and a plain `VACUUM` give the disk nothing back; the space is reused by later runs.
 - Only `VACUUM (FULL) snippets` shrinks the files. It holds an `ACCESS EXCLUSIVE` lock, so every
-  query on `snippets` waits until it ends, and it needs free disk for the new copy. 2.4 s here for
+  query on `snippets` waits until it ends, and it needs free disk for the new copy. 0.5 to 2.4 s here (two runs) for
   112 MB; expect it to grow about in step with the size.
 - The commands reported 141.5 MB of rows (53.8 history, 87.7 translations). That is row bytes
-  from a sample; the files shrank by 208.8 MB, indexes included.
+  from a sample; the files shrank by 202.8 MB, indexes included.
 - Both prunes took under 5 s each.
 
 ## Running it in production
 
 1. `context9-server library:prune-translations` and `library:prune-history`: dry runs.
-2. The same two with `--apply`. A library being indexed is reported (`busy`, or a staged
-   generation) and left; run the command again once the queues are idle.
-3. If the disk is wanted back, at a quiet time: `VACUUM (FULL) snippets`.
+2. Note the point-in-time restore timestamp before `--apply`.
+3. The same two with `--apply`. A library being indexed is reported (`busy`, or a staged
+   generation), left, and counted on the last line; run the command again once the queues are idle.
+4. If the disk is wanted back, at a quiet time: `VACUUM (FULL) snippets`.
 
-Translated pages stay, with a line saying why, where no root README is indexed (a docs folder
+`library:prune-translations` goes by path alone (`docs/ja/`, `README.zh.md` and the like, in a
+git repository's files; never under `site/`). Non-English pages that only the content rule catches
+are removed by a re-index, not by prune: the stored text is not the raw file that rule judges.
+
+Translated pages also stay, with a line saying why, where no root README is indexed (a docs folder
 version, a `folders` setting) or the library has no English docs.

@@ -157,6 +157,7 @@ async fn a_staged_version_is_left_for_later(app: Application) -> laravel::Result
     .await?;
 
     run_noting(&app, "library:prune-history --apply", "a newer generation is staged").await;
+    run(&app, "library:prune-history --apply", "skipped 1 versions").await;
 
     assert_eq!(Snippet::query().count().await?, 52);
     Ok(())
@@ -268,13 +269,12 @@ async fn translated_pages_are_removed_beside_their_english(app: Application) -> 
     add(&version, "docs/de/routing.md", &[("Routing", "Pfade.")]).await?;
     add(&version, "docs/notes.md", &[("ガイド", JAPANESE)]).await?;
 
-    run(&app, "library:prune-translations", "would remove 2 snippets").await;
-    run(&app, "library:prune-translations --apply", "freed 2 snippets").await;
+    run(&app, "library:prune-translations", "would remove 1 snippets").await;
+    run(&app, "library:prune-translations --apply", "freed 1 snippets").await;
 
-    assert_eq!(
-        held(&version).await?,
-        ["docs/routing.md: 2", "README.md: 1", "total: 3"]
-    );
+    // Only a re-index, which reads the raw file, judges a page by its script.
+    let expected = ["docs/notes.md: 1", "docs/routing.md: 2", "README.md: 1", "total: 4"];
+    assert_eq!(held(&version).await?, expected);
     run(&app, "library:prune-translations --apply", "freed 0 snippets").await;
     Ok(())
 }
@@ -291,5 +291,41 @@ async fn translations_stay_where_a_fresh_index_would_keep_them(app: Application)
     add(&version, "CHANGELOG.ja.md", &[("1.0.0", JAPANESE)]).await?;
     run(&app, "library:prune-translations --apply", "freed 0 snippets").await;
     assert_eq!(Snippet::query().count().await?, 6);
+    Ok(())
+}
+
+#[laravel::test]
+async fn pages_the_path_rules_do_not_cover_stay(app: Application) -> laravel::Result<()> {
+    let (_, version) = demo().await?;
+    add(&version, "README.md", &[("Demo", "Routing for your app.")]).await?;
+    add(&version, "docs/page.html", &[("ガイド", JAPANESE)]).await?;
+    add(&version, "site/de/routing.md", &[("Routing", "Pfade.")]).await?;
+
+    run(&app, "library:prune-translations --apply", "freed 0 snippets").await;
+
+    assert_eq!(Snippet::query().count().await?, 5);
+    Ok(())
+}
+
+#[laravel::test]
+async fn any_foreign_root_readme_keeps_the_translations(app: Application) -> laravel::Result<()> {
+    let (_, version) = demo().await?;
+    add(&version, "README.md", &[("Demo", "Routing for your app.")]).await?;
+    add(&version, "README.rst", &[("ガイド", JAPANESE)]).await?;
+    add(&version, "docs/de/routing.md", &[("Routing", "Pfade.")]).await?;
+
+    run_noting(&app, "library:prune-translations --apply", "no English docs").await;
+
+    assert_eq!(Snippet::query().count().await?, 5);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_foreign_changelog_takes_no_history_budget(app: Application) -> laravel::Result<()> {
+    let (_, version) = demo().await?;
+    add(&version, "CHANGELOG-2.md", &[("2.0.0", JAPANESE)]).await?;
+    add_changelog(&version, "CHANGELOG.md", 40).await?;
+
+    run(&app, "library:prune-history --apply", "freed 0 snippets").await;
     Ok(())
 }
