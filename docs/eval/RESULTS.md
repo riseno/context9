@@ -421,6 +421,7 @@ Cost of the two sets of runs: the prefix runs re-embedded 381 queries (3 × 127)
 | 2026-12-27 | M7 Task 4 (release history capped to `INGEST_HISTORY_SNIPPETS`=40; the three newest `releases/X.Y` notes kept whole), all libraries re-indexed | the Task 3 row | all 152; version-upgrade 15 | hit@5 / MRR / code@10 / waste / dup / hist / answer tok; version-upgrade hit@5 / MRR | 0.836 / 0.706 / 0.798 / 0.912 / 0.183 / 0.042 / 4322; 0.800 / 0.693 | 0.836 / 0.707 / 0.798 / 0.912 (0.9121 against 0.9118 in m7-before) / 0.183 / 0.038 / 4336; 0.800 / 0.694. `--strict` exits 1 on waste (+0.0003), duplicate share and answer tokens (django returns longer sections where old release notes were). History snippets: django 2,857 to 152 (library 7,744), requests 150 to 40, commander.js 172 to 40, ripgrep 61 to 40, click 59 to 40. A plain 40 dropped `releases/5.2.txt` and `6.0.txt`, which three questions expect | `scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json`, with every library re-indexed (`EVAL_M7_PREPARE`) |
 | 2026-12-27 | M7 Task 5 (past the files or bytes cap the best files are indexed), all libraries re-indexed | the Task 4 row | all 152 | hit@5 / MRR / code@10 / waste / dup / hist / answer tok | 0.836 / 0.707 / 0.798 / 0.912 / 0.183 / 0.038 / 4336 | the same, as no corpus library is past a cap | `scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json` with every library re-indexed; `--strict` exits 1 on the same lines as Task 4 |
 | 2026-12-27 | M7 Task 8 (a cancelled ranking retries as full text; the vector ranking reads each vector once) | `eval/runs/m7-before.json`, the same dump | all 152 | every metric and every returned list | hit@5 0.836, MRR 0.706 | the same, each question's returned list equal | `scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json`, exit 0 |
+| 2026-12-27 | M7 close (the finished branch at `1b63e3d`, every corpus library re-indexed) | `eval/runs/m7-before.json` | all 152; version-upgrade 15 | every metric | below | `eval/runs/m7-final.json`, "M7 close" below |
 
 ### Task 14: a docs site (2026-12-26)
 
@@ -438,3 +439,40 @@ A thin repository's declared docs site is indexed beside its docs ([`../m6/DOCS-
 | with the site | 0.556 | 0.667 | 0.778 | 0.889 | 0.722 | 0.632 | 1.000 | 0.970 | 0.126 | 4943 |
 
 The 9 questions were written from the repository and expect its sections only, so a site page that answers one counts as a miss: `derive.html` now ranks above the README for the derive dependencies, `json.html` above it for the JSON round trip. They cannot show what the site adds (field attributes, hand-written impls), which the three questions in `DOCS-SITE.md` do. By Task 14's rule the corpus does not set serde's `docsUrl`.
+
+## M7 close (2026-12-27)
+
+`scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json --out eval/runs/m7-final.json` on the branch at `1b63e3d`, all 13 corpus libraries re-indexed (`EVAL_M7_PREPARE`), local `nomic-embed-text`. It **exits 1** on token waste, duplicate share and answer tokens; the deviation is below.
+
+| run | questions | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | answer tok | answer tok p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| before | all | 152 | 0.592 | 0.770 | 0.836 | 0.928 | 0.809 | 0.706 | 0.775 | 0.912 | 0.177 | 0.042 | 4299 | 4995 |
+| after | all | 152 | 0.592 | 0.770 | 0.836 | 0.928 | 0.809 | 0.707 | 0.798 | 0.912 | 0.183 | 0.038 | 4336 | 4992 |
+| before | tune | 125 | 0.592 | 0.792 | 0.840 | 0.928 | 0.816 | 0.713 | 0.781 | 0.910 | 0.181 | 0.040 | 4297 | 4996 |
+| after | tune | 125 | 0.592 | 0.792 | 0.840 | 0.928 | 0.816 | 0.713 | 0.795 | 0.910 | 0.185 | 0.037 | 4333 | 4992 |
+| before | holdout | 27 | 0.593 | 0.667 | 0.815 | 0.926 | 0.778 | 0.676 | 0.750 | 0.922 | 0.161 | 0.051 | 4307 | 4992 |
+| after | holdout | 27 | 0.593 | 0.667 | 0.815 | 0.926 | 0.778 | 0.677 | 0.812 | 0.921 | 0.174 | 0.043 | 4352 | 4992 |
+| before | version-upgrade | 15 | 0.600 | 0.733 | 0.800 | 0.933 | 0.800 | 0.693 | - | 0.900 | 0.055 | - | 4599 | - |
+| after | version-upgrade | 15 | 0.600 | 0.733 | 0.800 | 0.933 | 0.800 | 0.694 | - | 0.903 | 0.054 | - | 4690 | - |
+
+Latency is not gated; p50 74 to 75 ms, p95 99 to 141 ms in this run, taken straight after a re-index, not repeated.
+
+**The deviation.** Token waste 0.9118 to 0.9121, duplicate share 0.177 to 0.183 (holdout 0.161 to 0.174), answer tokens 4299 to 4336. No hit, recall, MRR or code@10 figure drops in any split. The duplicate and history shares are within the M6 close values the owner accepted (0.193 and 0.044). 30 of the 152 returned lists or their token counts changed. The answer is filled to a token budget, so what left the index made room for other sections; no setting was changed to make these numbers, as that would be tuning to the eval.
+
+| questions | answer tokens | what changed | why |
+| --- | --- | --- | --- |
+| django-newer-4 | 2005 to 3748 (rank 1 both) | 24 short "Dropped support for ..." sections of old release notes (`releases/0.96` to `5.1`) gone; 6.0 and 6.1 notes, `ref/databases.txt` and other pages, longer, take their places | the release history cap (brief item 1) |
+| django-release-2 | 2477 to 3548 (rank 1 both) | 22 one-line release-note sections of old versions gone; the newest notes, `internals/release-process.txt` and `internals/deprecation.txt` in their places | the same |
+| commander-required-1, -variadic-1, -ts-1 | +1015, +768, +841 (ranks unchanged) | `Readme_zh-CN.md` and `docs/zh-CN/` sections gone, English `Readme.md` and `docs/` sections in their places; these repeat one another more than the Chinese did (the library's duplicate share 0.163 to 0.236) | translated pages left out (brief item 2) |
+| commander-help-1, -async-1 | +435, +330 | the same swap; `help-1` gains a code hit | the same |
+| commander-subcommand-1, -option-1, -deprecated-1 | +239, -15, -221 (waste lower) | the same swap; `option-1` gains a code hit | the same |
+| the other 20 | within 70 tokens | small reorderings | the re-index |
+
+Two figures cancel within the waste line: the average of the per-question waste is unchanged (0.9112 to 0.9111); the pooled figure that `--strict` reads rises because the longer answers above weigh more.
+
+**AsciiDoc and RDoc on the two thin repositories** (default branch on 2026-12-27, scratch database, local Ollama, with the later parser fixes `487c70c` and `96251cd`; no corpus library has such files, so the table above does not depend on them):
+
+| repository (commit) | documents | snippets |
+| --- | --- | --- |
+| ruby/rake (`09a299d`; failed before M7) | 8 | 148 (51 code), 13,870 tokens |
+| spring-projects/spring-boot (`f92bec5`; 2 documents and 6 snippets before M7) | 229 | 1,942 (596 code), 310,190 tokens; none holds `javadoc:`, `configprop:` or `xref:` |

@@ -43,22 +43,16 @@ The owner runs this against production; it was not run while it was built (only 
 context9-server library:seed --dry-run
 ```
 
-It asks GitHub about every entry it would add and changes nothing. **Before you seed:** the off-platform backup stops working on Starter at this size (dump: 1.39 GB at 200 seeds, 1.81 GB at 260; room for about 0.3 GB), and 1 CU may not keep 260 libraries in memory. [COSTS.md](../COSTS.md#the-seeded-launch-corpus) has both and the choices. Then seed the first 200:
+It asks GitHub about every entry it would add and changes nothing. **Before you seed:** the off-platform backup does not work on Starter at this size, and point-in-time restore is the only backup ([COSTS.md](../COSTS.md#the-off-platform-backup-does-not-fit)). Then seed in batches, each ending by itself inside the Commands tab's 30 minutes, with a stop at 90 % of 1 CU's 4 GiB:
 
 ```
-context9-server library:seed --limit 200
+context9-server library:seed --max-minutes 25 --max-db-bytes 3865470566
 ```
 
-Wait until `context9-server library:seed --report` ends with `0 indexing, 0 queued` in its counts, then read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud):
+Run it again while it ends with `stopped at the time limit`; stop at `stopped at the size limit` or `stopped at the cap`. A batch that retries failed runs needs `--retry-failed` on every rerun too. Between batches read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud), `/api/v2/context` p95 (`scripts/latency-probe.sh`) and the OpenRouter balance:
 
 ```
 psql "$DATABASE_URL" -c "SELECT pg_size_pretty(pg_database_size(current_database())), (SELECT count(*) FROM snippets) AS snippets"
-```
-
-1 CU has 4 GB. Then, for the rest:
-
-```
-context9-server library:seed
 ```
 
 `library:seed` adds the entries of `seed/libraries.json` (built into the server, so a changed list needs a deploy) in list order as operator libraries and queues their runs, waiting while `SEED_MAX_INFLIGHT` (2) of the list's libraries are queued or indexing, and stops with `stopped at the cap: N added, M waiting` at `LIBRARY_CAP` less `SEED_RESERVE` (40), which counts every library held but the disallowed, the moved and those whose first run failed. The whole list takes hours, and Cloud's Commands tab stops a command after 30 minutes, so each run stops adding after `SEED_MAX_MINUTES` (25, `--max-minutes`, 0 for none), waits at most 3 more for the runs in flight and prints `stopped at the time limit: N added, M waiting; run it again to go on`. Run it again until it no longer does. With `SEED_MAX_DB_BYTES` (`--max-db-bytes`, off by default) it adds nothing to a database of that size and prints `stopped at the size limit`; runs already queued still finish and grow it, so set it below what must not be passed. While it waits it prints `waiting for N runs (M min)`, at once and then every minute; if `N` does not fall, check the `indexing` worker. Stopping it, or losing the command, is safe: run it again and it goes on where the database says it was. Before you do, check that no other seeder is still running (the Commands tab's history): nothing stops two, and together they queue more than the limit and can pass the cap. `--limit N` adds N and returns.
