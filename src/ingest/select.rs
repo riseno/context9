@@ -20,16 +20,16 @@ const HISTORY_PREFIXES: [&str; 4] = ["changelog", "release-notes", "release_note
 /// Directories that hold one fragment of the next changelog per file.
 const FRAGMENT_DIRS: [&str; 2] = ["changelog.d", "changes.d"];
 
-/// ISO 639-1 without `en` and without the codes that are common directory names: `as`, `be`,
-/// `by`, `id`, `is`, `it`, `my`, `no`, `or`, `so`, `to` and the like.
-const LANGUAGES: &str = "aa ab ae af ak am an ar av ay az ba bg bi bm bn bo br bs ca ce ch co cr cs \
-    cu cv cy da de dv dz ee el eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr \
-    ht hu hy hz ia ie ig ii ik io iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg \
-    li ln lo lt lu lv mg mh mi mk ml mn mr ms mt na nb nd ne ng nl nn nr nv ny oc oj om os pa pi \
-    pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn sq sr ss st su sv sw ta te tg th ti \
-    tk tl tn tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu";
+/// ISO 639-1 without `en` and without the codes that are more often directory names: `as`, `be`,
+/// `by`, `id`, `io`, `is`, `it`, `ml`, `my`, `no`, `or`, `so`, `to`, `ts` and the like.
+const LANGUAGES: &str = "aa ab ae af ak am an ar av ay az ba bg bi bm bn bo br bs ca ce ch co cu cv cy da de dv dz ee \
+    el eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia ie ig ii \
+    ik iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi \
+    mk mn mr ms mt na nb nd ne ng nl nn nr nv ny oc oj om os pa pi pl ps pt qu rm rn ro ru rw sa \
+    sc sd se sg si sk sl sm sn sq sr ss st su sv sw ta te tg th ti tk tl tn tr tt tw ty ug uk ur \
+    uz ve vi vo wa wo xh yi yo za zh zu";
 
-/// Directory names that hold translated pages.
+/// Directories of translations, or of pages about translating: only a language tells which.
 const TRANSLATION_DIRS: [&str; 8] = [
     "translations",
     "translation",
@@ -116,13 +116,16 @@ pub fn is_history(path: &str) -> bool {
         })
 }
 
-/// Whether `path` says it is a translation: a directory named after a language or for
-/// translations, or a file name ending in a language (`README.ja.md`, `guide_zh.md`).
+/// Whether `path` says it is a translation: a directory named after a language, a file name
+/// ending in one (`README.ja.md`, `guide_zh.md`), or a file named after one somewhere under a
+/// translations directory (`locales/ja.md`).
 pub fn is_translation_path(path: &str) -> bool {
-    dirs(path).any(|dir| is_locale(dir) || is_one_of(dir, &TRANSLATION_DIRS))
-        || stem(path)
+    let stem = stem(path);
+    dirs(path).any(is_locale)
+        || stem
             .rsplit_once(['.', '_'])
             .is_some_and(|(_, suffix)| is_locale(suffix))
+        || (is_locale(stem) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
 }
 
 /// Whether more than half the letters in the first 4,000 characters of `text` are of one
@@ -158,15 +161,18 @@ fn is_fixture(path: &str) -> bool {
         .any(|dir| is_one_of(dir, &FIXTURE_DIRS))
 }
 
-/// `ja`, `zh-CN`, `pt_BR`: a language code, with an optional two-letter region.
+/// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: a language code, with an optional two-letter region or
+/// Chinese script.
 fn is_locale(name: &str) -> bool {
     let (language, region) = name
         .split_once(['-', '_'])
         .map_or((name, None), |(language, region)| (language, Some(region)));
-    region.is_none_or(|region| region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()))
-        && LANGUAGES
-            .split_ascii_whitespace()
-            .any(|code| language.eq_ignore_ascii_case(code))
+    region.is_none_or(|region| {
+        (region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()))
+            || (language.eq_ignore_ascii_case("zh") && is_one_of(region, &["hans", "hant"]))
+    }) && LANGUAGES
+        .split_ascii_whitespace()
+        .any(|code| language.eq_ignore_ascii_case(code))
 }
 
 fn is_one_of(name: &str, words: &[&str]) -> bool {
@@ -250,6 +256,10 @@ mod tests {
                 "README.ja.md",
                 "README.zh-CN.md",
                 "guide_zh.md",
+                "locales/ja.md",
+                "docs/zh-Hans/a.md",
+                "docs/zh-hant/a.md",
+                "README.ZH-HANT.md",
             ],
         );
         check(
@@ -263,6 +273,15 @@ mod tests {
                 "docs/in/x.md",
                 "docs/go/x.md",
                 "docs/ja.md",
+                "docs/topics/i18n/index.txt",
+                "docs/locales/en.md",
+                "src/io/README.md",
+                "docs/ml/a.md",
+                "docs/ts/a.md",
+                "docs/tv/a.md",
+                "docs/cr/a.md",
+                "docs/cs/a.md",
+                "guide_ts.md",
             ],
         );
     }
