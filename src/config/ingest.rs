@@ -64,6 +64,9 @@ pub struct Ingest {
     /// same docs in English.
     #[env("INGEST_INDEX_TRANSLATIONS", default = false)]
     pub index_translations: bool,
+    /// Release history snippets indexed per library version, the newest sections; `0` indexes none.
+    #[env("INGEST_HISTORY_SNIPPETS", default = 40)]
+    pub history_snippets: u64,
     /// Snippets per library across its versions and staged generations.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
@@ -120,6 +123,7 @@ impl fmt::Debug for Ingest {
             .field("max_versions", &self.max_versions)
             .field("versioned_folders", &self.versioned_folders)
             .field("index_translations", &self.index_translations)
+            .field("history_snippets", &self.history_snippets)
             .field("max_library_snippets", &self.max_library_snippets)
             .field("admin_token", &"[redacted]")
             .field("webhook_secret", &"[redacted]")

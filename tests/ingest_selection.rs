@@ -1,9 +1,9 @@
 //! Which of a repository's files are indexed: translations, test fixtures and generated files
-//! stay out.
+//! stay out, and release history is capped to its newest sections.
 
 mod support;
 
-use app::models::{Document, IndexRun, Library, LibraryVersion};
+use app::models::{Document, IndexRun, Library, LibraryVersion, Snippet};
 use app::workflows::IndexLibraryVersion;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -26,8 +26,20 @@ async fn index_with(
     stored: Option<Value>,
     files: &[(&str, &str)],
 ) -> laravel::Result<(Vec<String>, Vec<String>)> {
+    index_repo(app, stored, &repo_of(files)).await
+}
+
+fn repo_of(files: &[(&str, &str)]) -> Repo {
+    Repo::new(&[files, &[("LICENSE", MIT)]].concat())
+}
+
+/// [`index_with`] for a repository that outlives the run.
+async fn index_repo(
+    app: &Application,
+    stored: Option<Value>,
+    repo: &Repo,
+) -> laravel::Result<(Vec<String>, Vec<String>)> {
     let _http = fake_embeddings();
-    let repo = Repo::new(&[files, &[("LICENSE", MIT)]].concat());
     let library = create!(Library {
         slug: "/acme/i18n-lib",
         title: "i18n-lib",
@@ -200,5 +212,177 @@ async fn the_switch_keeps_every_translation(app: Application) -> laravel::Result
 
     assert_eq!(paths, ["docs/guide.md", "docs/ja/guide.md", "docs/other.md"]);
     assert!(warnings.is_empty(), "{warnings:?}");
+    Ok(())
+}
+
+/// A changelog with one section per version, in the order given.
+fn changelog(versions: impl IntoIterator<Item = usize>) -> String {
+    versions
+        .into_iter()
+        .map(|v| format!("## 1.{v}.0\n\nRelease 1.{v}.0 changes how the router matches its paths.\n\n"))
+        .collect()
+}
+
+fn releases(versions: impl IntoIterator<Item = usize>) -> Vec<String> {
+    versions.into_iter().map(|v| format!("1.{v}.0")).collect()
+}
+
+/// Indexes `files`, twice with `force`; returns each run's `(path, title)` of every snippet, in
+/// document and file order, and the last run's stats.
+async fn index_history(app: &Application, files: &[(&str, &str)]) -> laravel::Result<(Vec<(String, String)>, Value)> {
+    let repo = repo_of(files);
+    index_repo(app, None, &repo).await?;
+    let library = Library::first_where(Library::slug.eq("/acme/i18n-lib"))
+        .await?
+        .expect("library");
+    let version = LibraryVersion::first_where(LibraryVersion::library_id.eq(library.id))
+        .await?
+        .expect("version");
+    let first = snippets(version.id).await?;
+    let _http = fake_embeddings();
+    app.workflow(IndexLibraryVersion::forced(version.id))
+        .await
+        .assert_completed();
+    assert_eq!(snippets(version.id).await?, first);
+    let runs = IndexRun::query()
+        .filter(IndexRun::library_version_id.eq(version.id))
+        .order_by(IndexRun::id)
+        .get()
+        .await?;
+    let stats = runs.into_iter().last().and_then(|run| run.stats).expect("stats");
+    Ok((first, stats))
+}
+
+async fn snippets(version_id: u64) -> laravel::Result<Vec<(String, String)>> {
+    let documents = Document::query()
+        .filter(Document::library_version_id.eq(version_id))
+        .order_by(Document::path)
+        .get()
+        .await?;
+    let mut found = Vec::new();
+    for document in documents {
+        let rows = Snippet::query()
+            .filter(Snippet::document_id.eq(document.id))
+            .order_by(Snippet::position)
+            .get()
+            .await?;
+        found.extend(rows.into_iter().map(|row| (document.path.clone(), row.title)));
+    }
+    Ok(found)
+}
+
+fn titles_of<'a>(found: &'a [(String, String)], path: &str) -> Vec<&'a str> {
+    let in_path = found.iter().filter(|(at, _)| at == path);
+    in_path.map(|(_, title)| title.as_str()).collect()
+}
+
+#[laravel::test]
+async fn a_changelog_keeps_its_newest_sections_and_its_library_indexes(app: Application) -> laravel::Result<()> {
+    let log = changelog((1..=100).rev());
+    let (found, stats) = index_history(&app, &[("CHANGELOG.md", &log)]).await?;
+
+    assert_eq!(titles_of(&found, "CHANGELOG.md"), releases((61..=100).rev()));
+    assert_eq!(stats["history_kept"], 40);
+    assert_eq!(stats["history_dropped"], 60);
+    assert_eq!(stats["warnings"], json!(["release history: kept 40 of 100 snippets"]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_changelog_written_oldest_first_keeps_its_end(app: Application) -> laravel::Result<()> {
+    let log = changelog(1..=100);
+    let (found, _) = index_history(&app, &[("CHANGELOG.md", &log)]).await?;
+
+    assert_eq!(titles_of(&found, "CHANGELOG.md"), releases(61..=100));
+    Ok(())
+}
+
+#[laravel::test]
+async fn history_files_share_one_budget_newest_version_first(app: Application) -> laravel::Result<()> {
+    let older = changelog((1..=30).rev());
+    let newer = changelog((31..=60).rev());
+    let (found, _) = index_history(
+        &app,
+        &[("docs/releases/1.0.1.md", &older), ("docs/releases/5.2.1.md", &newer)],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "docs/releases/5.2.1.md"), releases((31..=60).rev()));
+    assert_eq!(titles_of(&found, "docs/releases/1.0.1.md"), releases((21..=30).rev()));
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_newest_feature_release_notes_are_kept_whole_outside_the_budget(app: Application) -> laravel::Result<()> {
+    let notes = changelog((1..=45).rev());
+    let (found, stats) = index_history(
+        &app,
+        &[
+            ("docs/releases/4.2.md", &notes),
+            ("docs/releases/5.0.md", &notes),
+            ("docs/releases/5.1.md", &notes),
+            ("docs/releases/5.2.md", &notes),
+        ],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "docs/releases/5.0.md").len(), 45);
+    assert_eq!(titles_of(&found, "docs/releases/5.2.md").len(), 45);
+    assert_eq!(titles_of(&found, "docs/releases/4.2.md").len(), 40);
+    assert_eq!(stats["history_kept"], 175);
+    assert_eq!(stats["history_dropped"], 5);
+    Ok(())
+}
+
+#[laravel::test]
+async fn history_files_without_versions_in_their_names_go_by_path(app: Application) -> laravel::Result<()> {
+    let first = changelog((1..=40).rev());
+    let second = changelog((41..=80).rev());
+    let (found, stats) = index_history(
+        &app,
+        &[
+            ("packages/b/CHANGELOG.md", &second),
+            ("packages/a/CHANGELOG.md", &first),
+        ],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "packages/a/CHANGELOG.md"), releases((1..=40).rev()));
+    assert_eq!(found.len(), 40);
+    assert_eq!(stats["documents"], 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn guides_are_not_capped(app: Application) -> laravel::Result<()> {
+    let upgrading = changelog((1..=50).rev());
+    // Named as a changelog, but its headings name no release: a migration guide.
+    let migration: String = (1..=50)
+        .map(|n| format!("## Option {n}\n\nThe option is now declared with an attribute on the handler.\n\n"))
+        .collect();
+    let (found, _) = index_history(
+        &app,
+        &[("docs/upgrading.md", &upgrading), ("docs/changelog.md", &migration)],
+    )
+    .await?;
+
+    assert_eq!(titles_of(&found, "docs/upgrading.md").len(), 50);
+    assert_eq!(titles_of(&found, "docs/changelog.md").len(), 50);
+    Ok(())
+}
+
+fn without_history() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_HISTORY_SNIPPETS", "0")
+        .create()
+}
+
+#[laravel::test(app = without_history)]
+async fn a_budget_of_zero_indexes_no_history(app: Application) -> laravel::Result<()> {
+    let log = changelog((1..=5).rev());
+    let (paths, warnings) = index(&app, &[("README.md", ENGLISH), ("CHANGELOG.md", &log)]).await?;
+
+    assert_eq!(paths, ["README.md"]);
+    assert_eq!(warnings, ["release history: kept 0 of 5 snippets"]);
     Ok(())
 }

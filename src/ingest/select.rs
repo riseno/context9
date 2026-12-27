@@ -1,4 +1,7 @@
-//! What a documentation file is, judged from its path (and, for translations, its text).
+//! What a documentation file is, judged from its path (and, for translations, its text), and which
+//! sections of its release history are indexed.
+
+use std::cmp::Reverse;
 
 /// Directory names and file stems of release history.
 const HISTORY_WORDS: [&str; 10] = [
@@ -19,6 +22,29 @@ const HISTORY_PREFIXES: [&str; 4] = ["changelog", "release-notes", "release_note
 
 /// Directories that hold one fragment of the next changelog per file.
 const FRAGMENT_DIRS: [&str; 2] = ["changelog.d", "changes.d"];
+
+/// The titles changelog formats give the parts of one release: a release heading with no text of
+/// its own leaves only these as snippet titles.
+const RELEASE_PARTS: [&str; 13] = [
+    "added",
+    "changed",
+    "deprecated",
+    "removed",
+    "fixed",
+    "security",
+    "unreleased",
+    "features",
+    "bug fixes",
+    "breaking changes",
+    "major changes",
+    "minor changes",
+    "patch changes",
+];
+
+/// How many of the newest feature releases keep their notes whole: those are the guides to
+/// upgrading to them (Django's `docs/releases/5.2.txt` is where a 5.2 upgrade is described).
+// ponytail: three fits the releases a project still supports; make it a setting if one needs more.
+const WHOLE_FEATURE_NOTES: usize = 3;
 
 /// ISO 639-1 without `en` and without the codes that are more often directory names: `as`, `be`,
 /// `by`, `id`, `io`, `is`, `it`, `kv`, `ml`, `my`, `no`, `os`, `or`, `so`, `to`, `ts` and the like.
@@ -113,14 +139,99 @@ pub fn classify(path: &str) -> Class {
 pub fn is_history(path: &str) -> bool {
     let stem = stem(path).to_ascii_lowercase();
     dirs(path).any(|dir| is_one_of(dir, &HISTORY_WORDS) || is_one_of(dir, &FRAGMENT_DIRS))
-        || is_one_of(&stem, &HISTORY_WORDS)
-        || HISTORY_PREFIXES.iter().any(|prefix| stem.starts_with(prefix))
+        || is_history_name(&stem)
         // `history` alone as a prefix would take `history_view`, so a version must follow it.
         || stem.strip_prefix("history").is_some_and(|rest| {
             rest.strip_prefix(['-', '_', '.']).is_some_and(|version| {
                 version.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())
             })
         })
+}
+
+/// Whether the history file at `path`, its snippets titled `titles`, is capped. A file only its own
+/// name marks as history, with no release among its titles, is a guide (zod's `changelog.mdx` is
+/// how to migrate to Zod 4).
+pub fn is_release_log(path: &str, titles: &[&str]) -> bool {
+    is_history(path)
+        && (dirs(path).any(|dir| is_one_of(dir, &HISTORY_WORDS) || is_one_of(dir, &FRAGMENT_DIRS))
+            || titles
+                .iter()
+                .any(|title| title_version(title).is_some() || is_one_of(title.trim(), &RELEASE_PARTS)))
+}
+
+/// The indexes of one history file's snippets, newest release first: in file order, or backwards
+/// when the first version its titles name is older than the last.
+pub fn newest_history(titles: &[&str]) -> Vec<usize> {
+    let mut versions = titles.iter().filter_map(|title| title_version(title));
+    let first = versions.next();
+    let oldest_first = first
+        .zip(versions.next_back())
+        .is_some_and(|(first, last)| first < last);
+    let mut order: Vec<usize> = (0..titles.len()).collect();
+    if oldest_first {
+        order.reverse();
+    }
+    order
+}
+
+/// The indexes of history files in the order they take a library's budget: the current logs
+/// (`CHANGELOG.md`, no version in the name), then the files named by a version, newest first, then
+/// the rest; ties by path.
+pub fn newest_history_files(paths: &[&str]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..paths.len()).collect();
+    order.sort_by_cached_key(|&index| {
+        let path = paths[index];
+        let stem = stem(path);
+        let version: Vec<u64> = numbers(stem).flatten().collect();
+        let group = match version.is_empty() {
+            false => 1,
+            true if is_history_name(stem) => 0,
+            true => 2,
+        };
+        (group, Reverse(version), path)
+    });
+    order
+}
+
+/// The indexes of the history files kept whole, outside the budget: of those in a history folder
+/// and named for a feature release alone (`releases/5.2.txt`, not `5.2.1.txt`), the newest.
+pub fn whole_release_notes(paths: &[&str]) -> Vec<usize> {
+    newest_history_files(paths)
+        .into_iter()
+        .filter(|&index| is_feature_notes(paths[index]))
+        .take(WHOLE_FEATURE_NOTES)
+        .collect()
+}
+
+fn is_feature_notes(path: &str) -> bool {
+    let name = stem(path).trim_start_matches(['v', 'V']);
+    dirs(path).any(|dir| is_one_of(dir, &HISTORY_WORDS))
+        && name
+            .split_once('.')
+            .is_some_and(|(major, minor)| [major, minor].iter().all(|part| part.parse::<u64>().is_ok()))
+}
+
+/// The first dotted number in a title, as `8.2.0` in `Version 8.2.0`.
+fn title_version(title: &str) -> Option<Vec<u64>> {
+    numbers(title).find(|number| number.len() > 1)
+}
+
+/// The numbers of `text`, each split at its dots.
+fn numbers(text: &str) -> impl Iterator<Item = Vec<u64>> {
+    text.split(|c: char| !c.is_ascii_digit() && c != '.')
+        .map(|run| {
+            run.trim_matches('.')
+                .split('.')
+                .map_while(|part| part.parse().ok())
+                .collect::<Vec<u64>>()
+        })
+        .filter(|number| !number.is_empty())
+}
+
+/// Whether a file name without its extension is a history word or starts like a changelog's.
+fn is_history_name(stem: &str) -> bool {
+    let stem = stem.to_ascii_lowercase();
+    is_one_of(&stem, &HISTORY_WORDS) || HISTORY_PREFIXES.iter().any(|prefix| stem.starts_with(prefix))
 }
 
 /// Whether `path` says it is a translation: a directory named after a language, a file name
@@ -262,6 +373,74 @@ mod tests {
                 "docs/upgrading.md",
                 "docs/migration/v2.md",
             ],
+        );
+    }
+
+    #[test]
+    fn a_release_log_names_releases_unless_a_history_folder_holds_it() {
+        assert!(is_release_log("CHANGELOG.md", &["Version 8.2.0"]));
+        assert!(is_release_log("CHANGELOG.md", &["Fixed"]));
+        assert!(is_release_log("docs/releases/index.txt", &["Releases"]));
+        assert!(!is_release_log(
+            "docs/v4/changelog.mdx",
+            &["Error customization", "drops .deepPartial"]
+        ));
+        assert!(!is_release_log("docs/upgrading.md", &["2.0.0"]));
+    }
+
+    #[test]
+    fn newest_sections_come_first_whichever_way_the_file_is_written() {
+        assert_eq!(newest_history(&["3.2.0 (2024-01-05)", "Fixed", "1.0.0"]), [0, 1, 2]);
+        assert_eq!(newest_history(&["1.0.0", "Fixed", "v3.2.0"]), [2, 1, 0]);
+        assert_eq!(newest_history(&["1.9.0", "1.10.0"]), [1, 0]);
+        assert_eq!(newest_history(&["Added", "Python 3"]), [0, 1]);
+    }
+
+    #[test]
+    fn newest_files_come_first() {
+        let paths = [
+            "docs/releases/1.0.txt",
+            "docs/releases/index.txt",
+            "docs/releases/5.2.txt",
+            "docs/releases/5.10.txt",
+            "docs/releases/5.2.1.txt",
+            "packages/b/CHANGELOG.md",
+            "CHANGELOG.md",
+        ];
+        let order: Vec<&str> = newest_history_files(&paths).into_iter().map(|at| paths[at]).collect();
+        assert_eq!(
+            order,
+            [
+                "CHANGELOG.md",
+                "packages/b/CHANGELOG.md",
+                "docs/releases/5.10.txt",
+                "docs/releases/5.2.1.txt",
+                "docs/releases/5.2.txt",
+                "docs/releases/1.0.txt",
+                "docs/releases/index.txt",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_newest_feature_releases_keep_their_notes_whole() {
+        let paths = [
+            "docs/releases/4.2.txt",
+            "docs/releases/6.0.txt",
+            "docs/releases/6.0.1.txt",
+            "docs/releases/5.2.txt",
+            "release-notes/v6.1.md",
+            "docs/releases/security.txt",
+            "docs/6.2.md",
+        ];
+        let whole: Vec<&str> = whole_release_notes(&paths).into_iter().map(|at| paths[at]).collect();
+        assert_eq!(
+            whole,
+            [
+                "release-notes/v6.1.md",
+                "docs/releases/6.0.txt",
+                "docs/releases/5.2.txt"
+            ]
         );
     }
 
