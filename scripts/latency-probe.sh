@@ -11,7 +11,8 @@
 # to have every call meet an idle database.
 #
 # It only reads. List served libraries: asking for another one would request its indexing, so the
-# probe stops at the first answer that says a library is not served. PAUSE (1.1) seconds between
+# probe stops asking at the first answer that says a library is not served, prints what it has and
+# exits 1. PAUSE (1.1) seconds between
 # calls keeps within the anonymous 60 a minute; with CONTEXT9_API_KEY set the key is sent.
 set -euo pipefail
 
@@ -19,7 +20,7 @@ usage="usage: scripts/latency-probe.sh <base-url> <libraryId-file> [--cold]"
 [[ $# -eq 2 || ($# -eq 3 && $3 == --cold) ]] || { echo "$usage" >&2; exit 2; }
 base=${1%/}
 libraries=()
-while read -r id _; do
+while read -r id _ || [[ -n $id ]]; do
     [[ -z $id || $id == \#* ]] || libraries+=("$id")
 done <"$2"
 [[ ${#libraries[@]} -gt 0 ]] || { echo "latency-probe: no library ID in $2" >&2; exit 2; }
@@ -56,11 +57,11 @@ ask() {
                 --data-urlencode "libraryId=$library" --data-urlencode "query=$query" "$base/api/v2/context" ||
             echo "000 0"
     )
+    echo "$library $status" >>"$tmp/statuses"
     if [[ $status == 202 || $status == 404 ]]; then
         echo "latency-probe: $library is not served ($status); stopping" >&2
-        exit 1
+        stopped=1
     fi
-    echo "$library $status" >>"$tmp/statuses"
     [[ $status == 200 ]] || return 0
     ! grep -qi '^x-context9-degraded:' "$tmp/headers" || echo "$library" >>"$tmp/degraded"
     ! grep -q 'ranked by full text alone' "$tmp/body" || echo "$library" >>"$tmp/busy"
@@ -77,10 +78,12 @@ ask() {
 : >"$tmp/statuses"
 : >"$tmp/degraded"
 : >"$tmp/busy"
+stopped=
 for ((n = 0; n < calls; n++)); do
     [[ -z $cold || $n -eq 0 ]] || sleep "$cold_wait"
     for library in "${libraries[@]}"; do
         ask "$library" "$n"
+        [[ -z $stopped ]] || break 2
         [[ -n $cold ]] || sleep "$pause"
     done
 done
@@ -108,3 +111,4 @@ for library in "${libraries[@]}"; do
         row "$library" "$phase"
     done
 done
+[[ -z $stopped ]] || exit 1

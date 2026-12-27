@@ -581,6 +581,11 @@ fn latency_probe_reads_only() {
             "scripts/latency-probe.sh has `{forbidden}`"
         );
     }
+    // curl sends `--data*` as a body unless `-G` puts it in the URL.
+    assert!(script.contains(" -G "), "the probe's curl has no -G");
+    let rest = script.replace("--data-urlencode", "").replace("mktemp -d", "");
+    let body = Regex::new(r#"--data|--request|\s-[A-Za-z]*d[\s'"@=]"#).unwrap();
+    assert_eq!(body.find(&rest).map(|found| found.as_str()), None);
 }
 
 fn gen_secrets(out: &Path) -> Output {

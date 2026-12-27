@@ -5,10 +5,11 @@ measurement of production: the [deployer's measurement](#deployers-measurement) 
 
 ## Short answer
 
-- **The query embedding call** is most of the time and nearly all of the tail: p50 0.3 to 0.5 s,
-  p95 0.6 to 3 s through the server, and in one window 9 of 80 direct calls took over 5 s.
-- **SQL** (the exact vector scan) is second, and only large on 0.25 CPU: with a 20,000-snippet
-  library, with a cold database, or with several queries at once.
+- **The query embedding call** is most of the time for one warm caller and nearly all of the tail:
+  p50 0.3 to 0.5 s, p95 0.6 to 3 s through the server, and in one window 9 of 80 direct calls took
+  over 5 s.
+- **SQL** (the exact vector scan) is large only on 0.25 CPU. There it, not the embedding, is most of
+  the time of a cold call (p50 545 and 679 ms against 270 and 303) and of four callers at once.
 - **Ranking** (under 2 ms) and **cache** (p50 under 15 ms with one caller) are cleared.
 
 ## Setup
@@ -38,7 +39,8 @@ measurement of production: the [deployer's measurement](#deployers-measurement) 
 | 10,000, 1 CPU | 455 / 1,606 | 4 / 5 | 401 / 1,564 | 51 / 55 | 1 / 1 |
 | 20,000, 1 CPU | 594 / 2,849 | 3 / 4 | 502 / 2,760 | 87 / 89 | 1 / 1 |
 
-**Cold** (12 single calls each, Postgres restarted and the VM's page cache dropped before each):
+**Cold** (12 single calls each, Postgres restarted and the VM's page cache dropped before each; with
+12 samples the p95 is the maximum):
 
 | library, Postgres | total | cache | embed | sql | rank |
 | --- | --- | --- | --- | --- | --- |
@@ -90,7 +92,7 @@ reads 8,434 from outside them. At an **assumed** 0.1 to 0.5 ms a page on Neon th
 ### 4. Ranking and SQL: rank cleared, SQL is the vector scan
 
 `rank` is at most 2 ms. `cache` is under 15 ms at p50 for one caller (p95 up to 94 ms on 0.25 CPU;
-p50 80 to 100 ms when four callers share it). `sql` is the exact scan. It was tried with the vectors stored in the row
+p50 80 to 100 ms when four callers share 0.25 CPU, 2 ms on 1 CPU). `sql` is the exact scan. It was tried with the vectors stored in the row
 (`SET STORAGE PLAIN`, on copies of the two libraries): buffer hits fall by 45 to 63 % and a
 warm 10,000 scan went from 23 to 13 ms at 1 CPU; at 0.25 CPU `EXPLAIN`'s times moved by less than
 they vary between identical tables, and the 20,000 one read more from disk, not less.
@@ -108,16 +110,28 @@ Production's 1.43 s p95 sits inside what the warm tables give (0.7 to 3.3 s, mov
 
 | fix | decision | why |
 | --- | --- | --- |
-| Query-embedding cache (24 h, shared) | **Not taken** | The tail is the call for a new question, which no cache answers. A repeat is already answered by the response cache (1 h) and the in-process vector cache (10 min). No number here says how often a question returns after that. |
+| Query-embedding cache (24 h, shared) | **Not taken** | The tail is the call for a new question, which no cache answers. A repeat is already answered by the response cache (1 h) and the in-process vector cache (10 min). No number here says how often a question returns after that ([below](#deployers-measurement)). |
 | `retrieval:warm` every 5 minutes | **Not taken**, judge again on production | Cold pages cost 0.5 s here. Twenty versions of django's size are 1.5 GB of vector pages, which a 1 GB compute cannot keep, so it would evict what it warms. Take it, bounded by size (about 5 versions), if the deployer's cold `sql` p95 is over 1.5 s. |
-| Query shape | **Not taken** | `rank` and `cache` are cleared. In-row vectors need a rewrite of a 2.3 GB table for a gain the 0.25 CPU runs do not show. |
+| Query shape | **Not taken** | Full text, the half a new query shape would bound, stays under 200 ms even in the any-word fallback ([FASTAPI-500.md](FASTAPI-500.md)). In-row vectors, tried for the vector half, need a rewrite of a 2.3 GB table for a gain the 0.25 CPU runs do not show. |
 
 The one change these numbers do support is **not among Task 13's three**: a shorter
 `EMBEDDINGS_QUERY_TIMEOUT_SECONDS`, 5 to 2. It is a variable, and it caps `embed` at 2 s. The cost
-is answers ranked by full text alone: 19 of 80 direct calls (24 %) took over 2 s in the bad window,
-under 5 % of 200 in a later one (slowest 2.2 s). It is the owner's trade of quality for latency and
-needs a full-text eval run beside it. It does not reach a 1 s p95: no setting here does without
-answering many queries from full text.
+is answers ranked by full text alone: the server's own `embed` p95 was over 2 s in 2 of the 4 warm
+and 2 of the 4 cold one-caller cells, so more than 5 % of answers would lose the vector ranking
+there. Of the direct calls, 19 of 80 (24 %) took over 2 s in the bad window and under 5 % of 200 in
+a later one (slowest 2.2 s). It is the owner's trade of quality for latency and needs a full-text
+eval run beside it.
+
+## The plan's target
+
+Uncached p95 under 1 s and cold p95 under 3 s, at 0.25 CPU on the 10,000-snippet library. That cell
+meets both here for one caller: 695 ms warm, 1,564 ms cold. The others do not all: warm p95 is 1.6 to
+3.3 s in the other three one-caller cells, mostly through `embed`, and 2.0 s for four callers on the
+target's own library and CPU (`sql` 910 ms, `embed` 1.3 s); cold, only 20,000 on 1 CPU is over 3 s
+(3.3 s, `embed`). So these runs cannot settle the production target, which hangs on the embedding
+times from production's region, Neon's cold reads and how many callers overlap: the deployer's
+measurement. The owner's option of a 0.5 CU minimum (about $19 a month more, not measured) would
+only help `sql`, not `embed`.
 
 Also worth knowing: with four callers at once, 9 to 55 of 60 answers lost the vector ranking
 (`SHED_EMBED_PERMITS=2`), so those latencies are flattered.
@@ -137,5 +151,8 @@ CALLS=12 scripts/latency-probe.sh https://context9.example.com one.txt --cold   
 The probe only reads, though each answer counts as a query of its library. Paste the output here,
 and judge again: `embed` against the timeout, cold `sql` against the warm-up, and `client` minus
 `total` for the network and the app's own start.
+
+The embedding cache turns on how often a question returns after the caches above have dropped it.
+That rate cannot be read: `query_stats` holds a count per library and day, nothing of the queries.
 
 _(deployer's output)_
