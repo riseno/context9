@@ -414,6 +414,7 @@ The two are a near tie on hit@1, hit@5, MRR and code@10 (differences of at most 
 Cost of the two sets of runs: the prefix runs re-embedded 381 queries (3 × 127), a few tens of thousands of tokens, under $0.001; the no-prefix runs embedded the corpus again, about $0.017 (the E2 figure, a little less for the missing prefix tokens), plus 381 queries; about $0.018 in all, estimated from the E2 token count and OpenRouter's rate, as the key's balance was not read. `eval/baseline.json` stays nomic's.
 | 2026-12-26 | M6 Task 13 (a versioned doc folder is an older version) | B1 and zod v4.6.7 | zod, 7 Zod 4 questions | hit@5 / MRR | 0.571 / 0.351 (`INGEST_VERSIONED_FOLDERS=false`) | 0.714 / 0.398; the 3 `version=v3` questions 0.667 / 0.500 both ways, and the 127 other questions equal Task 12's | `scripts/eval-m6.sh`, see "Task 13: versioned doc folders" |
 | 2026-12-26 | M6 Task 14 (a docs site beside thin repository docs) | B1 and zod v4.6.7 | serde, 9 questions | hit@5 / MRR | 0.889 / 0.903 (no `docsUrl`, the corpus default) | 0.778 / 0.632 with https://serde.rs/; the other 128 questions unchanged | `scripts/eval-m6.sh`, see "Task 14: a docs site" |
+| 2026-12-27 | M7 Task 2 (one path classifier; release history also by changelog-like stems and fragment folders) | `eval/runs/m7-before.json` | all 152 | every metric | hit@5 0.836, MRR 0.706, hist 0.042 | the same, every group | `scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json`, exit 0 |
 
 ### Task 14: a docs site (2026-12-26)
 

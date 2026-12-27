@@ -9,6 +9,7 @@ pub mod pipeline;
 pub mod refresh;
 pub mod register;
 pub mod repo_config;
+pub mod select;
 pub mod source;
 pub mod title;
 pub mod versions;
