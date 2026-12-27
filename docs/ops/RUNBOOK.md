@@ -49,7 +49,7 @@ It asks GitHub about every entry it would add and changes nothing. **Before you 
 context9-server library:seed --max-minutes 25 --max-db-bytes 3865470566
 ```
 
-Run it again while it ends with `stopped at the time limit`; stop at `stopped at the size limit` or `stopped at the cap`. A batch that retries failed runs needs `--retry-failed` on every rerun too, even when the time stop says `0 waiting`: retries still to do are not counted. Between batches read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud), `/api/v2/context` p95 (`scripts/latency-probe.sh`) and the OpenRouter balance:
+Run it again while it ends with `stopped at the time limit`; stop at `stopped at the size limit` or `stopped at the cap`. A batch that retries failed runs needs `--retry-failed` on every rerun too: a time or size stop that leaves retries says how many. Between batches read the database's size (`psql` with `DATABASE_URL`, from the Commands tab or your machine; or the database's page in Cloud), `/api/v2/context` p95 (`scripts/latency-probe.sh`) and the OpenRouter balance:
 
 ```
 psql "$DATABASE_URL" -c "SELECT pg_database_size(current_database()) AS bytes, (SELECT count(*) FROM snippets) AS snippets"

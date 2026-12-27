@@ -940,3 +940,32 @@ async fn check_needs_a_token(app: Application) -> laravel::Result<()> {
     http.assert_nothing_sent();
     Ok(())
 }
+
+/// A stop during `--retry-failed` counts the failed runs it did not reach and says how to go on.
+#[laravel::test(app = seeding)]
+async fn a_stop_counts_the_failed_runs_still_to_retry(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    timed(&app, false);
+    let list = List::new("retry-stop", &SIX);
+    for name in SIX {
+        unqueued(&format!("acme/{name}")).await?;
+        let mut version = version_of(&format!("/acme/{name}")).await?;
+        update!(version {
+            state: VersionState::Error
+        })
+        .await?;
+    }
+
+    app.command(&list.command("--retry-failed --max-db-bytes 1000"))
+        .await
+        .assert_successful()
+        .assert_output_contains(" of 1000 bytes; 6 failed runs still to retry, run it again with --retry-failed");
+
+    let run = app
+        .command(&list.command("--retry-failed --max-inflight 1 --max-minutes 1"))
+        .await;
+    run.assert_successful().assert_output_contains(
+        "stopped at the time limit: 0 added, 2 failed runs still to retry, run it again with --retry-failed",
+    );
+    Ok(())
+}

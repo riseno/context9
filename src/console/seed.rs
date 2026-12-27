@@ -254,7 +254,7 @@ pub async fn seed(
         if matches!(stop, Stop::Time) && !dry_run {
             wait_for(&slugs, 1, DRAIN_SECONDS, &bounds, &*throttle, console).await?;
         }
-        print_stopped(stop, &entries[place..], added, console).await?;
+        print_stopped(stop, &entries[place..], added, retry_failed, console).await?;
     }
     let verb = if dry_run { "would be added" } else { "added" };
     console.line(format!("{added} {verb}, {failed} failed, {deferred} deferred."));
@@ -341,17 +341,39 @@ fn skipped(held: &Held) -> &'static str {
 }
 
 /// `rest` starts at the first entry not looked at.
-async fn print_stopped(stop: Stop, rest: &[Entry], added: usize, console: &mut Console) -> laravel::Result<()> {
-    let mut waiting = 0;
+async fn print_stopped(
+    stop: Stop,
+    rest: &[Entry],
+    added: usize,
+    retry_failed: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let (mut waiting, mut unretried) = (0, 0);
     for entry in rest {
-        waiting += usize::from(matches!(held(&repo(entry)?).await?, Held::Waiting));
+        match held(&repo(entry)?).await? {
+            Held::Waiting => waiting += 1,
+            Held::Failed { retry: Some(_), .. } if retry_failed => unretried += 1,
+            _ => {}
+        }
     }
-    console.line(match stop {
-        Stop::Time => {
+    let retries =
+        (unretried > 0).then(|| format!("{unretried} failed runs still to retry, run it again with --retry-failed"));
+    console.line(match (stop, retries) {
+        (Stop::Time, None) => {
             format!("stopped at the time limit: {added} added, {waiting} waiting; run it again to go on")
         }
-        Stop::Size { held, limit } => format!("stopped at the size limit: {held} of {limit} bytes"),
-        Stop::Cap => format!("stopped at the cap: {added} added, {waiting} waiting"),
+        (Stop::Time, Some(retries)) => {
+            let waiting = match waiting {
+                0 => String::new(),
+                _ => format!("{waiting} waiting, "),
+            };
+            format!("stopped at the time limit: {added} added, {waiting}{retries}")
+        }
+        (Stop::Size { held, limit }, retries) => {
+            let retries = retries.map(|retries| format!("; {retries}")).unwrap_or_default();
+            format!("stopped at the size limit: {held} of {limit} bytes{retries}")
+        }
+        (Stop::Cap, _) => format!("stopped at the cap: {added} added, {waiting} waiting"),
     });
     Ok(())
 }
