@@ -403,8 +403,8 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
 }
 
 /// Splits the documentation files at `paths` into those to index and a warning for each class left
-/// out: test fixtures and generated files the owner's `folders` do not list, and translations
-/// unless `INGEST_INDEX_TRANSLATIONS` is set, the root README is mostly in a non-Latin script or
+/// out: test fixtures, generated files and translations the owner's `folders` do not list; a
+/// translation stays when `INGEST_INDEX_TRANSLATIONS` is set, the root README is mostly in a non-Latin script or
 /// nothing else would be left.
 fn sift<'a>(
     config: &Ingest,
@@ -415,7 +415,7 @@ fn sift<'a>(
     let (mut kept, mut translated, mut others) = (Vec::new(), Vec::new(), 0);
     for path in paths {
         match select::classify(path) {
-            Class::Translation if !config.index_translations => translated.push(path),
+            Class::Translation if !config.index_translations && !filter.lists(path) => translated.push(path),
             Class::Fixture | Class::Generated if !filter.lists(path) => others += 1,
             _ => kept.push(path),
         }
@@ -557,7 +557,7 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
             Format::from_path(&blob.path).unwrap_or(Format::Md)
         } else if is_example(&blob.path)
             && match select::classify(&blob.path) {
-                Class::Translation => config.index_translations,
+                Class::Translation => config.index_translations || filter.lists(&blob.path),
                 Class::Fixture | Class::Generated => filter.lists(&blob.path),
                 Class::Doc | Class::History => true,
             }

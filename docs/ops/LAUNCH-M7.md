@@ -8,13 +8,13 @@ These are the production steps for milestone 7 on `https://context9.example.com`
 
 ## 1. Deploy
 
-- **Who, where:** you. Merge the branch, then press Deploy on Cloud (a push may already have started it). The deploy command runs the docs-site migration:
+- **Who, where:** you. Merge the branch, then press Deploy on Cloud (a push may already have started it). The deploy command runs two migrations, the docs-site columns and an index on `snippets.document_id`. The index is built `CONCURRENTLY`: reads and writes go on while it builds, but it waits for transactions already open (an index run's) to end. Without it the prunes of steps 4 and 5 scan all of `snippets` once per deleted document.
 
 ```shell
 context9-server migrate --force
 ```
 
-- **Success:** the deploy log names `2027_01_02_100000_docs_site_switch` and ends `1 migration ran.`; then
+- **Success:** the deploy log names `2027_01_02_100000_docs_site_switch` and `2027_01_03_100000_index_snippets_document_id` and ends `2 migrations ran.`; then
 
 ```shell
 curl -s https://context9.example.com/ready
@@ -59,7 +59,7 @@ Write it into `docs/m7/PROD-BEFORE.md`. In the Cloud dashboard, open the databas
 context9-server library:prune-history
 ```
 
-It prints `<library>: would remove N snippets (about X MB)` and ends `would remove N snippets (...); run with --apply to delete them`. By [COSTS.md](../COSTS.md#after-pruning)'s arithmetic expect about 50,000 (computed, not measured on production). Then the three with the most release notes, one at a time:
+It prints `<library>: would remove N snippets (about X MB)`, under it the folders that would lose the most (`from docs/releases (300), packages/a (20)`), and ends `would remove N snippets (...); run with --apply to delete them`. By [COSTS.md](../COSTS.md#after-pruning)'s arithmetic expect about 50,000 (computed, not measured on production). Then the three with the most release notes, one at a time:
 
 ```shell
 context9-server library:prune-history /typescript-eslint/typescript-eslint --apply
@@ -75,7 +75,8 @@ context9-server library:prune-history --apply
 
 - **Success:** the last line reads `freed N snippets (...)` with nothing about skipped versions.
 - **If the last line ends `skipped N versions (busy, staged or indexed again), run again for them`:** wait until `/admin/status` shows no run queued or indexing, and run the same command again until it no longer does.
-- **If it errors:** stop. Each batch is its own transaction, so what was printed as removed is gone and the rest is untouched; running it again is safe. If the dry run or a result looks wrong (a library losing most of its snippets), do not go on: restore to step 3's time, or `library:reindex <library>` for one library.
+- **If it errors:** stop. Each batch is its own transaction, so what was printed as removed is gone and the rest is untouched; running it again is safe. If the dry run or a result looks wrong (a library losing most of its snippets), do not go on. What `--apply` removed comes back only by a point-in-time restore to step 3's time: `library:reindex` applies the same rules and leaves the same pages out. Read the folders in the dry run before `--apply`: a `folders` entry in the repository's `context9.json` keeps translated and generated pages (not release history).
+- **If the Commands tab stops it at 30 minutes:** that is safe; run the same command again until it ends with `freed`.
 
 ## 5. Prune translated pages
 
@@ -87,6 +88,7 @@ context9-server library:prune-translations /fastapi/fastapi --apply
 context9-server library:prune-translations --apply
 ```
 
+- **Read first:** the dry run's `from ...` line names the folders, such as `docs/ja (900)`. A folder that is English stays only through a `folders` entry in that repository's `context9.json`.
 - **Success:** as in step 4 (the same last line, and the same rerun when it reports skipped versions). A sample of fastapi lost 17,846 snippets ([PRUNE-MEASURED.md](../m7/PRUNE-MEASURED.md)). Lines `kept translated paths: ...` are expected: those libraries have no English docs, or no root README to tell by.
 - Then check fastapi (the added word avoids an answer cached before the prune):
 
@@ -149,7 +151,7 @@ context9-server library:reindex /spring-projects/spring-boot
 context9-server library:seed --retry-failed --max-minutes 25 --max-db-bytes 3865470566
 ```
 
-This also goes on seeding the waiting entries, as step 9 does. If it ends `stopped at the time limit`, run it again **with `--retry-failed`**, even if it says `0 waiting`: retries still to do are not counted there.
+This also goes on seeding the waiting entries, as step 9 does. A stop that leaves retries counts them (`N failed runs still to retry, run it again with --retry-failed`): run it again **with `--retry-failed`** until it no longer says so.
 - **If a run fails again:** `--report` gives its reason. Each rerun with `--retry-failed` queues every still-failed run once more; a library that cannot index can go with `context9-server library:remove <library>`.
 
 ## 8. Measure latency and decide the options
@@ -208,7 +210,7 @@ context9-server library:docs-site /owner/name --enable --licence "<what you chec
 context9-server library:reindex /owner/name
 ```
 
-- It needs a `docs_url` on the library and the library to be the operator's (`library:adopt /owner/name` takes over an on-demand one). Without a `docs_url`, the only way is `library:remove /owner/name`, then `library:add owner/name --docs-url https://...`.
+- It needs a `docs_url` on the library and the library to be the operator's (`library:adopt /owner/name` takes over an on-demand one). Without a `docs_url`, the only way is `library:remove /owner/name`, then `library:add owner/name --docs-url https://...`. **Removing a library also deletes its feedback and query statistics.**
 - The site is crawled only while the repository's own docs are thin. Where step 2 showed `DOCS_SITE_MAX_PAGES` above 0 (or unset: the default is 120), the operator's thin libraries are crawled already, switched on or not.
 - **Success:** `Docs site <url> on for <library>; ...`, and after the run `context9-server library:list` shows the licence note beside it.
 - **If not:** `context9-server library:docs-site /owner/name --disable`, then `library:reindex /owner/name`.

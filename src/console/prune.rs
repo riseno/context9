@@ -2,7 +2,8 @@
 //! the budget, and translated pages. Nothing a fresh index would keep is removed: wherever the
 //! stored rows cannot tell what ingest saw (the raw files, the whole tree), the page stays.
 
-use std::collections::HashSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use laravel::console::{Console, command};
 use laravel::db::{self, DatabaseError, Json};
@@ -16,6 +17,8 @@ use crate::models::{Library, LibraryKind, LibraryState, LibraryVersion, Takedown
 
 /// Documents handled per transaction.
 const BATCH: u64 = 500;
+/// How many folders a dry run names for each library.
+const FOLDERS: usize = 10;
 /// How many snippet rows are measured to estimate the bytes of those removed.
 const SAMPLE: usize = 1000;
 /// Postgres' `lock_not_available`.
@@ -113,6 +116,7 @@ async fn prune(
             .get()
             .await?;
         let (mut found, mut bytes) = (0, 0);
+        let mut folders = BTreeMap::new();
         for version in versions {
             let name = format!("{slug}@{}", version.label);
             if staged(&version).await? {
@@ -148,6 +152,10 @@ async fn prune(
             }
             let size = row_bytes(&ids).await?;
             if !apply {
+                let paths: HashMap<i64, &str> = docs.iter().map(|doc| (doc.id, doc.path.as_str())).collect();
+                for (document, gone) in &removals {
+                    *folders.entry(folder(paths[document]).to_owned()).or_insert(0) += gone.len();
+                }
                 found += ids.len() as u64;
                 bytes += size;
                 continue;
@@ -176,6 +184,9 @@ async fn prune(
             let verb = if apply { "removed" } else { "would remove" };
             console.line(format!("{slug}: {verb} {found} snippets ({})", megabytes(bytes)));
         }
+        if !folders.is_empty() {
+            console.line(format!("  from {}", largest(folders)));
+        }
         total += found;
         total_bytes += bytes;
     }
@@ -190,6 +201,39 @@ async fn prune(
     };
     console.line(done + &again);
     Ok(())
+}
+
+/// The folder a page is listed under: as far as the first directory named after a language, else
+/// the page's own.
+fn folder(path: &str) -> &str {
+    let Some((dirs, _)) = path.rsplit_once('/') else {
+        return "the root";
+    };
+    let ends = dirs.match_indices('/').map(|(at, _)| at).chain([dirs.len()]);
+    let mut start = 0;
+    for end in ends {
+        if select::is_language(&dirs[start..end]) {
+            return &dirs[..end];
+        }
+        start = end + 1;
+    }
+    dirs
+}
+
+/// The [`FOLDERS`] losing the most snippets, with their counts.
+fn largest(folders: BTreeMap<String, usize>) -> String {
+    let mut folders: Vec<_> = folders.into_iter().collect();
+    folders.sort_by_key(|&(_, count)| Reverse(count));
+    let more = folders.len().saturating_sub(FOLDERS);
+    let listed: Vec<String> = folders
+        .iter()
+        .take(FOLDERS)
+        .map(|(folder, count)| format!("{folder} ({count})"))
+        .collect();
+    match more {
+        0 => listed.join(", "),
+        _ => format!("{} and {more} more folders", listed.join(", ")),
+    }
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -264,7 +308,7 @@ fn translations(library: &Library, docs: &[Doc]) -> Translations {
     let (mut translated, mut others) = (Vec::new(), 0);
     for doc in docs.iter().filter(|doc| repo_file(doc)) {
         match select::classify(&doc.path) {
-            Class::Translation => translated.push(doc.id),
+            Class::Translation if !filter.lists(&doc.path) => translated.push(doc.id),
             Class::Fixture | Class::Generated if !filter.lists(&doc.path) => {
                 found.aside.insert(doc.id);
             }

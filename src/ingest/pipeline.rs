@@ -14,7 +14,7 @@ use crate::config::embeddings::Embeddings;
 use crate::config::ingest::Ingest;
 use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::host::{self, Host, RepoMeta};
-use crate::ingest::repo_config::{self, RepoConfig};
+use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::source::{self, DocFile, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
 use crate::ingest::{files, git, license, register, select, title};
@@ -404,10 +404,15 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         fetch.files.len(),
         fetch.files.iter().map(|file| file.bytes).sum(),
     )?;
-    let foreign = match config.index_translations {
+    let mut foreign = match config.index_translations {
         true => HashSet::new(),
         false => foreign_pages(&fetch.files, max_file_bytes).await?,
     };
+    // A page the owner's `folders` list is indexed whatever it is written in.
+    if let Some(repo_config) = &fetch.config {
+        let (filter, _) = DocFilter::new(repo_config);
+        foreign.retain(|&index| !filter.lists(&fetch.files[index].path));
+    }
     let embeddings = Embeddings::current();
     db::transaction(async |_| {
         // Two versions staging at once must not both fit under the cap; the lock ends with the

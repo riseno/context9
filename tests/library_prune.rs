@@ -339,3 +339,40 @@ async fn the_snippets_document_foreign_key_is_indexed(_app: Application) -> lara
     assert!(columns.ends_with("(document_id)"), "{columns}");
     Ok(())
 }
+
+#[laravel::test]
+async fn a_dry_run_names_the_folders_that_would_lose_snippets(app: Application) -> laravel::Result<()> {
+    let (_, version) = demo().await?;
+    add(&version, "README.md", &[("Demo", "Routing for your app.")]).await?;
+    add(&version, "docs/de/guide/a.md", &[("A", "Pfade."), ("B", "Pfade.")]).await?;
+    add(&version, "docs/de/b.md", &[("C", "Pfade.")]).await?;
+    add(&version, "README.ja.md", &[("D", "Routes.")]).await?;
+    add_changelog(&version, "packages/a/CHANGELOG.md", 42).await?;
+
+    run(&app, "library:prune-translations", "docs/de (3), the root (1)").await;
+    run(&app, "library:prune-history", "packages/a (2)").await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_listed_folder_keeps_its_translations(app: Application) -> laravel::Result<()> {
+    let (mut library, version) = demo().await?;
+    update!(library {
+        config: Some(serde_json::json!({ "folders": ["docs/de"] }))
+    })
+    .await?;
+    add(&version, "README.md", &[("Demo", "Routing for your app.")]).await?;
+    add(&version, "docs/de/routing.md", &[("Routing", "Pfade.")]).await?;
+    add(&version, "docs/fr/routing.md", &[("Routing", "Chemins.")]).await?;
+
+    run(&app, "library:prune-translations --apply", "freed 1 snippets").await;
+
+    let expected = [
+        "docs/de/routing.md: 1",
+        "docs/routing.md: 2",
+        "README.md: 1",
+        "total: 4",
+    ];
+    assert_eq!(held(&version).await?, expected);
+    Ok(())
+}
