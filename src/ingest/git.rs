@@ -403,9 +403,9 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
 }
 
 /// Splits the documentation files at `paths` into those to index and a warning for each class left
-/// out: test fixtures, generated files and translations the owner's `folders` do not list; a
-/// translation stays when `INGEST_INDEX_TRANSLATIONS` is set, the root README is mostly in a non-Latin script or
-/// nothing else would be left.
+/// out: test fixtures, generated files and translations the owner's `folders` do not list. A
+/// translation also stays when `INGEST_INDEX_TRANSLATIONS` is set, the root README is mostly in a
+/// non-Latin script or nothing else would be left.
 fn sift<'a>(
     config: &Ingest,
     filter: &DocFilter,
