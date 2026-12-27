@@ -60,6 +60,10 @@ pub struct Ingest {
     /// versions of their own; `false` indexes them with everything else.
     #[env("INGEST_VERSIONED_FOLDERS", default = true)]
     pub versioned_folders: bool,
+    /// Indexes translated pages too, which are otherwise left out where the repository has the
+    /// same docs in English.
+    #[env("INGEST_INDEX_TRANSLATIONS", default = false)]
+    pub index_translations: bool,
     /// Snippets per library across its versions and staged generations.
     #[env("INGEST_MAX_LIBRARY_SNIPPETS", default = 100_000)]
     pub max_library_snippets: u64,
@@ -115,6 +119,7 @@ impl fmt::Debug for Ingest {
             .field("docs_site_max_pages", &self.docs_site_max_pages)
             .field("max_versions", &self.max_versions)
             .field("versioned_folders", &self.versioned_folders)
+            .field("index_translations", &self.index_translations)
             .field("max_library_snippets", &self.max_library_snippets)
             .field("admin_token", &"[redacted]")
             .field("webhook_secret", &"[redacted]")

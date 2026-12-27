@@ -1,6 +1,6 @@
 //! Fetches a repository ref into a scratch directory without trusting its content.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -16,6 +16,7 @@ use laravel::time::ToSpan;
 use crate::config::ingest::Ingest;
 use crate::ingest::doc_folders::VersionedFolder;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
+use crate::ingest::select::{self, Class};
 use crate::ingest::source::{self, DocFile, Fetch, docs_site};
 use crate::ingest::{doc_folders, files, license, net, versions};
 use crate::models::{Library, LibraryVersion};
@@ -343,25 +344,53 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout) -> laravel::Re
     let dir = checkout.dir.to_string_lossy().into_owned();
     let blobs = list_tree(config, &dir).await?;
     (checkout.rst_text_roots, checkout.warnings) = rst_text_roots(config, &dir, &blobs).await?;
+    let fits = |blob: &Blob| blob.regular && blob.size.is_some_and(|bytes| bytes <= config.max_file_bytes);
+    let is_doc = |path: &str| Format::from_path_in(path, &checkout.rst_text_roots).is_some();
+    let docs = blobs.iter().filter(|blob| fits(blob) && is_doc(&blob.path));
+    let (kept, left_out) = sift(config, docs.map(|blob| blob.path.as_str()));
+    checkout.doc_paths = kept.iter().map(|path| (*path).to_owned()).collect();
+    checkout.warnings.extend(left_out);
+    let kept: HashSet<String> = checkout.doc_paths.iter().cloned().collect();
     let mut paths = Vec::new();
     let mut bytes = 0;
     for blob in blobs {
-        let fits = blob.regular && blob.size.is_some_and(|bytes| bytes <= config.max_file_bytes);
+        let fits = fits(&blob);
         let path = blob.path.as_str();
         let owner_config = repo_config::FILES.contains(&path);
         if owner_config && !fits {
             checkout.left_out_config.push(blob.path.clone());
         }
-        let doc = Format::from_path_in(path, &checkout.rst_text_roots).is_some();
-        if fits && doc {
-            checkout.doc_paths.push(blob.path.clone());
-        }
-        if fits && (doc || license::is_file(path) || owner_config) {
+        if fits && (kept.contains(path) || license::is_file(path) || owner_config) {
             bytes += blob.size.unwrap_or_default();
             paths.push(blob.path);
         }
     }
     check_out(config, &dir, &paths, bytes).await
+}
+
+/// Splits the documentation files at `paths` into those to index and a warning for each class left
+/// out: test fixtures and generated files, and translations unless `INGEST_INDEX_TRANSLATIONS` is
+/// set or nothing else would be left.
+fn sift<'a>(config: &Ingest, paths: impl Iterator<Item = &'a str>) -> (Vec<&'a str>, Vec<String>) {
+    let (mut kept, mut translated, mut others) = (Vec::new(), Vec::new(), 0);
+    for path in paths {
+        match select::classify(path) {
+            Class::Translation if !config.index_translations => translated.push(path),
+            Class::Fixture | Class::Generated => others += 1,
+            _ => kept.push(path),
+        }
+    }
+    let mut warnings = Vec::new();
+    if kept.is_empty() && !translated.is_empty() {
+        kept = translated;
+        warnings.push("kept the translated docs: the repository has no English ones".to_owned());
+    } else if !translated.is_empty() {
+        warnings.push(format!("left out {} translated files", translated.len()));
+    }
+    if others > 0 {
+        warnings.push(format!("left out {others} test or generated files"));
+    }
+    (kept, warnings)
 }
 
 /// A Sphinx `conf.py` or a docs index is read whole, so it is capped well below a doc file.
@@ -466,7 +495,15 @@ async fn check_out_fallback(checkout: &mut Checkout, filter: &DocFilter) -> lara
         let format = if is_root_readme(&blob.path) && bytes <= config.max_file_bytes {
             // `README` and `README.txt` read as Markdown.
             Format::from_path(&blob.path).unwrap_or(Format::Md)
-        } else if is_example(&blob.path) && bytes <= MAX_EXAMPLE_BYTES && examples < MAX_EXAMPLES {
+        } else if is_example(&blob.path)
+            && match select::classify(&blob.path) {
+                Class::Translation => config.index_translations,
+                Class::Fixture | Class::Generated => false,
+                Class::Doc | Class::History => true,
+            }
+            && bytes <= MAX_EXAMPLE_BYTES
+            && examples < MAX_EXAMPLES
+        {
             examples += 1;
             Format::Example
         } else {

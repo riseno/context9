@@ -1,9 +1,9 @@
 //! The steps of indexing one library version. A run writes `generation + 1` and readers only see
 //! it once `finalize` flips the version's served generation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use context9_parser::{MAX_TITLE_CHARS, ParseOptions, ParsedDoc, SnippetKind, clean};
+use context9_parser::{Format, MAX_TITLE_CHARS, ParseOptions, ParsedDoc, SnippetKind, clean};
 use laravel::db::{self, values};
 use laravel::model::{create, update};
 use laravel::{task, workflow};
@@ -15,9 +15,9 @@ use crate::config::ingest::Ingest;
 use crate::ingest::embedding::{self, Embedded};
 use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, RepoConfig};
-use crate::ingest::source::{self, Fetch, OverLimit};
+use crate::ingest::source::{self, DocFile, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
-use crate::ingest::{files, license, register, title};
+use crate::ingest::{files, license, register, select, title};
 use crate::models::{
     Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, Takedown,
     VersionState, takedown,
@@ -396,6 +396,10 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         fetch.files.len(),
         fetch.files.iter().map(|file| file.bytes).sum(),
     )?;
+    let foreign = match config.index_translations {
+        true => HashSet::new(),
+        false => foreign_pages(&fetch.files, max_file_bytes).await?,
+    };
     let embeddings = Embeddings::current();
     db::transaction(async |_| {
         // Two versions staging at once must not both fit under the cap; the lock ends with the
@@ -420,7 +424,14 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             embedding_space: embeddings.space(),
             ..Staged::default()
         };
-        for file in &fetch.files {
+        if !foreign.is_empty() {
+            let left_out = format!("left out {} translated files (by their script)", foreign.len());
+            staged.warnings.push(left_out);
+        }
+        for (index, file) in fetch.files.iter().enumerate() {
+            if foreign.contains(&index) {
+                continue;
+            }
             // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
             let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
             let (format, path) = (file.format, file.path.clone());
@@ -513,6 +524,32 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         Ok(staged)
     })
     .await
+}
+
+/// The indexes of the `files` written mostly in a non-Latin script, translations their paths did
+/// not name; none when every page is, as that is the library's own language. Examples are code, so
+/// they are neither left out nor counted.
+async fn foreign_pages(files: &[DocFile], max_file_bytes: u64) -> laravel::Result<HashSet<usize>> {
+    let pages: Vec<_> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| file.format != Format::Example)
+        .map(|(index, file)| (index, file.abs.clone(), file.bytes.max(max_file_bytes)))
+        .collect();
+    task::spawn_blocking(move || {
+        let mut foreign = HashSet::new();
+        for (index, abs, max_bytes) in &pages {
+            let bytes = files::read_bounded(abs, *max_bytes)?;
+            if select::mostly_foreign_script(&String::from_utf8_lossy(&bytes)) {
+                foreign.insert(*index);
+            }
+        }
+        if foreign.len() == pages.len() {
+            foreign.clear();
+        }
+        Ok(foreign)
+    })
+    .await?
 }
 
 /// One slice of the staged generation's embedding, in the space it staged in. A worker restarted
