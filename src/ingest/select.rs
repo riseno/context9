@@ -57,18 +57,9 @@ const GUIDE_PREFIXES: [&str; 3] = ["upgrade", "upgrading", "migrat"];
 // ponytail: three fits the releases a project still supports; make it a setting if one needs more.
 const WHOLE_FEATURE_NOTES: usize = 3;
 
-/// ISO 639-1 without `en` and without the codes that are more often directory names: `as`, `be`,
-/// `by`, `id`, `io`, `is`, `it`, `kv`, `ml`, `my`, `no`, `os`, `or`, `so`, `to`, `ts` and the like.
-const LANGUAGES: &str = "aa ab ae af ak am an ar av ay ba bg bi bm bn bo br bs ca ce ch co cu cv cy da de dv dz el eo \
-    es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia ie ig ii ik iu \
-    ja jv ka kg ki kj kk kl km kn ko kr ks ku kw ky la lg li ln lo lt lu lv mg mh mi mk mn mr mt \
-    na nb nd ne nl nn nr nv ny oc oj om pa pi pl ps pt qu rm ro ru rw sa sc sd se sg si sk sl sm \
-    sn sq sr ss st su sv sw ta te tg th ti tk tl tn tr tt tw ty ug uk ur uz ve vi vo wa wo xh yi \
-    yo za zh zu";
-
-/// The languages a file name's ending may name, as docs are commonly translated into them: names
-/// such as `Math.PI.md` and `filter_lt.md` end in other codes.
-const SUFFIX_LANGUAGES: &str = "ar bn de es fa fr he hi hu id it ja ko nl pl pt ru th tr uk vi zh";
+/// The languages docs are commonly translated into, as a directory or a file name's ending names
+/// them. Not all of ISO 639-1: `docs/nn/`, `examples/cv/` and `Math.PI.md` are English.
+const LANGUAGES: &str = "ar bn da de es fa fr he hi hu id it ja ko nb nl pl pt ru sv th tr uk vi zh";
 
 /// Directories of translations, or of pages about translating: only a language tells which.
 const TRANSLATION_DIRS: [&str; 8] = [
@@ -82,7 +73,7 @@ const TRANSLATION_DIRS: [&str; 8] = [
     "languages",
 ];
 
-const FIXTURE_DIRS: [&str; 13] = [
+const FIXTURE_DIRS: [&str; 11] = [
     "fixtures",
     "fixture",
     "__fixtures__",
@@ -94,8 +85,6 @@ const FIXTURE_DIRS: [&str; 13] = [
     "test-data",
     "test",
     "tests",
-    "spec",
-    "specs",
 ];
 
 /// Under one of these, a directory named like a test tree is documentation about testing.
@@ -301,7 +290,8 @@ fn newest_history_files(paths: &[&str]) -> Vec<usize> {
 }
 
 /// The indexes of the history files kept whole, outside the budget: of those in a history folder
-/// and named for a feature release alone (`releases/5.2.txt`, not `5.2.1.txt`), the newest.
+/// and named for a feature release alone (`releases/5.2.txt` or `v3.0.0.rst`, not `5.2.1.txt`), the
+/// newest.
 fn whole_release_notes(paths: &[&str]) -> Vec<usize> {
     newest_history_files(paths)
         .into_iter()
@@ -312,6 +302,11 @@ fn whole_release_notes(paths: &[&str]) -> Vec<usize> {
 
 fn is_feature_notes(path: &str) -> bool {
     let name = stem(path).trim_start_matches(['v', 'V']);
+    // `3.0.0` names the release `3.0`.
+    let name = match name.matches('.').count() {
+        2 => name.strip_suffix(".0").unwrap_or(name),
+        _ => name,
+    };
     dirs(path).any(|dir| is_one_of(dir, &HISTORY_WORDS))
         && name
             .split_once('.')
@@ -360,9 +355,9 @@ fn is_history_name(stem: &str) -> bool {
 /// somewhere under a translations directory (`locales/ja.md`).
 pub fn is_translation_path(path: &str) -> bool {
     let stem = stem(path);
-    dirs(path).any(|dir| is_locale(dir, LANGUAGES))
+    dirs(path).any(is_language)
         || has_language_suffix(stem)
-        || (is_locale(stem, LANGUAGES) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
+        || (is_language(stem) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
 }
 
 /// Whether more than half the letters in the first 4,000 characters of `text` are of one
@@ -406,7 +401,7 @@ fn is_generated(path: &str) -> bool {
     })
 }
 
-/// Whether a `.` or `_` in `stem` is followed by nothing but a locale of [`SUFFIX_LANGUAGES`].
+/// Whether a `.` or `_` in `stem` is followed by nothing but a locale.
 fn has_language_suffix(stem: &str) -> bool {
     stem.match_indices(['.', '_']).any(|(at, separator)| {
         let suffix = &stem[at + 1..];
@@ -415,20 +410,20 @@ fn has_language_suffix(stem: &str) -> bool {
         // `_pt` and `_es` also end code names (`quickstart_pt`): after an all-caps name
         // (`README_es`) only.
         let code = separator == "_" && is_one_of(suffix, &["pt", "es"]) && stem[..at].contains(char::is_lowercase);
-        !english && !code && is_locale(suffix, SUFFIX_LANGUAGES)
+        !english && !code && is_language(suffix)
     })
 }
 
-/// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: one of the `languages`, with an optional two-letter region
+/// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: one of the [`LANGUAGES`], with an optional two-letter region
 /// or Chinese script.
-fn is_locale(name: &str, languages: &str) -> bool {
+pub fn is_language(name: &str) -> bool {
     let (language, region) = name
         .split_once(['-', '_'])
         .map_or((name, None), |(language, region)| (language, Some(region)));
     region.is_none_or(|region| {
         (region.len() == 2 && region.bytes().all(|b| b.is_ascii_alphabetic()))
             || (language.eq_ignore_ascii_case("zh") && is_one_of(region, &["hans", "hant"]))
-    }) && languages
+    }) && LANGUAGES
         .split_ascii_whitespace()
         .any(|code| language.eq_ignore_ascii_case(code))
 }
@@ -599,6 +594,26 @@ mod tests {
     }
 
     #[test]
+    fn a_patch_zero_names_a_feature_release() {
+        let paths = [
+            "doc/whatsnew/v2.1.0.rst",
+            "doc/whatsnew/v2.1.1.rst",
+            "doc/whatsnew/v3.0.0.rst",
+            "doc/whatsnew/2.2.0.rst",
+            "doc/whatsnew/v2.0.0.rst",
+        ];
+        let whole: Vec<&str> = whole_release_notes(&paths).into_iter().map(|at| paths[at]).collect();
+        assert_eq!(
+            whole,
+            [
+                "doc/whatsnew/v3.0.0.rst",
+                "doc/whatsnew/2.2.0.rst",
+                "doc/whatsnew/v2.1.0.rst"
+            ]
+        );
+    }
+
+    #[test]
     fn translations() {
         check(
             is_translation_path,
@@ -623,6 +638,10 @@ mod tests {
                 "README.it.md",
                 "README_es.md",
                 "README_pt.md",
+                "docs/sv/a.md",
+                "docs/da/a.md",
+                "docs/nb/a.md",
+                "packages/es/README.md",
             ],
         );
         check(
@@ -659,6 +678,15 @@ mod tests {
                 "docs/find_by_id.md",
                 "docs/log_it.md",
                 "docs/quickstart_pt.md",
+                "docs/nn/layers.md",
+                "examples/cv/README.md",
+                "docs/sw/service-workers.md",
+                "docs/tk/widgets.md",
+                "boards/st/nucleo/doc/index.rst",
+                "lite/delegates/gpu/gl/README.md",
+                "docs/ca/certificates.md",
+                "docs/ha/replication.md",
+                "docs/ps/powershell.md",
                 "docs/usage_es.md",
             ],
         );
@@ -686,6 +714,8 @@ mod tests {
                 "docs/testing/index.md",
                 "docs/tests/index.md",
                 "contrib/tests.md",
+                "spec/README.md",
+                "specs/api.md",
             ],
         );
     }
