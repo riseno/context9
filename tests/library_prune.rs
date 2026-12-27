@@ -329,3 +329,13 @@ async fn a_foreign_changelog_takes_no_history_budget(app: Application) -> larave
     run(&app, "library:prune-history --apply", "freed 0 snippets").await;
     Ok(())
 }
+
+#[laravel::test]
+async fn the_snippets_document_foreign_key_is_indexed(_app: Application) -> laravel::Result<()> {
+    let columns = db::query!("SELECT indexdef FROM pg_indexes WHERE indexname = 'snippets_document_id_index'")
+        .scalar::<String>()
+        .await?
+        .expect("the index");
+    assert!(columns.ends_with("(document_id)"), "{columns}");
+    Ok(())
+}
