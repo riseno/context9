@@ -240,13 +240,18 @@ fn ci_runs_the_audit() {
     assert!(steps.iter().any(|step| step["run"] == "cargo audit"));
 }
 
+/// Cloud picks its own Node for a Rust application (`docs/m7/NODE.md`), so `engines` allows it;
+/// `.node-version` stays for development.
 #[test]
-fn node_is_pinned_to_22() {
+fn node_pin_matches_what_cloud_honours() {
     for path in [".node-version", ".nvmrc"] {
         assert_eq!(read(path), "22\n", "{path}");
     }
     let package: Value = serde_json::from_str(&read("package.json")).expect("JSON");
-    assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0");
+    assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0 || >=26");
+    for doc in ["docs/ops/LARAVEL-CLOUD.md", "docs/ops/BUILD.md"] {
+        assert!(read(doc).contains("Cloud's build ignores `.node-version`"), "{doc}");
+    }
 
     let ci = yaml(CI);
     let versions: Vec<String> = ci["jobs"]

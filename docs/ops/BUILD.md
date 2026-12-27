@@ -42,7 +42,7 @@ The failing migration is `create_api_keys` run again on a database where `api_ke
 
 - Cloud's builder CPU and memory: not documented. Measured at 4 and 2 CPUs with 6 GB; the build used under 2 GiB.
 - Whether Cloud's dependency cache survives a build that times out (it does not matter at 4 minutes).
-- Its Node version (22 here; the docs name none), and whether `npm ci` there has the registry cache this run lacked.
+- Its Node version. Cloud's build ignores `.node-version` (its documentation offers a Node setting for Node applications only) and is taken to run Node 26; the timings above ran Node 22, and [NODE.md](../m7/NODE.md) shows 26 builds the same files. And whether `npm ci` there has the registry cache this run lacked.
 - The speed of a Graviton core against this Mac's.
 - Whether Cloud's runner honours `rust-toolchain.toml`'s `profile` (a missing component would fail the build at once, not slowly).
 

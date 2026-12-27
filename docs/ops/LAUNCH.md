@@ -17,10 +17,10 @@ Done on 2026-12-26: the history was rewritten to carry one personal address ([HI
 
 - **Check:** the `ci` workflow passes on `main`, its `audit` job and container build included.
 
-## 2. The build runs Node 22
+## 2. The build's Node
 
 - **Who, where:** you, on the Cloud deployment's build log. The build command is `node -v && npm ci --audit false` ([LARAVEL-CLOUD.md](LARAVEL-CLOUD.md#commands)); set it if it lacks `node -v &&`.
-- **Check:** the log's first line reads `v22.x`. If it does not, set Node 22 in the environment's settings and deploy again.
+- **Check:** the log's first line reads `v26.x` or `v22.x`; both build the same files ([NODE.md](../m7/NODE.md)). Read General Settings and record in NODE.md whether a Node version is offered.
 
 ## 3. Deploy
 

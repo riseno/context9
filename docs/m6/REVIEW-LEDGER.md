@@ -5,7 +5,7 @@ Every loose end that M6 started with: the two items M5 deferred and its one unme
 | Item | Found by | Test | Fixed in |
 | --- | --- | --- | --- |
 | CI failed at `cargo fmt`: `rust-toolchain.toml` overrides the action's components | first boot (CI) | `deploy_files::ci_installs_the_components_it_runs` | `c28a0fd` (CI itself has not run since: LAUNCH step 1) |
-| Cloud built with Node 26, as `engines` allowed it | first boot | `deploy_files::node_is_pinned_to_22` | `c28a0fd`; whether Cloud honours the pin is LAUNCH step 2 |
+| Cloud built with Node 26, as `engines` allowed it | first boot | `deploy_files::node_pin_matches_what_cloud_honours` | `c28a0fd`; whether Cloud honours the pin is LAUNCH step 2 |
 | `hostile.sh` check 1 failed on its own margin over a slow round trip | first boot | `deploy_files::hostile_check_1_allows_for_the_time_it_took` | `681f829`, `40ab031` |
 | `/admin/*` routes were custom verbs | M5 deferred | `moderation::admin_routes_are_resources` | `6602648` |
 | Self-host `TRUSTED_PROXIES` covered the whole `c9` subnet | M5 deferred | `deploy_files::self_host_trusts_only_the_edge` | `9f659fb` |
