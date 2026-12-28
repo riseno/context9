@@ -53,7 +53,14 @@ Write it into `docs/m7/PROD-BEFORE.md`. In the Cloud dashboard, open the databas
 
 ## 4. Prune old release notes
 
-**Before:** step 1's deploy has run, and its log names `2027_01_03_100000_index_snippets_document_id`. Without that index, do not run a prune.
+**Before:** step 1's deploy has finished, and the index of `2027_01_03_100000_index_snippets_document_id` is valid. The deploy log names a migration before it runs, so the name there is not the check. Without that index, do not run a prune.
+
+```shell
+psql "$DATABASE_URL" -c "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('snippets_document_id_index')"
+```
+
+- **Success:** one row, `t`.
+- **If not** (`f` or no row): run `context9-server migrate --force` again, then the query. If it still is not `t`, do not prune.
 
 - **Who, where:** you, Commands tab. First the dry run, which changes nothing:
 
