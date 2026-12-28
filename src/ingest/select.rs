@@ -407,9 +407,11 @@ fn has_language_suffix(stem: &str) -> bool {
         let suffix = &stem[at + 1..];
         // `find_by_id` and `log_it` are English names.
         let english = separator == "_" && ["id", "it"].iter().any(|word| suffix.eq_ignore_ascii_case(word));
-        // `_pt` and `_es` also end code names (`quickstart_pt`): after an all-caps name
-        // (`README_es`) only.
-        let code = separator == "_" && is_one_of(suffix, &["pt", "es"]) && stem[..at].contains(char::is_lowercase);
+        // `_pt`, `_es`, `_nb`, `_sv` and `_da` also end code names (`quickstart_pt`,
+        // `train_nb`): after an all-caps name (`README_es`) only.
+        let code = separator == "_"
+            && is_one_of(suffix, &["pt", "es", "nb", "sv", "da"])
+            && stem[..at].contains(char::is_lowercase);
         !english && !code && is_language(suffix)
     })
 }
@@ -644,6 +646,9 @@ mod tests {
                 "README.it.md",
                 "README_es.md",
                 "README_pt.md",
+                "README_nb.md",
+                "README_sv.md",
+                "README_da.md",
                 "docs/sv/a.md",
                 "docs/da/a.md",
                 "docs/nb/a.md",
@@ -687,6 +692,9 @@ mod tests {
                 "docs/find_by_id.md",
                 "docs/log_it.md",
                 "docs/quickstart_pt.md",
+                "examples/train_nb.ipynb",
+                "docs/quickstart_sv.md",
+                "docs/usage_da.md",
                 "docs/nn/layers.md",
                 "examples/cv/README.md",
                 "docs/sw/service-workers.md",
