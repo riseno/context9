@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::ingest::doc_folders::{self, VersionedFolder};
-use crate::ingest::files;
+use crate::ingest::{files, select};
 
 /// Read in this order; the first that exists wins.
 pub const FILES: [&str; 2] = ["context9.json", "context7.json"];
@@ -237,6 +237,8 @@ fn printable(name: &str) -> String {
 pub struct DocFilter {
     /// `None` indexes the whole repository.
     include: Option<GlobSet>,
+    /// The `folders` entries that themselves name a translation (`docs/ja`), and what is under them.
+    translations: GlobSet,
     exclude: GlobSet,
     exclude_files: GlobSet,
     left_out: Vec<VersionedFolder>,
@@ -248,8 +250,16 @@ impl DocFilter {
         let mut warnings = Vec::new();
         // With every `folders` pattern invalid, the whole repository is indexed, as with none.
         let include = Some(folder_set("folders", &config.folders, &mut warnings)).filter(|set| !set.is_empty());
+        let translations: Vec<String> = config
+            .folders
+            .iter()
+            .map(|folder| trim(folder).to_owned())
+            // As a file (`README.ja.md`) or as a directory.
+            .filter(|folder| select::is_translation_path(folder) || select::is_translation_path(&format!("{folder}/")))
+            .collect();
         let filter = DocFilter {
             include,
+            translations: folder_set("folders", &translations, &mut Vec::new()),
             exclude: folder_set("excludeFolders", &config.exclude_folders, &mut warnings),
             exclude_files: glob_set(
                 "excludeFiles",
@@ -275,6 +285,12 @@ impl DocFilter {
     /// Whether a `folders` entry names `path` or a directory above it.
     pub fn lists(&self, path: &str) -> bool {
         self.include.as_ref().is_some_and(|include| include.is_match(path))
+    }
+
+    /// Whether a `folders` entry that names a translation covers `path`; a parent such as `docs`
+    /// does not count.
+    pub fn lists_translation(&self, path: &str) -> bool {
+        self.translations.is_match(path)
     }
 
     /// Excludes always win over `folders`. HTML is usually a repository's build output, so it is

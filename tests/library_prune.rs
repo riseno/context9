@@ -355,10 +355,10 @@ async fn a_dry_run_names_the_folders_that_would_lose_snippets(app: Application) 
 }
 
 #[laravel::test]
-async fn a_listed_folder_keeps_its_translations(app: Application) -> laravel::Result<()> {
+async fn only_a_listed_translation_folder_keeps_translations(app: Application) -> laravel::Result<()> {
     let (mut library, version) = demo().await?;
     update!(library {
-        config: Some(serde_json::json!({ "folders": ["docs/de"] }))
+        config: Some(serde_json::json!({ "folders": ["docs", "docs/de"] }))
     })
     .await?;
     add(&version, "README.md", &[("Demo", "Routing for your app.")]).await?;

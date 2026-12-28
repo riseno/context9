@@ -408,10 +408,10 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         true => HashSet::new(),
         false => foreign_pages(&fetch.files, max_file_bytes).await?,
     };
-    // A page the owner's `folders` list is indexed whatever it is written in.
+    // A page under a translation folder the owner lists is indexed whatever it is written in.
     if let Some(repo_config) = &fetch.config {
         let (filter, _) = DocFilter::new(repo_config);
-        foreign.retain(|&index| !filter.lists(&fetch.files[index].path));
+        foreign.retain(|&index| !filter.lists_translation(&fetch.files[index].path));
     }
     let embeddings = Embeddings::current();
     db::transaction(async |_| {

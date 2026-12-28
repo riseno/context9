@@ -212,7 +212,7 @@ fn folder(path: &str) -> &str {
     let ends = dirs.match_indices('/').map(|(at, _)| at).chain([dirs.len()]);
     let mut start = 0;
     for end in ends {
-        if select::is_language(&dirs[start..end]) {
+        if select::is_language_dir(&dirs[start..end]) {
             return &dirs[..end];
         }
         start = end + 1;
@@ -308,7 +308,7 @@ fn translations(library: &Library, docs: &[Doc]) -> Translations {
     let (mut translated, mut others) = (Vec::new(), 0);
     for doc in docs.iter().filter(|doc| repo_file(doc)) {
         match select::classify(&doc.path) {
-            Class::Translation if !filter.lists(&doc.path) => translated.push(doc.id),
+            Class::Translation if !filter.lists_translation(&doc.path) => translated.push(doc.id),
             Class::Fixture | Class::Generated if !filter.lists(&doc.path) => {
                 found.aside.insert(doc.id);
             }

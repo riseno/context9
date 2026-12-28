@@ -355,7 +355,7 @@ fn is_history_name(stem: &str) -> bool {
 /// somewhere under a translations directory (`locales/ja.md`).
 pub fn is_translation_path(path: &str) -> bool {
     let stem = stem(path);
-    dirs(path).any(is_language)
+    dirs(path).any(is_language_dir)
         || has_language_suffix(stem)
         || (is_language(stem) && dirs(path).any(|dir| is_one_of(dir, &TRANSLATION_DIRS)))
 }
@@ -412,6 +412,12 @@ fn has_language_suffix(stem: &str) -> bool {
         let code = separator == "_" && is_one_of(suffix, &["pt", "es"]) && stem[..at].contains(char::is_lowercase);
         !english && !code && is_language(suffix)
     })
+}
+
+/// Whether a directory is named after a language: [`is_language`] but a bare `id` or `it`, which
+/// are common English folder names (`docs/id/`, `src/it/`).
+pub fn is_language_dir(name: &str) -> bool {
+    is_language(name) && !is_one_of(name, &["id", "it"])
 }
 
 /// `ja`, `zh-CN`, `pt_BR`, `zh-Hans`: one of the [`LANGUAGES`], with an optional two-letter region
@@ -642,6 +648,9 @@ mod tests {
                 "docs/da/a.md",
                 "docs/nb/a.md",
                 "packages/es/README.md",
+                "docs/id-ID/a.md",
+                "docs/it-IT/a.md",
+                "locales/id.md",
             ],
         );
         check(
@@ -688,6 +697,8 @@ mod tests {
                 "docs/ha/replication.md",
                 "docs/ps/powershell.md",
                 "docs/usage_es.md",
+                "docs/id/a.md",
+                "src/it/a.md",
             ],
         );
     }

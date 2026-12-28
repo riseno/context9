@@ -91,20 +91,32 @@ async fn translated_pages_are_left_out_and_counted(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn translations_under_a_listed_folder_are_kept(app: Application) -> laravel::Result<()> {
-    let (paths, warnings) = index(
+async fn translations_under_a_listed_translation_folder_are_kept(app: Application) -> laravel::Result<()> {
+    let (paths, _) = index(
         &app,
         &[
-            ("context9.json", r#"{"folders": ["docs", "i18n/ja"]}"#),
+            ("context9.json", r#"{"folders": ["docs", "i18n/ja", "i18n/fr/docs"]}"#),
             ("docs/guide.md", ENGLISH),
+            ("docs/setup.md", ENGLISH),
+            ("docs/usage.md", ENGLISH),
+            ("docs/intro.md", JAPANESE),
+            ("docs/de/guide.md", ENGLISH),
             ("i18n/ja/guide.md", JAPANESE),
-            ("i18n/de/guide.md", ENGLISH),
+            ("i18n/fr/docs/guide.md", ENGLISH),
         ],
     )
     .await?;
 
-    assert_eq!(paths, ["docs/guide.md", "i18n/ja/guide.md"]);
-    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        paths,
+        [
+            "docs/guide.md",
+            "docs/setup.md",
+            "docs/usage.md",
+            "i18n/fr/docs/guide.md",
+            "i18n/ja/guide.md"
+        ]
+    );
     Ok(())
 }
 
