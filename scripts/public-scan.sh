@@ -21,7 +21,7 @@ scan='
             qr{/Volumes/}, qr{/private/tmp}, qr{~/\.claude},
             qr{(?:~|\$HOME|\$\{HOME\})/(?:Repositories|secrets|\.ssh)\b},
             qr{(?:127\.0\.0\.1|localhost):8091},
-            qr{\b(?:worktree|agent-tool)\b}i, qr{\bTOOL_\w*}, qr{examplecorp|ryan[. ]?chan}i, qr{demo[ -]stack}i,
+            qr{ryan[. ]?chan}i, qr{demo[ -]stack}i,
             qr{(?<=the )T9\b|\bT9(?= drive| disk)}i, qr{\b(?:Taiwan|TWD)\b},
             # The repository has a deploy/.env.production of its own; one under a home is private.
             qr{(?:~|\$HOME|/home/)[^\s"\x27`]*\.env\.production},

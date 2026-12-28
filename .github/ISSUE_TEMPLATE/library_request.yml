@@ -1,10 +1,10 @@
 name: Library request
-description: Ask for a library to be indexed on the hosted server
+description: Ask for a library to be added to the seed list
 labels: [library]
 body:
     - type: markdown
       attributes:
-          value: You can also submit it yourself at https://context9.example.com/submit. Do not paste secrets or API keys.
+          value: context9 is self-hosted, so you can also add it to your own server (see the self-host quickstart in the README). Do not paste secrets or API keys.
     - type: input
       attributes:
           label: Repository URL

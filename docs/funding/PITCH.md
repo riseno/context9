@@ -3,7 +3,7 @@ Before sending, fill the three placeholders and delete this comment.
 - {{LIBRARIES}}: "Libraries indexed" on https://context9.example.com/funding
 - {{QUERIES_PER_DAY}}: the queries-a-day figure on the same page (7-day average)
 - {{MONTHLY_ASK_USD}}: the owner's choice; the gap on the same page is the starting point
-context9.example.com serves /funding only after the M6 deploy, so send nothing before then.
+https://context9.example.com is a placeholder: use the server you run, once it serves /funding.
 Check that the page's costs still match the ones below (funding/ledger.json, docs/COSTS.md)
 and that https://github.com/sponsors/riseno accepts sponsors.
 Re-read context7.com/plans on the day of sending and correct the Context7 sentence.

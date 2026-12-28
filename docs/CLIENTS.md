@@ -1,8 +1,8 @@
 # Client guides
 
-context9 is one MCP server with two tools, `resolve-library-id` and `query-docs`. Connect over HTTP (`https://context9.example.com/mcp`, or `http://127.0.0.1:8000/mcp` on your own machine) or over stdio with the `context9` binary.
+context9 is one MCP server with two tools, `resolve-library-id` and `query-docs`. Connect over HTTP (`https://context9.example.com/mcp` below, a placeholder for your server, or `http://127.0.0.1:8000/mcp` on your own machine) or over stdio with the `context9` binary.
 
-For stdio, build the binary from a clone with `cargo install --path crates/context9-cli --locked`. It asks the API named by `CONTEXT9_API_URL` (default `http://127.0.0.1:8000/api`), so set that to `https://context9.example.com/api` for the hosted server. The binary sends no API key.
+For stdio, build the binary from a clone with `cargo install --path crates/context9-cli --locked`. It asks the API named by `CONTEXT9_API_URL` (default `http://127.0.0.1:8000/api`), so set that to your server's `/api` URL if it runs elsewhere. context9 is self-hosted: see [Self-host in five minutes](../README.md#self-host-in-five-minutes). The binary sends no API key.
 
 An API key is optional. Over HTTP, send it as an `Authorization: Bearer ctx9sk-…` header; never commit it to a shared configuration file.
 
@@ -131,4 +131,4 @@ HTTP: point the client at the URL `https://context9.example.com/mcp` (Streamable
 
 A client written for Context7 works too, with its API base URL set to context9's: `CONTEXT7_API_URL=https://context9.example.com/api`.
 
-Tested: the upstream Context7 MCP client 4.9.19 over stdio against `https://context9.example.com` (both tools listed and answering), 2026-12-25.
+Tested: the upstream Context7 MCP client 4.9.19 over stdio against a deployed server (both tools listed and answering), 2026-12-25.

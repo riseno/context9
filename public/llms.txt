@@ -2,6 +2,8 @@
 
 > Free, open-source, up-to-date library documentation for AI coding agents, over MCP and a Context7-compatible HTTP API.
 
+context9 is self-hosted (see the Quickstart below); replace https://context9.example.com with your server's address.
+
 - MCP (Streamable HTTP): https://context9.example.com/mcp
 - API: https://context9.example.com/api/v2/libs/search and https://context9.example.com/api/v2/context
 

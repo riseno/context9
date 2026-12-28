@@ -6,9 +6,9 @@ context9 gives AI coding agents up-to-date documentation for open-source librari
 
 ## Use it
 
-The hosted server is `https://context9.example.com`: free, rate-limited, no account needed to read. Its MCP endpoint is `https://context9.example.com/mcp`.
+context9 is self-hosted: there is no public server, so run your own with [Self-host in five minutes](#self-host-in-five-minutes). The examples below use `https://context9.example.com` as a placeholder for your server's address (on your own machine that is `http://127.0.0.1:8000`).
 
-Anonymous callers get 60 calls a minute per route and network; every answer says how many are left in `X-RateLimit-Remaining`. A free API key (log in with GitHub on the site) raises that to 600 and is sent as `Authorization: Bearer ctx9sk-…`.
+Anonymous callers get 60 calls a minute per route and network; every answer says how many are left in `X-RateLimit-Remaining`. A free API key (log in with GitHub on your server's site) raises that to 600 and is sent as `Authorization: Bearer ctx9sk-…`.
 
 ## Connect an MCP client
 
@@ -112,9 +112,9 @@ Settings are environment variables, each described in [`.env.example`](.env.exam
 
 ## Funding
 
-What [context9.example.com](https://context9.example.com) costs to run each month and what covers it: [context9.example.com/funding](https://context9.example.com/funding).
+Each server has a page with what it costs to run each month and what covers it: [`/funding`](https://context9.example.com/funding).
 
-Sponsorship buys acknowledgement only, never ranking, priority, limits or features: [context9.example.com/sponsors](https://context9.example.com/sponsors).
+Sponsorship buys acknowledgement only, never ranking, priority, limits or features: [`/sponsors`](https://context9.example.com/sponsors).
 
 ## Licence
 

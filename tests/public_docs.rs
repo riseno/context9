@@ -69,7 +69,7 @@ fn readme_has_the_sections_users_need() {
             .unwrap_or_else(|| panic!("no `## {heading}` in order"));
         after += at + line.len() - 1;
     }
-    assert!(readme.contains("free, rate-limited, no account needed to read"));
+    assert!(readme.contains("context9 is self-hosted"));
 }
 
 #[test]
