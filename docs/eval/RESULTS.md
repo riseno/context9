@@ -442,7 +442,7 @@ The 9 questions were written from the repository and expect its sections only, s
 
 ## M7 close (2026-12-27)
 
-`scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json --out eval/runs/m7-final.json` on the branch at `1b63e3d`, all 13 corpus libraries re-indexed (`EVAL_M7_PREPARE`), local `nomic-embed-text`. It **exits 1** on token waste, duplicate share and answer tokens: **the milestone's eval gate is not met and needs the owner's decision** (below).
+`scripts/eval-m7.sh --strict --baseline eval/runs/m7-before.json --out eval/runs/m7-final.json` on the branch at `1b63e3d`, all 13 corpus libraries re-indexed (`EVAL_M7_PREPARE`), local `nomic-embed-text`. It **exits 1** on token waste, duplicate share and answer tokens: the milestone's eval gate is not met; **the owner accepted the deviation on 2026-12-28** (below).
 
 | run | questions | n | hit@1 | hit@3 | hit@5 | hit@10 | recall@5 | MRR | code@10 | waste | dup | hist | answer tok | answer tok p95 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -457,7 +457,9 @@ The 9 questions were written from the repository and expect its sections only, s
 
 Latency is not gated; p50 74 to 75 ms, p95 99 to 141 ms in this run, taken straight after a re-index, not repeated.
 
-**The eval gate is not met: the owner decides.** Token waste 0.9118 to 0.9121, duplicate share 0.177 to 0.183 (holdout 0.161 to 0.174), answer tokens 4299 to 4336. No hit, recall, MRR or code@10 figure drops in any split. The duplicate and history shares are within the M6 close values the owner accepted (0.193 and 0.044). Token waste and answer tokens are not covered by that: the plan allows neither to rise, and nobody has accepted the rise. 30 of the 152 returned lists or their token counts changed. The answer is filled to a token budget, so what left the index made room for other sections; no setting was changed to make these numbers, as that would be tuning to the eval.
+**Production latency (the owner, 2026-12-28):** no minimum-CU raise, and `EMBEDDINGS_QUERY_TIMEOUT_SECONDS` stays 5. An uncached `/api/v2/context` p95 over 1 s is an accepted limit for now ([LATENCY.md](../m7/LATENCY.md)).
+
+**Accepted deviation (the owner, 2026-12-28).** The strict gate is missed on token waste (+0.0003) and mean answer tokens (+37). It is accepted because code@10 rose from 0.775 to 0.798 and every hit and MRR metric held. `eval/baseline.json` and the gate are not changed. Token waste 0.9118 to 0.9121, duplicate share 0.177 to 0.183 (holdout 0.161 to 0.174), answer tokens 4299 to 4336. No hit, recall, MRR or code@10 figure drops in any split. The duplicate and history shares are within the M6 close values the owner accepted (0.193 and 0.044). Token waste and answer tokens were not covered by that, which is why they needed this decision. 30 of the 152 returned lists or their token counts changed. The answer is filled to a token budget, so what left the index made room for other sections; no setting was changed to make these numbers, as that would be tuning to the eval.
 
 | questions | answer tokens | what changed | why |
 | --- | --- | --- | --- |

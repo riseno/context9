@@ -13,7 +13,7 @@ The ten items of the milestone: the brief's nine, numbered as in the plan's self
 | 7 | Seeding in batches that stop on time and size, and costs from production's mean | `seed_command::a_database_at_the_size_limit_takes_nothing`, `seed_command::at_the_time_limit_it_adds_no_more_and_a_rerun_goes_on`, `seed_list::costs_md_shows_the_seed_arithmetic` | `edb5d56`, and the commit that adds this file ([COSTS.md](../COSTS.md#the-seeded-launch-corpus)) |
 | 8 | Node on Cloud | `deploy_files::node_pin_matches_what_cloud_honours` | `1b63e3d` (Cloud ignores the pin; the Runtime setting is not yet looked at) |
 | 9 | Stay on Starter; production is not touched by the implementer | none: a rule of the work | accepted: nothing was pushed, deployed, pruned or seeded; the steps are the deployer's (Task 17) |
-| 10 | An independent review on Opus | none: a review, not a behaviour | accepted: it ran on `b76faab` (0 Critical, 4 Important, 10 Minor), each in the table below; Important 4 waits for the owner |
+| 10 | An independent review on Opus | none: a review, not a behaviour | accepted: it ran on `b76faab` (0 Critical, 4 Important, 10 Minor), each in the table below; the owner decided Important 4 on 2026-12-28 |
 
 ## Review findings
 
@@ -24,7 +24,7 @@ The independent review's findings, I for Important and M for Minor. An "open ris
 | I1: each deleted document scans all of `snippets` | fixed (`b933a70`, timed in `76a8a7c`) | `library_prune::the_snippets_document_foreign_key_is_indexed`; not timed on Cloud |
 | I2: no undo, a dry run of counts only, wrong recovery advice | fixed in part (`8e2ab1b`, `6d37122`) | `library_prune::a_dry_run_names_the_folders_that_would_lose_snippets`, `library_prune::only_a_listed_translation_folder_keeps_translations`. Open risk: only point-in-time restore undoes `--apply`, the dry run names 10 folders a library, not every path, and release history has no per-repository escape |
 | I3: path rules drop plausible English pages | fixed in part (`df7b539`, `6d37122`) | `select::translations`, `select::fixtures`, `ingest_selection::translations_under_a_listed_translation_folder_are_kept`. Open risk: `apidocs/`, `api-docs/`, `packages/test/`, `packages/build/`, `docs/history/` and a two-letter folder of a listed language (`packages/es/`) are still left out; no seed repository was checked for them, so read the dry run |
-| I4: the eval gate is not met and was accepted by the implementer | **open: owner decision needed** | token waste .9118 to .9121, answer tokens 4299 to 4336; duplicate share .177 to .183 is within the accepted .193 ([RESULTS.md](../eval/RESULTS.md), "M7 close") |
+| I4: the eval gate is not met and was accepted by the implementer | accepted by the owner, 2026-12-28 | token waste .9118 to .9121, answer tokens 4299 to 4336; duplicate share .177 to .183 is within the accepted .193 ([RESULTS.md](../eval/RESULTS.md), "M7 close") |
 | M1: `vX.Y.0` notes never stay whole | fixed (`df7b539`) | `select::a_patch_zero_names_a_feature_release`. Open risk: notes of an unreleased version can take one of the three places |
 | M2: queued runs pass the size stop | not fixed; open risk, documented | the check is before each add; LAUNCH-M7 step 9 and the RUNBOOK give the worst case and how to lower it |
 | M3: the docs-site advice deletes feedback and statistics | fixed (`568c9fe`, LAUNCH-M7 step 10) | `library_commands::the_docs_site_switch_needs_an_operator_library_a_docs_url_and_a_licence_note`. Open risk: `library:docs-site` cannot set a `docs_url`, so removing is still the only way |
@@ -43,9 +43,11 @@ The independent review's findings, I for Important and M for Minor. An "open ris
 | `cargo deny check` was not run at the close-out | cargo-deny is not installed here and nothing was installed for it; M7 adds no crate, and CI's `audit` job runs it on the pull request |
 | `funding/ledger.json`, `GO-LIVE.md` and `LARAVEL-CLOUD.md` still quote the M6 estimate (1,543 snippets a library, does not fit) | they are the owner's published figures; [COSTS.md](../COSTS.md#the-seeded-launch-corpus) has the new ones |
 
-## Needs the owner's decision
+## The owner's decisions (2026-12-28)
 
-**The eval gate is not met.** `eval:run --strict` against `m7-before.json` exits 1: token waste .9118 to .9121 and answer tokens 4299 to 4336 rose, which the plan does not allow. The duplicate share, .177 to .183, is within M6 close's accepted .193. Translated pages and old release notes left the index and other sections took their places; no hit, recall, MRR or code metric drops ([RESULTS.md](../eval/RESULTS.md), "M7 close"). Nobody has accepted the two rises.
+**The eval gate's miss is an accepted deviation.** `eval:run --strict` against `m7-before.json` exits 1: token waste .9118 to .9121 and answer tokens 4299 to 4336 rose. code@10 rose from .775 to .798 and every hit and MRR metric held ([RESULTS.md](../eval/RESULTS.md), "M7 close").
+
+**Latency:** no minimum-CU raise, and `EMBEDDINGS_QUERY_TIMEOUT_SECONDS` stays 5. An uncached p95 over 1 s is an accepted limit for now.
 
 ## Open follow-ups
 

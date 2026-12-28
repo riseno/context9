@@ -37,7 +37,7 @@
 | history share | 0.042 | 0.038 | - | - |
 | answer tokens | 4299 | 4336 | 4599 | 4690 |
 
-**The eval gate is not met and needs the owner's decision.** `--strict` exits 1: token waste .9118 to .9121 and answer tokens 4299 to 4336, neither of which may rise by the plan; the duplicate share, .177 to .183, is within the .193 accepted at M6. No hit or recall figure drops. [RESULTS.md](../eval/RESULTS.md), "M7 close", says why.
+**The eval gate is not met; the owner accepted the deviation on 2026-12-28**, as code@10 rose and every hit and MRR metric held. `--strict` exits 1: token waste .9118 to .9121 and answer tokens 4299 to 4336, neither of which may rise by the plan; the duplicate share, .177 to .183, is within the .193 accepted at M6. No hit or recall figure drops. [RESULTS.md](../eval/RESULTS.md), "M7 close", says why.
 
 ## Room
 
@@ -46,7 +46,7 @@ At production's 7,350 bytes a snippet the corpus fits in the memory of 1 CU: 58 
 ## Not verified
 
 - Nothing was measured on production. The fastapi cause is reproduced, not read from its logs.
-- The uncached p95 under 1 s and cold p95 under 3 s are not shown to be reached.
+- The uncached p95 under 1 s and cold p95 under 3 s are not shown to be reached. The owner accepted an uncached p95 over 1 s for now (2026-12-28): no minimum-CU raise, and the query embedding timeout stays 5 s.
 - Production's translated pages outside fastapi, and the CU's memory and scaling, are not measured.
 - Whether Cloud offers a Node Runtime setting for this application.
 - `cargo deny check` was not run: cargo-deny is not installed here.

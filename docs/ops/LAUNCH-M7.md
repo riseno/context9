@@ -181,7 +181,7 @@ CALLS=12 scripts/latency-probe.sh https://context9.example.com one.txt --cold   
 
 - **Success:** tables of `total`, `cache`, `embed`, `sql`, `rank` and `client` with `statuses: 200 x N`. Paste them under [LATENCY.md](../m7/LATENCY.md#deployers-measurement). The plan's targets: uncached p95 under 1 s, cold p95 under 3 s; neither is shown to be reached yet.
 - **If not:** `is not served` means take that library out of the file. Read `degraded:` beside the numbers: those answers skipped the vector ranking and look faster.
-- **Owner options.** None is a default; take one only if the tables point at it.
+- **Owner options.** Decided on 2026-12-28: no minimum-CU raise, `EMBEDDINGS_QUERY_TIMEOUT_SECONDS` stays 5, and an uncached p95 over 1 s is accepted for now. The first two rows below are kept for a later review.
 
 | Option | When | Money | Trade-off |
 | --- | --- | --- | --- |
