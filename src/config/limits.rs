@@ -36,8 +36,9 @@ pub struct Limits {
     /// full text for 30 seconds.
     #[env("SHED_EMBED_P95_MS", default = 8000)]
     pub shed_embed_p95_ms: u64,
-    /// Libraries the server holds at most, counting every one but those disallowed or moved; a lookup
-    /// or an approval that would add one more is turned away. 0 sets no cap.
+    /// Libraries the server holds at most, counting every one but those disallowed, moved or whose
+    /// first run failed with nothing served; a lookup or an approval that would add one more is
+    /// turned away. 0 sets no cap.
     #[env("LIBRARY_CAP", default = 0)]
     pub library_cap: u64,
     /// Of the libraries, those lookups and registry-named submissions added that no operator

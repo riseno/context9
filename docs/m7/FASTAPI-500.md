@@ -3,18 +3,18 @@
 Production MCP, 2026-12-27: `query-docs /fastapi/fastapi` with `language=Python` answered
 `context9 could not answer: Server Error`; a retry without `language` worked.
 
-## Cause
+## Cause (inferred)
 
-The web server's 8 s statement timeout (`DB_WEB_STATEMENT_TIMEOUT_MS`) cancelled the ranking query
+Production's logs were not read. What follows is what the code and the local reproduction make likely, the order of the two calls included.
+
+The web server's 8 s statement timeout (`DB_WEB_STATEMENT_TIMEOUT_MS`) most likely cancelled the ranking query
 of `query_served`. Its **vector half** is the expensive one: an exact scan of the version, which read
 each of 20,000 vectors (1024 dimensions, 4 KB, stored in TOAST) from TOAST **twice**, once for the
 `vector_dims` filter and once for the distance. On MCP any internal error reads `Server Error`; on
 REST the same cancel is `503 timeout`.
 
-`language` was a coincidence: it changes the cache key and a rank multiplier, not the SQL. The
-first, cold call was cancelled; it left the pages in memory, so the retry finished.
-
-This is reproduced, not confirmed from production: its logs were not read.
+`language` was probably a coincidence: it changes the cache key and a rank multiplier, not the SQL.
+Inferred: the first, cold call was cancelled and left the pages in memory, so the retry finished.
 
 ## Reproduction
 

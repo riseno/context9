@@ -4,13 +4,7 @@ The first production seed was cut twice by the Commands tab's 30 minute limit. `
 
 ## Resuming the production seed (deployer)
 
-After the release that holds this is deployed, run in the Commands tab, and run again until it no longer says `stopped at the time limit`:
-
-```
-context9-server library:seed
-```
-
-It adds only what `library:seed --report` lists as waiting, up to `LIBRARY_CAP` less `SEED_RESERVE`. The four failed runs stay failed without `--retry-failed`. A size stop is set with `--max-db-bytes <bytes>`.
+Follow [LAUNCH-M7.md](../ops/LAUNCH-M7.md#9-resume-seeding), step 9: it sets the size stop and the batch size, and says what each ending means.
 
 ## Rehearsal
 

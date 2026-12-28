@@ -53,6 +53,8 @@ Write it into `docs/m7/PROD-BEFORE.md`. In the Cloud dashboard, open the databas
 
 ## 4. Prune old release notes
 
+**Before:** step 1's deploy has run, and its log names `2027_01_03_100000_index_snippets_document_id`. Without that index, do not run a prune.
+
 - **Who, where:** you, Commands tab. First the dry run, which changes nothing:
 
 ```shell
@@ -73,10 +75,12 @@ then the rest:
 context9-server library:prune-history --apply
 ```
 
+- **Read the folder list before every `--apply`** (steps 4 and 5): under each library, `from <folder> (<snippets that would go>), ...` names the 10 folders losing the most, then `and N more folders`. A folder is shown as far as its first language directory (`docs/ja`), else as the page's own; `the root` is the repository's top level. Check that each name is what you mean to lose: release notes here, another language in step 5.
+
 - **Success:** the last line reads `freed N snippets (...)` with nothing about skipped versions.
 - **If the last line ends `skipped N versions (busy, staged or indexed again), run again for them`:** wait until `/admin/status` shows no run queued or indexing, and run the same command again until it no longer does.
-- **If it errors:** stop. Each batch is its own transaction, so what was printed as removed is gone and the rest is untouched; running it again is safe. If the dry run or a result looks wrong (a library losing most of its snippets), do not go on. What `--apply` removed comes back only by a point-in-time restore to step 3's time: `library:reindex` applies the same rules and leaves the same pages out. Read the folders in the dry run before `--apply`: a `folders` entry in the repository's `context9.json` keeps translated and generated pages (not release history).
-- **Time:** about 20 s for `--apply` over 337,000 snippets on 0.25 CPU locally ([PRUNE-MEASURED.md](../m7/PRUNE-MEASURED.md#time-at-productions-size-on-025-cpu)); not measured on Cloud.
+- **If it errors:** stop. Each batch is its own transaction, so what was printed as removed is gone and the rest is untouched; running it again is safe. If the dry run or a result looks wrong (a library losing most of its snippets), do not go on. **What `--apply` removed comes back only by a point-in-time restore** to step 3's time: `library:reindex` applies the same rules and leaves the same pages out.
+- **Time:** on 337,000 snippets and 0.25 CPU locally, 5 s for the history dry run, 18 s for its `--apply` and 8 s for the translations `--apply` ([PRUNE-MEASURED.md](../m7/PRUNE-MEASURED.md#time-at-productions-size-on-025-cpu)). Not measured on Cloud, where a cold cache reads from Neon's storage: expect longer.
 - **If the Commands tab stops it at 30 minutes:** that is safe; run the same command again until it ends with `freed`.
 
 ## 5. Prune translated pages
@@ -89,7 +93,9 @@ context9-server library:prune-translations /fastapi/fastapi --apply
 context9-server library:prune-translations --apply
 ```
 
-- **Read first:** the dry run's `from ...` line names the folders, such as `docs/ja (900)`. A folder that is English stays only through a `folders` entry in that repository's `context9.json`.
+- **Read first:** the dry run's `from ...` lines, as in step 4. An English folder among them (`docs/de` that is not German) stays only if a `folders` entry in that repository's `context9.json` itself names it (`docs/de`; a parent such as `docs` does not count). `folders` also limits what is indexed to what it lists, and the prune reads the entry from the last index run, so the library needs a `library:reindex` before the dry run shows it.
+- **No undo but the restore:** as in step 4, `library:reindex` leaves the same pages out.
+- **If the Commands tab stops it at 30 minutes:** run the same command again until it ends with `freed`.
 - **Success:** as in step 4 (the same last line, and the same rerun when it reports skipped versions). A sample of fastapi lost 17,846 snippets ([PRUNE-MEASURED.md](../m7/PRUNE-MEASURED.md)). Lines `kept translated paths: ...` are expected: those libraries have no English docs, or no root README to tell by.
 - Then check fastapi (the added word avoids an answer cached before the prune):
 
@@ -115,7 +121,7 @@ psql "$DATABASE_URL" -c "SELECT pg_database_size(current_database()) AS bytes, (
 | Choice | Money | Gives | Costs |
 | --- | --- | --- | --- |
 | Leave it | nothing | the next seeds fill the freed room | `SEED_MAX_DB_BYTES` (step 9) counts the files, free room included, so keep that in mind if it stops early |
-| `VACUUM (FULL) snippets` | saves about $0.40 a month of storage and history (computed, 0.5 GB × $0.75) | about 2.50 GB to 2.00 GB (computed) | an `ACCESS EXCLUSIVE` lock: every query on `snippets` waits until it ends, and the web server cancels one after 8 s (`503`). It needs free disk for the new copy. 0.5 to 2.4 s for 112 MB locally; in proportion 10 to 45 s for 2 GB, **not measured on Cloud** |
+| `VACUUM (FULL) snippets` | saves about $0.40 a month of storage and history (computed, 0.5 GB × $0.75); rewriting about 2 GB also adds about that much to the restore history for its 7 days (about $0.05 to $0.16 once, at the assumed rate) | about 2.50 GB to 2.00 GB (computed) | the indexes are rebuilt on the database's own CPU; an `ACCESS EXCLUSIVE` lock: every query on `snippets` waits until it ends, and the web server cancels one after 8 s (`503`). It needs free disk for the new copy. 0.5 to 2.4 s for 112 MB locally; in proportion 10 to 45 s for 2 GB, **not measured on Cloud** |
 
 For the second, at a quiet time, with no run queued or indexing:
 
@@ -152,7 +158,7 @@ context9-server library:reindex /spring-projects/spring-boot
 context9-server library:seed --retry-failed --max-minutes 25 --max-db-bytes 3865470566
 ```
 
-This also goes on seeding the waiting entries, as step 9 does. A stop that leaves retries counts them (`N failed runs still to retry, run it again with --retry-failed`): run it again **with `--retry-failed`** until it no longer says so.
+**This also resumes seeding:** it adds waiting entries as step 9 does, and no option retries without that (`--limit 0` stops before the retries further down the list). To measure latency and decide the options before anything new is added, leave this command out here and add `--retry-failed` to step 9's batches instead. A stop that leaves retries counts them (`N failed runs still to retry, run it again with --retry-failed`): run it again **with `--retry-failed`** until it no longer says so.
 - **If a run fails again:** `--report` gives its reason. Each rerun with `--retry-failed` queues every still-failed run once more; a library that cannot index can go with `context9-server library:remove <library>`.
 
 ## 8. Measure latency and decide the options
@@ -190,6 +196,7 @@ Then in the Commands tab, both workers up and `GITHUB_TOKEN` set, one batch at a
 context9-server library:seed --limit 40 --max-minutes 25
 ```
 
+- **The size stop can be passed.** It is checked before each add, so runs already queued or indexing finish and grow the database afterwards: up to `SEED_MAX_INFLIGHT` (2) libraries of at most `INGEST_MAX_LIBRARY_SNIPPETS` (100,000) snippets each, at 7,350 bytes about 1.47 GB, so at worst about 5.34 GB, past 1 CU's 4.29 GB. Other versions of those libraries, step 7's reindexes, refreshes and lookups are not waited for either. The largest library seen (ruff, 46,586) is 0.34 GB, inside the 0.43 GB the limit leaves. Where 4 GiB must not be passed, add `--max-inflight 1` and set `SEED_MAX_DB_BYTES=3559967296` (4 GiB less one library at the cap).
 - **A batch ends in one of these ways:** `N added, 0 failed, 0 deferred.` alone (the 40 were added: run again); `stopped at the time limit: N added, M waiting; run it again to go on` (run again); `stopped at the size limit: H of L bytes` or `stopped at the cap: N added, M waiting` (**done**). The cap stop is at 260 libraries held (`LIBRARY_CAP` 300 less `SEED_RESERVE` 40, owner packages counted), but the size is what should stop it first if the corpus grows more than expected. Stop too if a batch adds nothing and prints no `stopped` line.
 - **After each batch**, when the queues are idle, read the size, the latency and the OpenRouter balance (its dashboard):
 
@@ -211,7 +218,7 @@ context9-server library:docs-site /owner/name --enable --licence "<what you chec
 context9-server library:reindex /owner/name
 ```
 
-- It needs a `docs_url` on the library and the library to be the operator's (`library:adopt /owner/name` takes over an on-demand one). Without a `docs_url`, the only way is `library:remove /owner/name`, then `library:add owner/name --docs-url https://...`. **Removing a library also deletes its feedback and query statistics.**
+- It needs a `docs_url` on the library and the library to be the operator's (`library:adopt /owner/name` takes over an on-demand one). Without a `docs_url`, the only way is `library:remove /owner/name`, then `library:add owner/name --docs-url https://...`. **Warning: `library:remove` also deletes the library's feedback, query statistics and flags**, and only a point-in-time restore brings them back.
 - The site is crawled only while the repository's own docs are thin. Where step 2 showed `DOCS_SITE_MAX_PAGES` above 0 (or unset: the default is 120), the operator's thin libraries are crawled already, switched on or not.
 - **Success:** `Docs site <url> on for <library>; ...`, and after the run `context9-server library:list` shows the licence note beside it.
 - **If not:** `context9-server library:docs-site /owner/name --disable`, then `library:reindex /owner/name`.

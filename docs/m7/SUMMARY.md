@@ -1,6 +1,6 @@
 # Milestone 7: summary
 
-**Quality and room on Starter. Nothing was released:** nothing was pushed, deployed, pruned, re-indexed or seeded on production. The deployer's steps are the launch list (Task 17). The ten items are in [REVIEW-LEDGER.md](REVIEW-LEDGER.md), checked by `tests/m7_ledger.rs`. An independent review (Task 17) follows this close-out.
+**Quality and room on Starter. Nothing was released:** nothing was pushed, deployed, pruned, re-indexed or seeded on production. The deployer's steps are the launch list (Task 17). The ten items are in [REVIEW-LEDGER.md](REVIEW-LEDGER.md), checked by `tests/m7_ledger.rs`. The independent review (Task 17) found 4 Important and 10 Minor; each has a row in the ledger.
 
 ## What was built
 
@@ -37,7 +37,7 @@
 | history share | 0.042 | 0.038 | - | - |
 | answer tokens | 4299 | 4336 | 4599 | 4690 |
 
-`--strict` exits 1 on waste, duplicate share and answer tokens: an accepted deviation, explained there. No hit or recall figure drops.
+**The eval gate is not met and needs the owner's decision.** `--strict` exits 1: token waste .9118 to .9121 and answer tokens 4299 to 4336, neither of which may rise by the plan; the duplicate share, .177 to .183, is within the .193 accepted at M6. No hit or recall figure drops. [RESULTS.md](../eval/RESULTS.md), "M7 close", says why.
 
 ## Room
 

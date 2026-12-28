@@ -2,7 +2,7 @@
 
 What context9 holds on Laravel Cloud and what it costs, from measurements taken on 2026-12-25 with `scripts/capacity.sh` (the seed sample: 2026-12-26) (raw output in `$SCRATCH/context9-m5-capacity/`, kept until the milestone is merged). Every number below is measured, taken from Cloud's published rates (read 2026-12-25, <https://cloud.laravel.com/docs/pricing>, region us-east-1) or marked **assumed**.
 
-**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$49 a month** after the plan's $5 credits with the seed list, 10,000 queries a day included. The owner decided to seed with `LIBRARY_CAP=300`, and at production's measured size that fits in 1 CU's memory: see [The seeded launch corpus](#the-seeded-launch-corpus). Growth, with Postgres held at 2 CU, is about $222 a month, over the $60 spending limit.
+**The answer.** Run on **Starter**: one Flex 2 GB App cluster for the web server, both queue workers and the scheduler, and Serverless Postgres from 0.25 CU up to Starter's ceiling of 1 CU, about **$49 a month** after the plan's $5 credits with the seed list, 10,000 queries a day included. The owner decided to seed with `LIBRARY_CAP=300`, and at production's measured size that fits in 1 CU's memory: see [The seeded launch corpus](#the-seeded-launch-corpus). The two do not hold at once unless the database is at 1 CU only when queried: **the $49 prices Postgres at 0.25 CU for 95 % of the month** (1 GiB, which does not hold the corpus), and held at 1 CU so that the corpus stays in memory it is **about $105, over the $60 limit**. How long Cloud keeps it scaled up is not measured. Growth, with Postgres held at 2 CU, is about $222 a month, over the $60 spending limit.
 
 **Warning: with the seed list there is no off-platform backup on Starter.** `backup:run` writes the encrypted dump to the instance's disk, and the dump is about 1.54 GB at production's size and 1.82 GB at the cap; a Flex 2 GiB instance, Starter's largest, has room for about 0.3 GB while it indexes. Point-in-time restore still works, but it is lost with the Cloud account. The owner chose it as the only backup on 2026-12-26. [The choices](#the-off-platform-backup-does-not-fit).
 
@@ -162,7 +162,7 @@ M7 caps each library's release history at 40 snippets (the three newest `release
 
 | Removed from production | Snippets | Source |
 | --- | --- | --- |
-| Release history | at least 50,147: the 57,027 less 172 × 40 that stay. django keeps about 112 more | computed |
+| Release history | about 50,147: the 57,027 less 172 × 40. An estimate, not a bound: the three whole feature notes stay too (django keeps about 112 more), the 40 are per version, and a library with fewer than 40 loses none | computed |
 | Translated pages | 17,846, fastapi's alone (20,637 to 1,962 with both prunes, on the sample). The other production libraries were not measured | measured |
 | **Left** | **271,961**, of which the seeds 268,550: **1,561 a seed library** | computed |
 
@@ -181,7 +181,7 @@ A delete gives the disk nothing back: the database stays about 2.50 GB, and new 
 | The 40 reserved places all at `ONDEMAND_MAX_SNIPPETS` (5,000), pruned | 540,645: 3.97 GB, 93 % | 603,027: 4.43 GB, 103 % |
 | Hosted indexing of the 44 or 84 libraries still to seed (23.5 a second, measured) | 68,684 snippets, 49 min | 131,124 snippets, 1.6 h |
 | OpenRouter for them ($0.48 for production's 336,543 seeded snippets: $1.43 a million) | $0.10 | $0.19 |
-| A month on Starter (below) | **about $49** | about $49 |
+| A month on Starter (below), Postgres at 0.25 CU for 95 % of it (**assumed**; held at 1 CU, about $105) | **about $49** | about $49 |
 | One backup dump (4,516 B a snippet, measured on the eval corpus) | 1.82 GB at the cap | 2.10 GB |
 
 Seeding all 260 or all 300 entries of the list, owner packages on top, would be 409,271 snippets (3.01 GB, 70 %) or 471,711 (3.47 GB, 81 %), and needs `LIBRARY_CAP` 344 or 384.
@@ -215,12 +215,12 @@ The seeder also stops on size: `SEED_MAX_DB_BYTES=3865470566` (90 % of 4 GiB) is
 
 ### What the owner can do about the memory
 
-Nothing is needed for memory by the arithmetic above. These stay as the levers if the corpus turns out larger. A month after credits; **anything over $60 needs the Cloud spending limit raised first** (GO-LIVE step 5).
+Nothing is needed for memory by the arithmetic above, if Cloud scales the database to the CU that holds the corpus when it is queried (the bill then rises with the hours it stays there). These stay as the levers if the corpus turns out larger. A month after credits; **anything over $60 needs the Cloud spending limit raised first** (GO-LIVE step 5).
 
 | Option | What it gives (computed) | A month | What it costs besides money |
 | --- | --- | --- | --- |
 | Keep (a) on Starter, 0.25 to 1 CU | 69 % of 1 CU at the cap, pruned | about $49 | nothing |
-| Run the two prune commands, then `VACUUM (FULL)` | about 68,000 rows freed, the database about 2.00 GB | the same | a lock on `snippets` while it vacuums |
+| Run the two prune commands, then `VACUUM (FULL)` | about 68,000 rows freed, the database about 2.00 GB | the same | a lock on `snippets` while it vacuums, and about 2 GB more restore history for its 7-day window (the table is written again) |
 | Starter, Postgres held at 1 CU | only stops autoscaling from shrinking the memory | **about $105, over the limit**: 730 × $0.106 = $77.38 of compute instead of $22.25 | |
 | Growth, Postgres held at 2 CU (8 GB; Starter stops at 1) | 1.17 million snippets | **about $222, over the limit** ($262 with the Pro 8 GiB cluster for backups) | the $20 plan |
 | `halfvec`, or 512 dimensions: about 5,300 bytes a snippet | 810,000 snippets in 1 CU | about $49 | `halfvec` is a code change; `EMBEDDINGS_REQUEST_DIMENSIONS=512` means embedding all again. Retrieval quality with either is not measured |
