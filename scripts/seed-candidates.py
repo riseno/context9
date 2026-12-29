@@ -481,8 +481,11 @@ PAGES = {"npm": 15, "pypi": 8, "crates": 8, "packagist": 7, "maven": 8, "go": 8,
 DOC_FOLDERS = {"doc", "docs", "documentation", "guide", "guides", "website", "site"}
 MIN_README_BYTES = 1500
 NOT_A_LIBRARY = re.compile(r"(^|-)(awesome|tutorials?|course|interview|roadmap|cheatsheet|boilerplate)($|-)")
-# Type stubs for other projects' packages, not a library.
-NOT_A_REPO = {"definitelytyped/definitelytyped"}
+# Type stubs for other projects' packages, and end-user applications the registries also carry.
+NOT_A_REPO = set(
+    "definitelytyped/definitelytyped alacritty/alacritty niri-wm/niri spyder-ide/spyder sxyazi/yazi thonny/thonny "
+    "wahdalo/tiktok-facebook-reuploader".split()
+)
 
 
 def rankings(cache, registry):

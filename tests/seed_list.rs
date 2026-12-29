@@ -207,7 +207,7 @@ fn typescript_has_no_docs_site() {
 #[test]
 fn the_long_list_is_valid() {
     let list = list::parse(&read("seed/popular.json")).unwrap();
-    let mut problems = list::check(&list, expect(10_000, &[]));
+    let mut problems = list::check(&list, expect(11_000, &[]));
     problems.retain(|problem| !matches!(problem, Problem::OverQuota { .. } | Problem::TooFewStars { .. }));
     assert_eq!(problems, []);
 }
