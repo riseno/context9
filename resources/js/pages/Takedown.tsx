@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 interface Props {
-    /** `docs/TAKEDOWN.md`. */
+    /** The takedown policy. */
     policy: string;
 }
 

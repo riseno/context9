@@ -99,7 +99,7 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            # Licences, sources, bans and advisories, by deny.toml (docs/m6/AUDIT.md).
+            # Licences, sources, bans and advisories, by deny.toml.
             - uses: EmbarkStudios/cargo-deny-action@v2
 
             # rustsec/audit-check is end-of-life; its successor publishes no tags, so a commit.

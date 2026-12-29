@@ -1,4 +1,4 @@
-# A runtime shaped like Laravel Cloud's Rust image (docs/m5/REHEARSAL.md): Debian bookworm with the
+# A runtime shaped like Laravel Cloud's Rust image: Debian bookworm with the
 # base-images list, the release binary in /var/www/bin (on the PATH), the application in
 # /workspace, a non-root user. The build stages are the repository Dockerfile's; BuildKit reuses
 # its cache for them. Built by deploy/rehearse.sh:

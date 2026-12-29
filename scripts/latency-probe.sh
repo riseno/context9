@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Where an uncached context request spends its time (docs/m7/LATENCY.md):
+# Where an uncached context request spends its time:
 #
 #   scripts/latency-probe.sh <base-url> <libraryId-file> [--cold]
 #

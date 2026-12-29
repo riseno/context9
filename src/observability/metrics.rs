@@ -201,7 +201,7 @@ pub fn count_request(route: String, keyed: bool, status: u16) {
 }
 
 /// Every counter, and with the database's `snapshot` every gauge, in Prometheus' text format
-/// (`docs/ops/RUNBOOK.md`, "Metrics and alerts"). Labels are route templates and fixed words.
+///. Labels are route templates and fixed words.
 pub fn render(snapshot: Option<&ops::Snapshot>) -> String {
     let mut out = String::new();
     let requests: Vec<_> = REQUESTS

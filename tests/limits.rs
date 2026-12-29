@@ -1,7 +1,6 @@
 use std::net::Ipv6Addr;
 
 use app::config::limits::Limits;
-use app::config::ondemand::OnDemand;
 use app::http::handlers::RATE_LIMITED_TEXT;
 use app::models::feedback::network_hash;
 use app::models::{User, api_key};
@@ -334,33 +333,4 @@ async fn unauthenticated_mcp_initialize_is_not_throttled_below_the_limit(app: Ap
             .assert_header("x-ratelimit-limit", "60")
             .assert_header("x-ratelimit-remaining", &remaining.to_string());
     }
-}
-
-#[laravel::test]
-async fn limits_are_documented(_app: Application) -> laravel::Result<()> {
-    let contract = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/CONTRACT.md"))?;
-    let section = contract
-        .split("\n## Limits\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\n## ").next())
-        .expect("a Limits section");
-    let (limits, on_demand) = (Limits::current(), OnDemand::current());
-
-    for (setting, default) in [
-        ("LIMIT_ANON_PER_MINUTE", u64::from(limits.anon_per_minute)),
-        ("LIMIT_KEY_PER_MINUTE", u64::from(limits.key_per_minute)),
-        ("ONDEMAND_PER_IP_PER_HOUR", on_demand.per_ip_per_hour),
-        ("ONDEMAND_PER_KEY_PER_HOUR", u64::from(limits.ondemand_key_per_hour)),
-        ("ONDEMAND_GLOBAL_PER_HOUR", on_demand.global_per_hour),
-        ("ONDEMAND_GLOBAL_PER_DAY", u64::from(limits.ondemand_daily_global)),
-        ("LIMIT_SUBMISSIONS_PER_DAY", u64::from(limits.submissions_per_day)),
-        ("LIMIT_REPORTS_PER_DAY", u64::from(limits.reports_per_day)),
-    ] {
-        let row = format!("| `{setting}` | `{default}` |");
-        assert!(section.contains(&row), "no {row} in CONTRACT.md's Limits");
-    }
-    for header in ["X-RateLimit-Limit: 60\n", "X-RateLimit-Limit: 600\n"] {
-        assert!(section.contains(header), "no example with {header:?}");
-    }
-    Ok(())
 }

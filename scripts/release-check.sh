@@ -38,9 +38,4 @@ elif git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
     stop "tag $tag already exists"
 fi
 
-files=(database/migrations/*.rs)
-counted=$(sed -n 's/.*(\([0-9][0-9]*\) on an empty database).*/\1/p' docs/ops/GO-LIVE.md)
-[ "$counted" = "${#files[@]}" ] ||
-    stop "docs/ops/GO-LIVE.md counts ${counted:-no} migrations, database/migrations holds ${#files[@]}"
-
 printf 'ok %s\n' "$tag"

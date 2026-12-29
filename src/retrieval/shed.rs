@@ -1,4 +1,4 @@
-//! Under load, quality is shed before access (`docs/m5/LOADTEST.md`, "Load shedding"). A cached
+//! Under load, quality is shed before access. A cached
 //! answer is always served; a query embedding needs one of `SHED_EMBED_PERMITS`, and queries are
 //! answered from full text alone while none is free or the recent embeddings are slow; only past
 //! `SHED_MAX_INFLIGHT` requests in flight are callers turned away, anonymous ones first. The state

@@ -1,5 +1,5 @@
-# The self-host profile: context9 on one box of 8 GB and 4 CPUs, behind Caddy
-# (docs/ops/LARAVEL-CLOUD.md, "Self-host instead"). From the repository root:
+# The self-host profile: context9 on one box of 8 GB and 4 CPUs, behind Caddy.
+# From the repository root:
 #
 #   docker compose -f deploy/compose.prod.yaml --env-file deploy/.env.production.example build
 #   deploy/gen-secrets.sh        # once: deploy/.env.production, mode 0600, never committed

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The demo (docs/QUICKSTART.md, "Try it locally"): starts Postgres and Ollama with Docker
+# The demo: starts Postgres and Ollama with Docker
 # Compose, indexes
 # pallets/itsdangerous at its default branch and at tag 2.1.2, asks it through MCP with an exact
 # version, a range and no version, shows a refresh that finds nothing to do, runs the upstream

@@ -178,7 +178,7 @@ export default function Show({ library, versions, run, help }: Props) {
                 </h2>
                 <p>
                     If you own the project, a <code>context9.json</code> at its root sets what is indexed and how, as{' '}
-                    <code>{help.contextJson}</code> in the context9 source describes. To have it removed, see the{' '}
+                    <a href={help.contextJson}>the context9 README</a> describes. To have it removed, see the{' '}
                     <Link href="/takedown">takedown policy</Link>.
                 </p>
                 <p>

@@ -455,7 +455,7 @@ async fn odd_characters_in_query_do_not_error(_app: Application) -> laravel::Res
 
 /// Times `query_context` over 100k snippets in one version, the worst case for the exact vector
 /// scan, and logs the query plan through `auto_explain` (read it with
-/// `docker compose logs postgres`). Numbers go to `docs/spikes/retrieval-latency.md`.
+/// `docker compose logs postgres`).
 /// One version of `BENCH_SNIPPETS` (100,000) snippets with random embeddings and three-word texts
 /// from a 40-word vocabulary, analyzed.
 async fn seed_bench() -> laravel::Result<u64> {
@@ -544,7 +544,7 @@ async fn bench_100k(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The recipe of `docs/COSTS.md`, "HNSW at one million rows", on `bench_100k`'s rows: an index on
+/// The HNSW recipe on `bench_100k`'s rows: an index on
 /// the typed expression (the column itself has no dimensions), pgvector's iterative scan, and the
 /// top-50 recall of the index against the exact scan. `query_context` does not order by the
 /// expression, so the vector half alone is timed.
@@ -708,7 +708,7 @@ async fn uses_hnsw(version: Option<u64>, query: &[f32]) -> laravel::Result<bool>
 
 /// Top-50 recall of the HNSW index for a version that is 10 % and 1 % of the table (the filter on
 /// the version applies after the index scan), with the whole table as the control, under the
-/// settings of `docs/COSTS.md`, "HNSW at one million rows". "forced" switches the other plans off,
+/// HNSW settings. "forced" switches the other plans off,
 /// to measure the index where the planner would not pick it.
 #[laravel::test]
 #[ignore = "seeds 200k 1024-dimension vectors and builds an HNSW index; run with --ignored --nocapture"]
@@ -977,7 +977,7 @@ async fn the_full_text_fallback_needs_any_word_of_the_question(_app: Application
     Ok(())
 }
 
-/// The fastapi "Server Error" (`docs/m7/FASTAPI-500.md`): the vector ranking reads every vector of
+/// The fastapi "Server Error": the vector ranking reads every vector of
 /// the version from TOAST, and read each twice. A 768-dimension vector is two chunks there.
 #[laravel::test]
 async fn a_large_versions_ranking_reads_each_vector_once(_app: Application) -> laravel::Result<()> {

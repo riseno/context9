@@ -1,7 +1,7 @@
 use laravel::config::Section;
 
 /// What each class of caller may ask of the public routes: anonymous callers per client network,
-/// key holders per key, and ceilings no number of keys lifts (`docs/CONTRACT.md`, "Limits").
+/// key holders per key, and ceilings no number of keys lifts.
 #[derive(Clone, Debug, Section)]
 pub struct Limits {
     /// Calls a minute to each of `/v2/libs/search`, `/v2/context`, `/v2/feedback` and `/mcp`.

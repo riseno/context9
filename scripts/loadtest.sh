@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Loads the query routes with oha in Docker and writes each scenario's row into the "Results"
-# table of docs/m5/LOADTEST.md (the method is there):
+# Loads the query routes with oha in Docker and prints each scenario's results row, also appended
+# to $OUT/results.md:
 #
 #   scripts/loadtest.sh <scenario>...    warm, cold, embedder-stalled, flood, or all
 #
@@ -34,7 +34,6 @@ flood_concurrency=${FLOOD_CONCURRENCY:-16}
 flood_seconds=${FLOOD_SECONDS:-60}
 sample=${SAMPLE:-100}
 out=${OUT:-${SCRATCH:-${TMPDIR:-/tmp}}/context9-m5-loadtest}
-doc=docs/m5/LOADTEST.md
 oha_image=ghcr.io/hatoo/oha:1.17.0
 curl_image=curlimages/curl:8.11.1
 source_box=context9-m5-loadtest-source
@@ -98,7 +97,7 @@ cache_counts() {
              END { print hit + 0, miss + 0 }'
 }
 
-# row <scenario> <hits/misses before> <oha JSON>...: the scenario's results row, written to the doc.
+# row <scenario> <hits/misses before> <oha JSON>...: the scenario's results row, printed and appended to results.md.
 row() {
     local scenario=$1 before=$2 rate=n/a line
     shift 2
@@ -112,8 +111,6 @@ row() {
           + "\(map(.latencyPercentiles.p50 // 0) | max | ms) | \(map(.latencyPercentiles.p95 // 0) | max | ms) | \(map(.latencyPercentiles.p99 // 0) | max | ms) | "
           + "\($statuses | to_entries | map("\(.key): \(.value)") | join(", ")) | \($degraded) |"' "$@")
     echo "$line" | tee -a "$out/results.md"
-    awk -v key="| $scenario |" -v line="$line" 'index($0, key) == 1 { print line; next } { print }' "$doc" >"$doc.tmp"
-    mv "$doc.tmp" "$doc"
 }
 
 # "<degraded> of <sampled>" from the scenario's sampler.

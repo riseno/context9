@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Cloud-like rehearsal stack (deploy/rehearsal/compose.yaml, docs/m5/REHEARSAL.md).
+# The Cloud-like rehearsal stack (deploy/rehearsal/compose.yaml).
 #
 #   deploy/rehearse.sh build            the images: context9:m5-cloudlike
 #   deploy/rehearse.sh up [--metrics] [--loadtest]

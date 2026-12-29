@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Capacity measurements for docs/COSTS.md, against the rehearsal stack (deploy/rehearse.sh up).
+# Capacity measurements against the rehearsal stack (deploy/rehearse.sh up).
 #
 #   scripts/capacity.sh index    embedding throughput at batch sizes 1, 8 and 32, with docker stats alongside
 #   scripts/capacity.sh storage  heap, TOAST and index bytes per table, bytes per snippet and per library
@@ -264,7 +264,7 @@ latency() {
 
 # The M4 gate for HNSW, on version 1 as it stands: build the partial expression index, then p95, recall against the exact scan.
 hnsw() {
-    say "hnsw: partial expression index on version 1's rows (the eval half of the gate is run by hand: docs/COSTS.md)"
+    say "hnsw: partial expression index on version 1's rows (the eval half of the gate is run by hand)"
     $dry && { echo "  would build an hnsw index on ((embedding::vector(1024))) WHERE vector_dims(embedding) = 1024, then time the queries and take top-50 recall"; return; }
     # The other 100 versions are dropped first: the index is built over the one big version, as in the gate's text. A parallel build
     # keeps the graph in shared memory, so the container is made again with a large /dev/shm.

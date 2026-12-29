@@ -117,7 +117,7 @@ pub async fn show(Params(slug): Params<String>) -> laravel::Result<Response> {
                 "reputation": reputation(library.trust_score),
                 "state": state(&status),
             });
-            let help = json!({ "contextJson": "docs/QUICKSTART.md#context9json" });
+            let help = json!({ "contextJson": "https://github.com/riseno/context9#context9json" });
             inertia::render("Libraries/Show", props! { library, versions, run, help })
         }
     };

@@ -3,7 +3,6 @@ mod support;
 use std::time::Duration;
 
 use app::ai::{self, Input};
-use app::config::limits::Limits;
 use app::models::{User, api_key};
 use app::observability::{alerts, ops};
 use app::retrieval::shed::{self, Admitted, EmbedPermit, Mode};
@@ -444,30 +443,6 @@ async fn the_order_is_cache_then_lexical_then_503_then_429(app: Application) -> 
         ("past the anonymous quota", ["429", "429", "200 lexical"]),
     ];
     assert_eq!(seen_at, expected.map(|(load, seen)| (load, seen.map(str::to_owned))));
-    Ok(())
-}
-
-#[laravel::test]
-async fn shed_settings_are_documented(_app: Application) -> laravel::Result<()> {
-    let contract = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/CONTRACT.md"))?;
-    let section = contract
-        .split("\n## Load shedding\n")
-        .nth(1)
-        .and_then(|rest| rest.split("\n## ").next())
-        .expect("a Load shedding section");
-    let limits = Limits::current();
-
-    for (setting, default) in [
-        ("SHED_EMBED_PERMITS", limits.shed_embed_permits as u64),
-        ("SHED_EMBED_P95_MS", limits.shed_embed_p95_ms),
-        ("SHED_MAX_INFLIGHT", limits.shed_max_inflight as u64),
-    ] {
-        let mention = format!("`{setting}` ({default})");
-        assert!(
-            section.contains(&mention),
-            "no {mention} in CONTRACT.md's Load shedding"
-        );
-    }
     Ok(())
 }
 

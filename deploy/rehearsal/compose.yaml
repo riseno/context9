@@ -1,4 +1,4 @@
-# The Cloud-like rehearsal (docs/m5/REHEARSAL.md): Laravel Cloud's Growth layout in containers on
+# The Cloud-like rehearsal: Laravel Cloud's Growth layout in containers on
 # this Mac, sized like the Cloud sizes (6 CPUs and 7 GB in all). Run it only through
 # deploy/rehearse.sh, which sets REHEARSAL_DIR (the data), the images and the env file. Nothing
 # here reaches outside the Mac: `internal` has no route out, and the app never joins `public`.

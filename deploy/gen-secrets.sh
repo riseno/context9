@@ -6,8 +6,8 @@
 #
 #   deploy/gen-secrets.sh [file]
 #
-# APP_KEY comes from the release image's `key:generate --show`, so build the image first
-# (docs/ops/LARAVEL-CLOUD.md, "Self-host instead"), or point C9_SERVER at a context9-server binary.
+# APP_KEY comes from the release image's `key:generate --show`, so build the image first,
+# or point C9_SERVER at a context9-server binary.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

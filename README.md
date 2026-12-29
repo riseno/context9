@@ -18,7 +18,7 @@ Over HTTP, for example with Claude Code:
 claude mcp add --transport http context9 https://context9.example.com/mcp
 ```
 
-or in the `.mcp.json` of Claude Code or VS Code (other clients spell it differently, Gemini CLI takes `url` to mean SSE: see [docs/CLIENTS.md](docs/CLIENTS.md)):
+or in the `.mcp.json` of Claude Code or VS Code (other clients spell it differently; Gemini CLI takes `url` to mean SSE, so it needs `httpUrl` instead):
 
 ```json
 {
@@ -42,7 +42,7 @@ Over stdio, with the `context9` binary (`cargo install --path crates/context9-cl
 }
 ```
 
-The exact configuration for Claude Code, Cursor, VS Code, Codex, Gemini CLI and others is in [docs/CLIENTS.md](docs/CLIENTS.md). Then ask your agent something like "use context9 to show me how to redact fields in pino".
+Cursor takes `{ "url": ... }` under `mcpServers`, Gemini CLI `{ "httpUrl": ... }`, Codex `url = ...` under `[mcp_servers.context9]` in `config.toml`; any other client that speaks Streamable HTTP or stdio works the same way. Then ask your agent something like "use context9 to show me how to redact fields in pino".
 
 ## The Context7-compatible API
 
@@ -72,15 +72,29 @@ Source: https://github.com/pinojs/pino/blob/1cb7c3aeab6883cfa5b7ecdfc1cff6ecd590
 To redact sensitive information, supply paths to keys that hold sensitive data using the `redact` option. Note that paths that contain hyphens need to use brackets to access the hyphenated property:
 ```
 
-Parameters, errors and limits are in [docs/CONTRACT.md](docs/CONTRACT.md). Existing Context7 clients work against context9 by setting their API base URL, for example `CONTEXT7_API_URL=https://context9.example.com/api`.
+`/v2/context` answers `text/plain` (add `type=json` for JSON, `language` and `version` to narrow it); anonymous callers are limited to `LIMIT_ANON_PER_MINUTE` requests a minute, key holders to `LIMIT_KEY_PER_MINUTE`. Existing Context7 clients work against context9 by setting their API base URL, for example `CONTEXT7_API_URL=https://context9.example.com/api`.
 
 ## Add a library
 
 - **On demand.** Where the server has it turned on, asking for a library nobody has added (by name in `resolve-library-id`, or by `/owner/name` in `query-docs`) queues it for indexing, and the answer says to ask again. It needs a public repository under an OSI-approved licence with at least 100 stars.
 - **Submit.** Log in with GitHub and use [/submit](https://context9.example.com/submit), or `POST /api/v2/submissions` with your API key. Your GitHub account must be 30 days old. A repository no package registry names waits for an operator's review.
-- **On your own server**, `context9-server library:add owner/name --sync` adds any source: see [docs/QUICKSTART.md](docs/QUICKSTART.md#sources).
+- **On your own server**, `context9-server library:add owner/name --sync` adds any source: `--docs-url` also indexes the project's documentation site beside its repository.
 
-Project owners control what is indexed with [`context9.json`](docs/QUICKSTART.md#context9json), and can have a library removed: [docs/TAKEDOWN.md](docs/TAKEDOWN.md).
+Project owners control what is indexed with [`context9.json`](#context9json), and can have a library removed by opening an issue on this repository or using "Report a vulnerability" on its Security tab, naming the library ID (such as `/owner/name`) and showing that they speak for the repository. A removed library is never indexed again.
+
+### `context9.json`
+
+A `context9.json` at a repository's root (a `context7.json` is read when there is none) sets how it is indexed. A bad file or field is a warning, never a failed run.
+
+| Field | Effect |
+| --- | --- |
+| `projectTitle`, `description` | the library's title and description |
+| `docsUrl` | the project's documentation site (an `https` URL), crawled beside the repository when its own docs are thin |
+| `folders` | index only these folders or globs |
+| `excludeFolders`, `excludeFiles` | leave these out; they win over `folders` |
+| `disallow: true` | the library is deleted and no longer served |
+| `redirect: "/owner/name"` | queries are answered from that library, with a note that it moved |
+| `previousVersions: [{"tag": "v1.2.0"}]` | each tag the repository has becomes a version |
 
 ## Self-host in five minutes
 
@@ -99,22 +113,22 @@ curl 'http://127.0.0.1:8000/api/v2/context?libraryId=/pinojs/pino&query=redact'
 
 The server now answers MCP at `http://127.0.0.1:8000/mcp`. It stores its database and models under `./storage/docker`. If ports 8000, 5432 or 11434 are taken, set `SERVER_PORT`, `POSTGRES_PORT` or `OLLAMA_PORT` in `.env` (and use your port in the `curl`). Stop it with `docker compose --profile app down`.
 
-This is the local setup: it listens on `127.0.0.1` only and uses a development database password. To serve others over HTTPS, use `deploy/compose.prod.yaml` (see [docs/QUICKSTART.md](docs/QUICKSTART.md#hosting)).
+This is the local setup: it listens on `127.0.0.1` only and uses a development database password. To serve others over HTTPS, use `deploy/compose.prod.yaml` (run `deploy/gen-secrets.sh` to write `deploy/.env.production`; set `C9_HOST` and the GitHub values in it, then `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production up -d`). Only Caddy publishes ports (80 and 443).
 
 ## Configuration
 
 Settings are environment variables, each described in [`.env.example`](.env.example). Common ones:
 
-- embeddings, local or hosted: [docs/QUICKSTART.md](docs/QUICKSTART.md#embeddings)
-- hosting, backups and alerts: [docs/QUICKSTART.md](docs/QUICKSTART.md#hosting), [docs/ops/RUNBOOK.md](docs/ops/RUNBOOK.md)
-- on-demand limits: [docs/QUICKSTART.md](docs/QUICKSTART.md#on-demand-libraries)
-- security: [docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md)
+- **Embeddings.** The default is Ollama serving `nomic-embed-text` (768 dimensions), local and free. For a hosted model set `EMBEDDINGS_URL`, `EMBEDDINGS_MODEL`, `EMBEDDINGS_DIMENSIONS`, `EMBEDDINGS_REQUEST_DIMENSIONS` and `EMBEDDINGS_API_KEY` (OpenRouter's `qwen/qwen3-embedding-8b` at 1024 dimensions was measured best), and keep `EMBEDDINGS_DOCUMENT_PREFIX="search_document: "` and `EMBEDDINGS_QUERY_PREFIX="search_query: "`. After changing the model, prefix or size on a running server, run `context9-server migrate --force`, change the settings of the server, workers and scheduler alike, restart them, then run `context9-server library:reembed` until it queues nothing; each version answers from full text until it is re-embedded.
+- **Alerts and backups.** `ALERT_WEBHOOK_URL` is optional: without it `/admin/status` and `context9-server alerts:check` still show the state. `context9-server backup:run` writes a gpg-encrypted `pg_dump` to your S3-compatible bucket daily when `BACKUP_S3_ENDPOINT` is set (`deploy/restore-drill.sh` proves a dump restores).
+- **Limits.** On-demand indexing is the `ONDEMAND_*` settings and per-caller limits the `LIMIT_*` settings of `.env.example`.
+- **Security.** context9 only fetches public repositories and sites, refuses private addresses, and treats indexed text as untrusted; see [SECURITY.md](SECURITY.md) to report a problem.
 
 ## Funding
 
-Each server has a page with what it costs to run each month and what covers it: [`/funding`](https://context9.example.com/funding).
+There is no hosted context9. Every context9 server serves a `/funding` page (what it costs to run each month and what covers it) and a `/sponsors` page; on a self-hosted one that is, for example, `http://localhost:8000/funding`.
 
-Sponsorship buys acknowledgement only, never ranking, priority, limits or features: [`/sponsors`](https://context9.example.com/sponsors).
+Sponsorship buys acknowledgement only, never ranking, priority, limits or features. To support this project, use [GitHub Sponsors](https://github.com/sponsors/riseno).
 
 ## Licence
 

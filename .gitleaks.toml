@@ -1,5 +1,5 @@
 # The default rules and ours. No allowlist: the history has no finding to excuse
-# (docs/m6/HISTORY-SCAN.md). Add one only for a fixture, by path and regex, with a description.
+# (the history was scanned before release). Add one only for a fixture, by path and regex, with a description.
 [extend]
 useDefault = true
 

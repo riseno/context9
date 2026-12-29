@@ -39,7 +39,7 @@ pub async fn record_route(request: Request, next: Next) -> Response {
 /// none; `/up`, `/ready` and `/metrics` (`src/routes/ops.rs`) are outside them, so health checks
 /// and scrapes always get through. A key
 /// is told by its prefix here, so a forged key buys the keyed headroom, though only a 401 from the
-/// guard after: `docs/m5/LOADTEST.md` says why that is accepted. Marks an answer made by full
+/// guard after, which is accepted. Marks an answer made by full
 /// text alone, for the API and MCP alike.
 #[middleware]
 pub async fn inflight_gate(request: Request, next: Next) -> laravel::Result<Response> {
@@ -66,7 +66,7 @@ fn busy(path: &str) -> Response {
     response.with_status(503).with_header("retry-after", BUSY_RETRY_AFTER)
 }
 
-/// One `access` line per request (`docs/ops/RUNBOOK.md`, "Logs"): its status and time, whether a
+/// One `access` line per request: its status and time, whether a
 /// key authenticated it, how the response cache and the embedder answered it, and the first 16
 /// hex digits of its network's keyed hash, so one network's lines correlate while none names it.
 /// The id, method, path and route template come with the request the line is written in; nothing

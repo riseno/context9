@@ -13,7 +13,7 @@ npm ci && npm run build
 cargo test --workspace
 ```
 
-The tests run against the Postgres in `DATABASE_URL` and wipe that database. The web tests render pages from `public/build`, so build the frontend first. [docs/QUICKSTART.md](docs/QUICKSTART.md) covers running the server.
+The tests run against the Postgres in `DATABASE_URL` and wipe that database. The web tests render pages from `public/build`, so build the frontend first. The [README](README.md#self-host-in-five-minutes) covers running the server.
 
 ## Before a pull request
 

@@ -202,18 +202,3 @@ fn typescript_has_no_docs_site() {
     let entry = list.entries.iter().find(|entry| entry.repo == "microsoft/typescript");
     assert_eq!(entry.expect("typescript").docs_url, None);
 }
-
-#[test]
-fn costs_md_shows_the_seed_arithmetic() {
-    let costs = include_str!("../docs/COSTS.md");
-    let section = costs
-        .split_once("\n## The seeded launch corpus\n")
-        .expect("COSTS.md lost its seed section")
-        .1
-        .split("\n## ")
-        .next()
-        .unwrap();
-    for option in ["seed 260, `LIBRARY_CAP=300`", "seed 300, `LIBRARY_CAP=340`"] {
-        assert!(section.contains(option), "missing option: {option}");
-    }
-}

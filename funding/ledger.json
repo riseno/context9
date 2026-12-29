@@ -4,22 +4,22 @@
     {
       "item": "Laravel Cloud",
       "usd": 24.00,
-      "basis": "Estimate from docs/COSTS.md: Starter plan $5 and one Flex 2 GiB App cluster for 672 hours $24, less the plan's $5 of usage credits."
+      "basis": "Estimate: Starter plan $5 and one Flex 2 GiB App cluster for 672 hours $24, less the plan's $5 of usage credits."
     },
     {
       "item": "Postgres",
       "usd": 25.61,
-      "basis": "Estimate from docs/COSTS.md for 260 seeded libraries: Serverless Postgres compute $22.25 (0.25 CU, with 1 CU assumed 5 % of the month), and 4.49 GB of storage and point-in-time history (history rate assumed)."
+      "basis": "Estimate for 260 seeded libraries: Serverless Postgres compute $22.25 (0.25 CU, with 1 CU assumed 5 % of the month), and 4.49 GB of storage and point-in-time history (history rate assumed)."
     },
     {
       "item": "OpenRouter",
       "usd": 0.09,
-      "basis": "Estimate from docs/COSTS.md: monthly embedding for refreshes (churn assumed) and 10,000 queries a day. The one-off embedding of the seed libraries is not included."
+      "basis": "Estimate: monthly embedding for refreshes (churn assumed) and 10,000 queries a day. The one-off embedding of the seed libraries is not included."
     },
     {
       "item": "R2",
       "usd": 0.00,
-      "basis": "Cloudflare R2 free tier. docs/COSTS.md: on Starter no off-platform dump of the seeded database is written, because it does not fit on the instance's disk."
+      "basis": "Cloudflare R2 free tier. On Starter no off-platform dump of the seeded database is written, because it does not fit on the instance's disk."
     }
   ],
   "receivedMonthlyUsd": 0,

@@ -1,4 +1,4 @@
-# Blank issues stay on: a takedown request (docs/TAKEDOWN.md) is one.
+# Blank issues stay on: a takedown request is one.
 blank_issues_enabled: true
 contact_links:
     - name: Report a vulnerability
