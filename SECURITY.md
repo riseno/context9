@@ -21,4 +21,4 @@ Do not include real API keys, secrets or other people's data. Please test agains
 
 We acknowledge a report within 7 days, say whether we can reproduce it, and keep you informed until it is fixed. We credit reporters who want it.
 
-[docs/SECURITY-MODEL.md](docs/SECURITY-MODEL.md) describes what context9 protects and which risks are already known and accepted.
+context9 fetches only public repositories and sites, refuses private addresses unless an operator allows them, and treats everything it indexes as untrusted text.

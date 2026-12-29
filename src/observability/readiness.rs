@@ -1,4 +1,4 @@
-//! Whether the server can answer (`GET /ready`, `docs/ops/RUNBOOK.md`, "Health"): a dead
+//! Whether the server can answer (`GET /ready`): a dead
 //! database apart from a slow embedder. Each outcome is kept in the process a while, so however
 //! often `/ready` is asked, the database sees at most three queries a second and the embedder one
 //! call every 15 seconds. The state is the application's, so each test has its own.

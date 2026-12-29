@@ -240,7 +240,7 @@ fn ci_runs_the_audit() {
     assert!(steps.iter().any(|step| step["run"] == "cargo audit"));
 }
 
-/// Cloud picks its own Node for a Rust application (`docs/m7/NODE.md`), so `engines` allows it;
+/// Cloud picks its own Node for a Rust application, so `engines` allows it;
 /// `.node-version` stays for development.
 #[test]
 fn node_pin_matches_what_cloud_honours() {
@@ -249,9 +249,6 @@ fn node_pin_matches_what_cloud_honours() {
     }
     let package: Value = serde_json::from_str(&read("package.json")).expect("JSON");
     assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0 || >=26");
-    for doc in ["docs/ops/LARAVEL-CLOUD.md", "docs/ops/BUILD.md"] {
-        assert!(read(doc).contains("Cloud's build ignores `.node-version`"), "{doc}");
-    }
 
     let ci = yaml(CI);
     let versions: Vec<String> = ci["jobs"]
@@ -513,7 +510,7 @@ fn the_cloud_env_example_matches_config_check() {
         ("SESSION_ENCRYPT", "true"),
         ("QUEUE_CONNECTION", "database"),
         ("OPERATOR_GITHUB_IDS", ""),
-        // Off until the client-IP check passes (GO-LIVE).
+        // Off until the client-IP check passes.
         ("ONDEMAND_ENABLED", "false"),
         ("QUERY_EMBED_TOKENS_PER_DAY", "2000000"),
         ("DOCS_SITE_THIN_FILES", "8"),

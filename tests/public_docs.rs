@@ -38,12 +38,7 @@ fn assert_resolves(file: &str, target: &str) {
 fn license_is_mit_and_named_license() {
     assert!(read("LICENSE").starts_with("MIT License\n"));
     assert!(!root().join("LICENSE.md").exists());
-    for file in [
-        "README.md",
-        "CONTRIBUTING.md",
-        "docs/RELEASING.md",
-        ".github/workflows/release.yml",
-    ] {
+    for file in ["README.md", "CONTRIBUTING.md", ".github/workflows/release.yml"] {
         assert!(!read(file).contains("LICENSE.md"), "{file} names LICENSE.md");
     }
 }
@@ -122,22 +117,6 @@ fn templates_exist_and_forbid_secrets() {
 }
 
 #[test]
-fn clients_md_marks_what_was_tested() {
-    let guide = read("docs/CLIENTS.md");
-    let sections: Vec<&str> = guide.split("\n## ").skip(1).collect();
-    assert_eq!(sections.len(), 6);
-    for section in sections {
-        assert!(
-            section
-                .lines()
-                .any(|line| line.starts_with("Tested:") || line.starts_with("Not run here:")),
-            "{}",
-            section.lines().next().unwrap_or_default()
-        );
-    }
-}
-
-#[test]
 fn llms_txt_links_exist() {
     let targets = links("public/llms.txt");
     assert!(!targets.is_empty());
@@ -146,20 +125,6 @@ fn llms_txt_links_exist() {
             .strip_prefix("https://github.com/riseno/context9/blob/main/")
             .unwrap_or_else(|| panic!("{target} is not a file of this repository"));
         assert!(root().join(path).exists(), "{target}");
-    }
-}
-
-#[test]
-fn alerts_webhook_is_documented_as_optional() {
-    for file in ["docs/QUICKSTART.md", "docs/ops/RUNBOOK.md"] {
-        let text = read(file);
-        let line = text
-            .lines()
-            .find(|line| line.contains("`ALERT_WEBHOOK_URL` is optional"))
-            .unwrap_or_else(|| panic!("{file} does not say the webhook is optional"));
-        for kept in ["no push notification", "/admin/status", "alerts.yml"] {
-            assert!(line.contains(kept), "{file}: {kept}");
-        }
     }
 }
 

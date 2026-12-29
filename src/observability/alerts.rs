@@ -1,7 +1,7 @@
-//! What the operator is told without asking (`docs/ops/RUNBOOK.md`, "Metrics and alerts"):
+//! What the operator is told without asking:
 //! `alerts:check` posts each rule that holds to `ALERT_WEBHOOK_URL`, once in 6 hours; `backup_failed`
 //! is posted by `backup:run` itself.
-//! `docs/ops/alerts.yml` holds the same rules, but `/ready`'s, for a Prometheus of the operator's.
+//! `deploy/alerts.yml` holds the same rules, but `/ready`'s, for a Prometheus of the operator's.
 
 use laravel::cache;
 use laravel::http::client;

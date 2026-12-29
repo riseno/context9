@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Times the Laravel Cloud build of the current HEAD, as Cloud runs it: `npm ci --audit false`,
 # `npm run build`, `cargo build --release`, as a non-root user with no apt-get, against Cloud's
-# 15-minute limit (docs/ops/BUILD.md).
+# 15-minute limit.
 #
 #   scripts/cloud-build-time.sh cold [--cpus N] [--dry-run]   everything from scratch
 #   scripts/cloud-build-time.sh warm [--cpus N] [--dry-run]   the target and cargo caches of the last

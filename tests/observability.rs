@@ -1056,7 +1056,7 @@ async fn alerts_yml_is_valid_yaml_and_names_only_exported_metrics(app: Applicati
         alert: String,
         expr: String,
     }
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/ops/alerts.yml");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/deploy/alerts.yml");
     let rules: Rules = serde_yaml::from_str(&std::fs::read_to_string(path)?)?;
     let scraped = scrape(&app).await;
 

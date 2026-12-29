@@ -13,7 +13,7 @@ use crate::funding::{self, Ledger};
 use crate::http::middleware::client_network::hashed_client_network;
 use crate::models::api_key;
 
-const POLICY: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/TAKEDOWN.md"));
+const POLICY: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/TAKEDOWN.md"));
 
 /// 120 a minute per client network, as every other limit counts.
 #[middleware]
@@ -86,7 +86,7 @@ pub async fn sponsors() -> laravel::Result<Page> {
     ))
 }
 
-/// `GET /takedown`: `docs/TAKEDOWN.md`, as built into the binary.
+/// `GET /takedown`: `resources/TAKEDOWN.md`, as built into the binary.
 pub async fn takedown() -> Page {
     inertia::render("Takedown", props! { policy => POLICY })
 }

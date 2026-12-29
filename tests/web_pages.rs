@@ -80,7 +80,7 @@ async fn home_has_stats_and_client_snippets(app: Application) -> laravel::Result
 
 #[laravel::test]
 async fn takedown_page_shows_the_policy_text(app: Application) {
-    let policy = include_str!("../docs/TAKEDOWN.md");
+    let policy = include_str!("../resources/TAKEDOWN.md");
     assert!(policy.starts_with("# Takedown policy\n"), "the policy's first heading");
     // `Takedown.tsx` renders `#`/`##`, paragraphs, `-` lists and `code`; anything else would show raw.
     for markdown in ["](", "**", "###"] {
@@ -403,9 +403,9 @@ async fn a_library_page_shows_versions_trust_last_indexed_and_status(app: Applic
             "run",
             json!({ "state": "finalized", "lastError": null, "startedAt": "2026-12-20T09:00:00Z" }),
         )
-        .equals("help", json!({ "contextJson": "docs/QUICKSTART.md#context9json" }));
+        .equals("help", json!({ "contextJson": "https://github.com/riseno/context9#context9json" }));
     assert!(
-        include_str!("../docs/QUICKSTART.md").contains("\n### `context9.json`\n"),
+        include_str!("../README.md").contains("\n### `context9.json`\n"),
         "the section the help links to"
     );
     Ok(())

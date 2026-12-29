@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hostile traffic against the Cloud-like rehearsal stack (deploy/rehearse.sh up), one function per
-# scenario, PASS or FAIL per line (docs/m5/REHEARSAL.md):
+# scenario, PASS or FAIL per line:
 #
 #   deploy/hostile.sh                      all 14, against https://context9.localtest.me:8443
 #   deploy/hostile.sh 1 5 9                only those

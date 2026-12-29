@@ -1,5 +1,5 @@
 //! `backup:run`: an encrypted dump of the database in an S3-compatible bucket
-//! (`docs/ops/RESTORE-DRILL.md`), by the script in `deploy/backup.sh`.
+//!, by the script in `deploy/backup.sh`.
 
 use laravel::process::{Process, ProcessTimedOut};
 use laravel::time::ToSpan;

@@ -1,4 +1,4 @@
-# `cargo deny check`; every decision here is explained in docs/m6/AUDIT.md.
+# `cargo deny check`; each decision is explained where it is made.
 
 [graph]
 all-features = true

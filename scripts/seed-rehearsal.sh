@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The M6 seeding rehearsal (docs/m6/SEED-REHEARSAL.md): library:seed on 30 of the list's entries
+# The M6 seeding rehearsal: library:seed on 30 of the list's entries
 # against a scratch database, the worker killed half-way, then a second run that must change nothing.
 #
 #   GITHUB_TOKEN=$(gh auth token) scripts/seed-rehearsal.sh        the whole rehearsal

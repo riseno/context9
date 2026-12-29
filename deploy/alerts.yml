@@ -1,5 +1,5 @@
-# Prometheus alerting rules for context9's GET /metrics, for an operator who runs a Prometheus
-# (docs/ops/RUNBOOK.md, "Metrics and alerts"). `alerts:check` posts the same conditions to
+# Prometheus alerting rules for context9's GET /metrics, for an operator who runs a Prometheus.
+# `alerts:check` posts the same conditions to
 # ALERT_WEBHOOK_URL without one, and also that /ready reports a check degraded or failing, which
 # Prometheus sees from a blackbox probe of /ready rather than from a metric.
 groups:

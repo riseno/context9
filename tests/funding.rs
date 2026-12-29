@@ -158,10 +158,10 @@ fn the_gap_is_what_the_total_lacks_and_never_below_zero() {
 }
 
 #[test]
-fn the_footer_and_the_readme_link_to_the_funding_and_sponsors_pages() {
+fn the_footer_links_and_the_readme_names_the_funding_and_sponsors_pages() {
     for page in ["/funding", "/sponsors"] {
         assert!(read("resources/js/layouts/Site.tsx").contains(&format!(r#"href="{page}""#)));
-        assert!(read("README.md").contains(&format!("{page})")));
+        assert!(read("README.md").contains(&format!("`{page}`")));
     }
 }
 
@@ -338,13 +338,4 @@ fn ranking_code_reads_nothing_from_sponsor_data() {
         .filter(|line| line.contains("funding") || line.contains("sponsor"))
         .collect();
     assert_eq!(declared, ["pub mod funding;"]);
-}
-
-#[test]
-fn the_pitch_leaves_the_real_numbers_to_the_owner() {
-    let pitch = read("docs/funding/PITCH.md");
-    for placeholder in ["{{LIBRARIES}}", "{{QUERIES_PER_DAY}}", "{{MONTHLY_ASK_USD}}"] {
-        assert!(pitch.contains(placeholder), "{placeholder}");
-    }
-    assert!(pitch.lines().count() <= 40);
 }
