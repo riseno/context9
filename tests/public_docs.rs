@@ -124,6 +124,7 @@ fn llms_txt_links_exist() {
         let path = target
             .strip_prefix("https://github.com/riseno/context9/blob/main/")
             .unwrap_or_else(|| panic!("{target} is not a file of this repository"));
+        let path = path.split('#').next().unwrap_or_default();
         assert!(root().join(path).exists(), "{target}");
     }
 }
