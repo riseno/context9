@@ -126,7 +126,7 @@ Settings are environment variables, each described in [`.env.example`](.env.exam
 
 ## Funding
 
-There is no hosted context9. Every context9 server serves a `/funding` page (what it costs to run each month and what covers it) and a `/sponsors` page; on a self-hosted one that is, for example, `http://localhost:8091/funding`.
+There is no hosted context9. Every context9 server serves a `/funding` page (what it costs to run each month and what covers it) and a `/sponsors` page; on a self-hosted one that is, for example, `http://localhost:8000/funding`.
 
 Sponsorship buys acknowledgement only, never ranking, priority, limits or features. To support this project, use [GitHub Sponsors](https://github.com/sponsors/riseno).
 
