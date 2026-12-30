@@ -8,7 +8,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 // re-includes directories but not single files after `/*`, so the root configs are left out too.)
 const outsideFrontend = ['/*', '!/resources/'];
 
-export default defineConfig(({ isSsrBuild }) => ({
+export default defineConfig({
     lint: {
         ignorePatterns: outsideFrontend,
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
@@ -29,9 +29,8 @@ export default defineConfig(({ isSsrBuild }) => ({
         react(),
         tailwindcss(),
     ]),
-    ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
         host: 'localhost',
         watch: { ignored: ['**/storage/**', '**/target/**'] },
     },
-}));
+});
