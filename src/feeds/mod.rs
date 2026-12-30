@@ -1,6 +1,8 @@
 //! Release feeds: each registry's list of what was published, read from where the last pull
 //! stopped, so that only the libraries that released are checked.
 
+pub mod packagist;
+
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -75,7 +77,7 @@ pub struct FeedRun {
 
 /// The feeds of the registries, one line each.
 fn registered() -> Vec<Box<dyn Feed>> {
-    Vec::new()
+    vec![Box::new(packagist::Packagist)]
 }
 
 /// Pulls `feed` from its stored place, checks the default version of each library that released,
