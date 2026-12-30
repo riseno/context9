@@ -379,13 +379,13 @@ async fn print_stopped(
 }
 
 /// `--file`, else `SEED_FILE`; `None` is the committed list.
-fn list_file(option: Option<String>) -> Option<String> {
+pub(super) fn list_file(option: Option<String>) -> Option<String> {
     option.or_else(|| Some(Seed::current().file).filter(|file| !file.is_empty()))
 }
 
 /// The list's entries, of `path` or the committed list. The count, the quotas and the star floor are
 /// the committed list's own rules, not a command's: any list of valid entries may be seeded.
-fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
+pub(super) fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
     let name = path.unwrap_or("the committed list");
     let invalid = |problems: &[Problem]| laravel::Error::msg(format!("{name} is not a valid seed list: {problems:?}"));
     let json = match path {
