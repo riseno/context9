@@ -243,6 +243,9 @@ impl Drop for LicenseDir {
     }
 }
 
+/// The licence of pgvector, whose repository GitHub reports as `NOASSERTION`.
+const POSTGRESQL: &str = "PostgreSQL License\n\nCopyright (c) 2021-2026 Andrew Kane\n\nPermission to use, copy, modify, and distribute this software and its documentation for any purpose, without fee, and without a written agreement is hereby granted, provided that the above copyright notice and this paragraph and the following two paragraphs appear in all copies.\n\nIN NO EVENT SHALL THE AUTHOR BE LIABLE TO ANY PARTY FOR DIRECT, INDIRECT, SPECIAL, INCIDENTAL, OR CONSEQUENTIAL DAMAGES";
+
 #[test]
 fn licenses_are_told_apart_by_their_first_phrase() {
     let apache = "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/\n\nTERMS AND CONDITIONS";
@@ -285,6 +288,16 @@ fn licenses_are_told_apart_by_their_first_phrase() {
             Some("ISC"),
         ),
         ("Mozilla Public License Version 2.0".to_owned(), Some("MPL-2.0")),
+        (POSTGRESQL.to_owned(), Some("PostgreSQL")),
+        (
+            "Eclipse Public License - v 2.0\n\nTHE ACCOMPANYING PROGRAM IS PROVIDED UNDER THE TERMS OF THIS ECLIPSE PUBLIC LICENSE".to_owned(),
+            Some("EPL-2.0"),
+        ),
+        (
+            "Copyright (c) X\n\nThis software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages. 2. Altered source versions must be plainly marked as such".to_owned(),
+            Some("Zlib"),
+        ),
+        ("Artistic License 2.0\n\nCopyright (c) 2000-2006, The Perl Foundation.".to_owned(), Some("Artistic-2.0")),
         ("All rights reserved.".to_owned(), None),
     ] {
         let dir = LicenseDir::with(&text);

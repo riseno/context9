@@ -24,7 +24,7 @@ const CODE_EXTENSIONS: [&str; 7] = ["js", "ts", "py", "rs", "json", "html", "css
 const MAX_BYTES: u64 = 64 * 1024;
 
 /// Each license's SPDX identifier, the phrase that names it, and a phrase it must also hold.
-const LICENSES: [(&str, &str, Option<&str>); 12] = [
+const LICENSES: [(&str, &str, Option<&str>); 16] = [
     ("MIT", "permission is hereby granted, free of charge", None),
     ("Apache-2.0", "apache license", Some("version 2.0")),
     (
@@ -53,6 +53,18 @@ const LICENSES: [(&str, &str, Option<&str>); 12] = [
     ),
     ("AGPL-3.0-only", "gnu affero general public license", Some("version 3")),
     ("BSL-1.0", "boost software license", None),
+    (
+        "PostgreSQL",
+        "permission to use, copy, modify, and distribute this software and its documentation for any purpose, without fee, and without a written agreement",
+        None,
+    ),
+    ("EPL-2.0", "eclipse public license", Some("2.0")),
+    (
+        "Zlib",
+        "this software is provided 'as-is', without any express or implied warranty",
+        Some("altered source versions must be plainly marked"),
+    ),
+    ("Artistic-2.0", "artistic license 2.0", None),
 ];
 
 /// Whether `path` is a licence file at the repository root, as projects name them: `LICENSE`,

@@ -38,6 +38,14 @@ pub struct Embeddings {
     /// seconds, so a slow server answers as this error rather than the request timing out.
     #[env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", default = 20)]
     pub query_timeout_seconds: u64,
+    /// The first attempt at a query embedding, cut short so a slow provider call (OpenRouter's
+    /// took 0.3 to 11.8 s) is asked again rather than waited for; capped by the seconds above.
+    #[env("EMBEDDINGS_QUERY_FIRST_TIMEOUT_MS", default = 2000)]
+    pub query_first_timeout_ms: u64,
+    /// The one retry after a failed first attempt, within what is left of the seconds above; 0
+    /// makes no retry. The two stay under 5 s together by default.
+    #[env("EMBEDDINGS_QUERY_RETRY_TIMEOUT_MS", default = 2500)]
+    pub query_retry_timeout_ms: u64,
     /// How long a query's vector is kept in the process for the same query; 0 keeps none.
     #[env("EMBEDDINGS_QUERY_CACHE_SECONDS", default = 600)]
     pub query_cache_seconds: u64,

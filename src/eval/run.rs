@@ -82,7 +82,7 @@ pub async fn run(questions: &[Question], budget: u32, tuning: &Retrieval) -> lar
         let started = Instant::now();
         let (answer, note) = match retrieval::query_context_tuned(&request, budget, tuning).await {
             Ok(ContextOutcome::Found(answer)) => (answer.snippets, answer.note),
-            Ok(ContextOutcome::NotFound) => Default::default(),
+            Ok(ContextOutcome::NotFound | ContextOutcome::Busy) => Default::default(),
             Err(error) => {
                 report.failed.push(format!("{}: {error}", question.id));
                 Default::default()

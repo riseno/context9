@@ -158,6 +158,18 @@ fn rate_limited(retry_after_seconds: u64) -> Response {
         .with_header("retry-after", retry_after_seconds.to_string())
 }
 
+/// Said for a library that is served, when its query was shed and full text found nothing.
+pub const SHED_BUSY_TEXT: &str =
+    "The server is too busy to search this library's documentation right now. Try again shortly.";
+const SHED_RETRY_SECONDS: u64 = 5;
+
+/// A 503 for a query shed while it found nothing, to ask again in a few seconds.
+fn shed_busy() -> Response {
+    error_body("busy", SHED_BUSY_TEXT)
+        .with_status(503)
+        .with_header("retry-after", SHED_RETRY_SECONDS.to_string())
+}
+
 /// A 503 for a lookup the pending cap stopped, saying when to try again.
 fn busy() -> Response {
     let wait = OnDemand::current().eta_seconds;

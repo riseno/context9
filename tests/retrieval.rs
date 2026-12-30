@@ -1,4 +1,5 @@
 use app::models::{Document, Library, LibraryOrigin, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
+use app::ondemand::Lookup;
 use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, trust};
 use context9_core::{ContextSnippet, format_context};
 use context9_parser::count_tokens;
@@ -79,7 +80,7 @@ fn request(library_id: &str, query: &str) -> ContextRequest {
 async fn answer(request: &ContextRequest) -> laravel::Result<ContextAnswer> {
     match retrieval::query_context(request, DEFAULT_TOKEN_BUDGET).await? {
         ContextOutcome::Found(answer) => Ok(answer),
-        ContextOutcome::NotFound => panic!("{} not found", request.library_id),
+        ContextOutcome::NotFound | ContextOutcome::Busy => panic!("{} not found", request.library_id),
     }
 }
 
@@ -135,6 +136,28 @@ async fn an_owner_title_never_outranks_the_library_its_id_names(_app: Applicatio
 
     let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
     assert_eq!(ids, ["/facebook/react", "/acme/widget"]);
+    Ok(())
+}
+
+/// `owner/name` and `/owner/name` name a library as its ID does, and the exact ID ranks first
+/// whatever the trust of the libraries of the same name.
+#[laravel::test]
+async fn resolve_takes_an_owner_and_name_and_ranks_the_exact_id_first(_app: Application) -> laravel::Result<()> {
+    listed("/riseno/laravel-cart", "Cart", 3, 50, LibraryOrigin::Operator).await?;
+    listed("/acme/laravel-cart", "laravel-cart", 9000, 900, LibraryOrigin::Operator).await?;
+
+    for asked in ["riseno/laravel-cart", "/riseno/laravel-cart", "Riseno/Laravel-Cart"] {
+        let (results, lookup) = retrieval::resolve_with_on_demand(asked, "cart", 10).await?;
+        let ids: Vec<&str> = results.iter().map(|result| result.id.as_str()).collect();
+        assert_eq!(ids.first(), Some(&"/riseno/laravel-cart"), "{asked}: {ids:?}");
+        assert_eq!(lookup, Lookup::Disabled, "{asked}");
+    }
+    let ids: Vec<String> = retrieval::resolve_libraries("laravel-cart", "cart", 10)
+        .await?
+        .into_iter()
+        .map(|result| result.id)
+        .collect();
+    assert_eq!(ids, ["/acme/laravel-cart", "/riseno/laravel-cart"]);
     Ok(())
 }
 

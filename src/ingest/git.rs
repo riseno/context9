@@ -18,7 +18,7 @@ use crate::ingest::doc_folders::VersionedFolder;
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::select::{self, Class};
 use crate::ingest::source::{DocFile, Fetch, docs_site};
-use crate::ingest::{doc_folders, files, license, net, versions};
+use crate::ingest::{doc_folders, files, includes, license, net, versions};
 use crate::models::{Library, LibraryVersion};
 
 /// A shallow clone that is deleted when dropped.
@@ -399,7 +399,37 @@ async fn check_out_docs(config: &Ingest, checkout: &mut Checkout, last_good: &Re
             paths.push(blob.path.clone());
         }
     }
-    check_out(config, &dir, &paths, bytes).await
+    check_out(config, &dir, &paths, bytes).await?;
+    check_out_includes(config, checkout, &blobs).await
+}
+
+/// The most files the pages' include markers may add to a checkout.
+const MAX_INCLUDED_FILES: usize = 2000;
+
+/// Checks out the files the Markdown pages' include markers name (`includes`), which are not
+/// documentation themselves: a snippet carries the code they hold.
+async fn check_out_includes(config: &Ingest, checkout: &Checkout, blobs: &[Blob]) -> laravel::Result<()> {
+    let mut wanted = BTreeSet::new();
+    for path in checkout.doc_paths.iter().filter(|path| {
+        matches!(
+            Format::from_path_in(path, &checkout.rst_text_roots),
+            Some(Format::Md | Format::Mdx)
+        )
+    }) {
+        if let Ok(bytes) = files::read_bounded(&checkout.dir.join(path), config.max_file_bytes) {
+            wanted.extend(includes::targets(&String::from_utf8_lossy(&bytes), path));
+        }
+    }
+    let (mut paths, mut bytes) = (Vec::new(), 0);
+    for blob in blobs.iter().filter(|blob| wanted.contains(&blob.path)) {
+        let size = blob.size.filter(|size| *size <= includes::MAX_TARGET_BYTES);
+        let doc = Format::from_path_in(&blob.path, &checkout.rst_text_roots).is_some();
+        if let (true, false, Some(size), true) = (blob.regular, doc, size, paths.len() < MAX_INCLUDED_FILES) {
+            bytes += size;
+            paths.push(blob.path.clone());
+        }
+    }
+    check_out(config, &checkout.dir.to_string_lossy(), &paths, bytes).await
 }
 
 /// Splits the documentation files at `paths` into those to index and a warning for each class left

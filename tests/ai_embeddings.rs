@@ -6,7 +6,7 @@ use app::ai::{self, Input};
 use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-use support::stuck_server;
+use support::{slow_embeddings, stuck_server};
 
 fn batches_of_two() -> Application {
     app::testing::configure()
@@ -26,6 +26,26 @@ fn stuck_embeddings() -> Application {
         .with_env("EMBEDDINGS_TIMEOUT_SECONDS", "60")
         .with_env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", "1")
         .create()
+}
+
+/// A server answering after 1.2 s, with a first query attempt of 300 ms and a retry of `retry_ms`.
+fn slow_embeddings_retrying(retry_ms: &str) -> Application {
+    app::testing::configure()
+        .with_env(
+            "EMBEDDINGS_URL",
+            format!("http://127.0.0.1:{}/v1", slow_embeddings().port),
+        )
+        .with_env("EMBEDDINGS_QUERY_FIRST_TIMEOUT_MS", "300")
+        .with_env("EMBEDDINGS_QUERY_RETRY_TIMEOUT_MS", retry_ms)
+        .create()
+}
+
+fn slow_then_patient() -> Application {
+    slow_embeddings_retrying("2500")
+}
+
+fn slow_then_impatient() -> Application {
+    slow_embeddings_retrying("300")
 }
 
 fn query_server() -> Application {
@@ -204,5 +224,36 @@ async fn a_query_embedding_gives_up_at_its_own_deadline(_app: Application) {
         started.elapsed() < Duration::from_secs(10),
         "{:?}: {error}",
         started.elapsed()
+    );
+}
+
+/// A query embedding gives up on a slow first attempt after a short timeout and asks once more.
+#[laravel::test(app = slow_then_patient)]
+async fn a_slow_first_query_embedding_is_retried_once(_app: Application) -> laravel::Result<()> {
+    let started = Instant::now();
+
+    let vectors = ai::embed(&["routing".to_owned()], Input::Query).await?;
+
+    assert_eq!(vectors.len(), 1);
+    assert!(
+        started.elapsed() >= Duration::from_millis(1400),
+        "the first attempt ends at 300 ms, the second answers 1.2 s later: {:?}",
+        started.elapsed()
+    );
+    Ok(())
+}
+
+#[laravel::test(app = slow_then_impatient)]
+async fn a_query_embedding_is_tried_twice_and_no_more(_app: Application) {
+    let started = Instant::now();
+
+    let _ = ai::embed(&["routing".to_owned()], Input::Query)
+        .await
+        .expect_err("both attempts time out");
+
+    let elapsed = started.elapsed();
+    assert!(
+        (Duration::from_millis(550)..Duration::from_millis(1100)).contains(&elapsed),
+        "{elapsed:?}"
     );
 }

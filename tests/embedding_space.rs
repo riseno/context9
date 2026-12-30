@@ -371,7 +371,8 @@ async fn a_provider_error_or_limit_falls_back_to_full_text(app: Application) -> 
         let result = query_docs(&app, "routing").await;
         assert_eq!(result["isError"], false, "{status}: {result}");
 
-        http.assert_sent_count(2);
+        // Two queries, each embedded and, as it failed, once more.
+        http.assert_sent_count(4);
     }
     Ok(())
 }

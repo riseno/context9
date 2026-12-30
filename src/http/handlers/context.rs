@@ -2,7 +2,7 @@ use context9_core::LibraryId;
 use laravel::prelude::*;
 use serde_json::json;
 
-use super::{ApiError, busy, rate_limited, required, sent, with_etag};
+use super::{ApiError, busy, rate_limited, required, sent, shed_busy, with_etag};
 use crate::observability::metrics::Phases;
 use crate::ondemand::{Lookup, status};
 use crate::retrieval::cache::Kind;
@@ -54,6 +54,7 @@ pub async fn show(Query(params): Query<ContextParams>, http: Request) -> laravel
         } => with_etag(answer, &http),
         Answer::Context { answer, degraded: true } => sent(answer),
         Answer::Unavailable(lookup) => unavailable(&lookup, json)?,
+        Answer::Busy => shed_busy(),
     };
     Ok(response.with_header("server-timing", phases.server_timing()))
 }
