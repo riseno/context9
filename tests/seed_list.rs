@@ -202,3 +202,12 @@ fn typescript_has_no_docs_site() {
     let entry = list.entries.iter().find(|entry| entry.repo == "microsoft/typescript");
     assert_eq!(entry.expect("typescript").docs_url, None);
 }
+
+/// The long list is seeded with `--file`, so the quotas and the star floor do not hold it.
+#[test]
+fn the_long_list_is_valid() {
+    let list = list::parse(&read("seed/popular.json")).unwrap();
+    let mut problems = list::check(&list, expect(11_000, &[]));
+    problems.retain(|problem| !matches!(problem, Problem::OverQuota { .. } | Problem::TooFewStars { .. }));
+    assert_eq!(problems, []);
+}

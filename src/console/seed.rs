@@ -383,8 +383,8 @@ fn list_file(option: Option<String>) -> Option<String> {
     option.or_else(|| Some(Seed::current().file).filter(|file| !file.is_empty()))
 }
 
-/// The list's entries, of `path` or the committed list. The count and the quotas are the committed list's own rules, not a
-/// command's: any list of valid entries may be seeded.
+/// The list's entries, of `path` or the committed list. The count, the quotas and the star floor are
+/// the committed list's own rules, not a command's: any list of valid entries may be seeded.
 fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
     let name = path.unwrap_or("the committed list");
     let invalid = |problems: &[Problem]| laravel::Error::msg(format!("{name} is not a valid seed list: {problems:?}"));
@@ -400,7 +400,7 @@ fn load(path: Option<&str>) -> laravel::Result<Vec<Entry>> {
         quotas: Default::default(),
     };
     let mut problems = list::check(&list, any_count);
-    problems.retain(|problem| !matches!(problem, Problem::OverQuota { .. }));
+    problems.retain(|problem| !matches!(problem, Problem::OverQuota { .. } | Problem::TooFewStars { .. }));
     match problems.is_empty() {
         true => Ok(list.entries),
         false => Err(invalid(&problems)),

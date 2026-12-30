@@ -560,6 +560,23 @@ async fn a_licence_not_indexed_is_failed_with_the_reason(app: Application) -> la
 }
 
 #[laravel::test(app = seeding)]
+async fn a_list_file_is_not_held_to_the_star_floor(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    worker(&app);
+    let list = List::new("floor", &["a"]);
+    let text = std::fs::read_to_string(&list.0)?.replace("2000", "120");
+    std::fs::write(&list.0, text)?;
+
+    app.command(&list.command(""))
+        .await
+        .assert_successful()
+        .assert_output_contains("1 added, 0 failed, 0 deferred");
+
+    assert_eq!(slugs().await?, acme(&["a"]));
+    Ok(())
+}
+
+#[laravel::test(app = seeding)]
 async fn a_github_rate_limit_defers_rather_than_fails(app: Application) -> laravel::Result<()> {
     let _http = github();
     worker(&app);

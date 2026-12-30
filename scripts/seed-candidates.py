@@ -4,6 +4,7 @@
   --out DIR              fetch each registry's ranking into DIR/<registry>.json
   --out DIR --resolve    map candidates to GitHub repositories and filter them into DIR/shortlist.json
   --out DIR --build      apply seed/EXCLUDED.md's hand table, fill the quotas, write the list
+  --out DIR --top N      a long list for a self-hosted instance, into DIR/popular.json (GITHUB_TOKEN)
   --self-check
 
 Public read-only APIs only. Answers are cached in DIR/../cache, so a rerun costs nothing; delete the
@@ -13,6 +14,7 @@ cache to regenerate. --resolve needs GITHUB_TOKEN in the environment. Everything
 import argparse
 import concurrent.futures
 import datetime
+import gzip
 import hashlib
 import json
 import os
@@ -445,10 +447,7 @@ def build(out, seed):
     markdown = excluded.read_text()
     overrides = load_overrides(seed)
     entries = [entry(rows, overrides) for rows in choose(shortlist["kept"], hand_exclusions(markdown))]
-    lines = ",\n".join("    " + json.dumps(e) for e in entries)
-    (seed / "libraries.json").write_text(
-        f'{{\n  "generated": "{datetime.date.today()}",\n  "entries": [\n{lines}\n  ]\n}}\n'
-    )
+    write_list(seed / "libraries.json", entries)
     excluded.write_text(markdown.split(GENERATED)[0] + filtered_table(shortlist["dropped"]))
     print(f"{len(entries)} entries")
 
@@ -472,6 +471,215 @@ def filtered_table(dropped):
     head = f"{GENERATED}\n\nWritten by `scripts/seed-candidates.py --build`, for candidates ranked above the last one kept.\n"
     head += "Not listed one by one: " + "; ".join(f"{n} packages with {why}" for why, n in sorted(counted.items()))
     return head + ".\n\n| Package | Registry | Rank | Reason |\n| --- | --- | --- | --- |\n" + "".join(rows)
+
+
+# The long list (--top): no quotas and no docs-site probing. A registry's weight is its share of the
+# head of the list; one that runs out leaves its places to the others.
+WEIGHTS = {"npm": 30, "pypi": 20, "crates": 15, "packagist": 10, "maven": 10, "go": 10, "rubygems": 5}
+# Names read from each ranking, in thousands.
+PAGES = {"npm": 15, "pypi": 8, "crates": 8, "packagist": 7, "maven": 8, "go": 8, "rubygems": 5}
+DOC_FOLDERS = {"doc", "docs", "documentation", "guide", "guides", "website", "site"}
+MIN_README_BYTES = 1500
+NOT_A_LIBRARY = re.compile(r"(^|-)(awesome|tutorials?|course|interview|roadmap|cheatsheet|boilerplate)($|-)")
+# Type stubs for other projects' packages, and end-user applications the registries also carry.
+NOT_A_REPO = set(
+    "definitelytyped/definitelytyped alacritty/alacritty niri-wm/niri spyder-ide/spyder sxyazi/yazi thonny/thonny "
+    "wahdalo/tiktok-facebook-reuploader".split()
+)
+
+
+def rankings(cache, registry):
+    """[(repo, package, rank)] of a registry, best first, one row per repository."""
+    sorts = ["dependent_packages_count"]
+    if registry not in ("maven", "go"):  # Neither publishes download counts.
+        sorts.append("downloads")
+    found = []
+    for sort in sorts:
+        ranking = []
+        for page in range(1, PAGES[registry] * 10 + 1):
+            url = (
+                f"https://packages.ecosyste.ms/api/v1/registries/{ECOSYSTEMS[registry]}/packages"
+                f"?sort={sort}&order=desc&per_page=100&page={page}"
+            )
+            # A row is some 140 KB of JSON; compressed, a page is a tenth of that.
+            body = fetch(cache, url, delay=1, headers={"Accept-Encoding": "gzip"}) or b"[]"
+            rows = json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
+            ranking += [
+                {"name": p["name"], "repo_url": p.get("repository_url"), "homepage": p.get("homepage")} for p in rows
+            ]
+            print(f"{registry} by {sort}: {len(ranking)}", flush=True)
+            if len(rows) < 100:
+                break
+        found.append(ranking)
+    rows, seen = [], set()
+    for rank, candidate in enumerate(merge(*found), 1):
+        links = [candidate.get("repo_url"), candidate.get("homepage")]
+        if registry == "go":
+            links.insert(1, "https://" + candidate["name"])
+        repo = next(filter(None, map(github_repo, links)), None)
+        if repo and repo not in seen:
+            seen.add(repo)
+            rows.append((repo, candidate["name"], rank))
+    return rows
+
+
+def interleave(per_registry):
+    """The repositories in list order, each with every registry's (package, rank) for it."""
+    places, ranked = {}, {}
+    for order, (registry, rows) in enumerate(per_registry.items()):
+        for place, (repo, package, rank) in enumerate(rows, 1):
+            key = (place / WEIGHTS[registry], order)
+            places[repo] = min(key, places.get(repo, key))
+            ranked.setdefault(repo, []).append({"registry": registry, "name": package, "rank": rank})
+    return [(repo, ranked[repo]) for repo in sorted(places, key=places.get)]
+
+
+def ask(cache, parts):
+    """GitHub's data for `repository` selections, as [(owner/name, fields)]: only a whole answer is
+    cached, a refused one waited out, and one too slow to make (502) asked for in halves."""
+    aliases = []
+    for i, (repo, fields) in enumerate(parts):
+        owner, name = repo.split("/", 1)
+        aliases.append(f"r{i}: repository(owner: {json.dumps(owner)}, name: {json.dumps(name)}) {{ {fields} }}")
+    query = "{" + " ".join(aliases) + "}"
+    path = cache / ("graphql-" + hashlib.sha256(query.encode()).hexdigest())
+    for attempt in range(60):
+        if path.exists():
+            answer = json.loads(path.read_bytes())
+            break
+        time.sleep(1)
+        request = urllib.request.Request(
+            "https://api.github.com/graphql",
+            data=json.dumps({"query": query}).encode(),
+            headers={"User-Agent": AGENT, "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"},
+        )
+        left, reset = 1000, 0
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                body = response.read(MAX_BYTES)
+                left = int(response.headers.get("x-ratelimit-remaining") or left)
+                reset = int(response.headers.get("x-ratelimit-reset") or reset)
+            answer = json.loads(body)
+        except (OSError, ValueError) as error:
+            answer = {"errors": [{"message": str(error)}]}
+        # A repository that is gone is an error beside the data; any other error spoils the answer.
+        if answer.get("data") and all(e.get("type") == "NOT_FOUND" for e in answer.get("errors", [])):
+            path.write_bytes(body)
+            # Leave some of the hour's points for whatever else holds the token.
+            if left < 500:
+                time.sleep(max(0, reset - time.time()) + 5)
+            break
+        print(f"GitHub: {str(answer.get('errors') or answer)[:200]}", flush=True)
+        if len(parts) > 1 and attempt == 1:
+            half = len(parts) // 2
+            return ask(cache, parts[:half]) + ask(cache, parts[half:])
+        time.sleep(30 * min(attempt + 1, 10))
+    else:
+        raise SystemExit("GitHub would not answer")
+    return [answer["data"].get(f"r{i}") for i in range(len(parts))]
+
+
+def graphql(cache, repos):
+    """metadata() for the long list, with the root folder's names, and the README's size where no
+    docs folder settles it (sizes for a whole tree are too slow for GitHub to answer)."""
+    fields = (
+        "nameWithOwner stargazerCount isArchived isFork isPrivate isDisabled description licenseInfo { spdxId } "
+        "repositoryTopics(first: 20) { nodes { topic { name } } } "
+        'root: object(expression: "HEAD:") { ... on Tree { entries { name type } } }'
+    )
+    found = dict(zip(repos, ask(cache, [(repo, fields) for repo in repos])))
+    readmes = []
+    for repo, meta in found.items():
+        entries = ((meta or {}).get("root") or {}).get("entries", [])
+        if not any(e["type"] == "tree" and e["name"].lower() in DOC_FOLDERS for e in entries):
+            readmes += [(repo, e) for e in entries if e["type"] == "blob" and e["name"].lower().startswith("readme")]
+    if readmes:
+        size = "object(expression: {}) {{ ... on Blob {{ byteSize }} }}"
+        answers = ask(cache, [(repo, size.format(json.dumps("HEAD:" + e["name"]))) for repo, e in readmes])
+        for (_, entry), answer in zip(readmes, answers):
+            entry["object"] = (answer or {}).get("object")
+    return found
+
+
+def unlisted(meta, min_stars):
+    """Why the long list leaves a repository out, else None."""
+    if meta is None:
+        return "repository not found"
+    name = meta["nameWithOwner"].lower()
+    topics = [node["topic"]["name"] for node in (meta.get("repositoryTopics") or {}).get("nodes", [])]
+    if meta["isPrivate"] or meta["isArchived"] or meta.get("isDisabled"):
+        return "archived or private"
+    if meta["isFork"]:
+        return "a fork"
+    if meta["stargazerCount"] < min_stars:
+        return "too few stars"
+    if ((meta["licenseInfo"] or {}).get("spdxId") or "").lower() not in LICENSES:
+        return "licence not indexed"
+    if (
+        name in NOT_A_REPO
+        or EXCLUDED_NAMES.match(name.split("/")[1])
+        or any(NOT_A_LIBRARY.search(word) for word in [name.split("/")[1], *topics])
+        or re.search(r"\b(awesome|curated) list\b", (meta["description"] or "").lower())
+    ):
+        return "not a library"
+    entries = (meta.get("root") or {}).get("entries", [])
+    for entry in entries:
+        low = entry["name"].lower()
+        if entry["type"] == "tree" and low in DOC_FOLDERS:
+            return None
+        # A README that is a link or a stub says nothing.
+        if low.startswith("readme") and ((entry.get("object") or {}).get("byteSize") or 0) >= MIN_README_BYTES:
+            return None
+    return "no docs"
+
+
+def top(cache, out, seed, count, min_stars):
+    per_registry = {registry: rankings(cache, registry) for registry in WEIGHTS}
+    excluded = hand_exclusions((seed / "EXCLUDED.md").read_text())
+    per_registry = {
+        registry: [row for row in rows if (registry, row[1].lower()) not in excluded]
+        for registry, rows in per_registry.items()
+    }
+    ordered = interleave(per_registry)
+    print(f"{len(ordered)} repositories named", flush=True)
+    entries, seen, dropped = [], set(), {}
+    pool = concurrent.futures.ThreadPoolExecutor(3)
+    for start in range(0, len(ordered), 240):
+        batch = ordered[start : start + 240]
+        chunks = [[repo for repo, _ in batch[i : i + 40]] for i in range(0, len(batch), 40)]
+        found = {}
+        for answered in pool.map(lambda chunk: graphql(cache, chunk), chunks):
+            found.update(answered)
+        for repo, registries in batch:
+            meta = found[repo]
+            reason = unlisted(meta, min_stars)
+            name = meta["nameWithOwner"].lower() if meta else repo
+            if reason:
+                dropped[reason] = dropped.get(reason, 0) + 1
+            elif name not in seen:
+                seen.add(name)
+                entries.append(
+                    {
+                        "repo": name,
+                        "registries": registries,
+                        "license": LICENSES[meta["licenseInfo"]["spdxId"].lower()],
+                        "stars": meta["stargazerCount"],
+                    }
+                )
+        if start % 1920 == 0:
+            print(f"{len(entries)}/{count} after {start + len(batch)} repositories; left out: {dropped}", flush=True)
+        # Written as it grows: its head is final, so seeding can begin on it.
+        write_list(out / "popular.json", entries[:count])
+        if len(entries) >= count:
+            break
+    print(f"{len(entries[:count])} entries; left out: {dropped}")
+
+
+def write_list(path, entries):
+    lines = ",\n".join("    " + json.dumps(e) for e in entries)
+    part = path.with_suffix(".part")
+    part.write_text(f'{{\n  "generated": "{datetime.date.today()}",\n  "entries": [\n{lines}\n  ]\n}}\n')
+    part.replace(path)
 
 
 def self_check():
@@ -501,6 +709,17 @@ def self_check():
     for registry, quota in QUOTAS.items():
         assert abs(sum(rows[0]["registry"] == registry for rows in chosen[:260]) - quota * 260 / 300) <= 1
     assert hand_exclusions("| `A` | npm | x |\n" + GENERATED + "\n| `b` | npm | 1 | y |") == {("npm", "a")}
+    order = interleave({"npm": [("a/x", "x", 1), ("a/y", "y", 2)], "rubygems": [("a/z", "z", 1), ("a/x", "gx", 2)]})
+    assert [repo for repo, _ in order] == ["a/x", "a/y", "a/z"] and len(order[0][1]) == 2
+    meta = dict(nameWithOwner="A/Widget", stargazerCount=200, isArchived=False, isFork=False, isPrivate=False,
+                licenseInfo={"spdxId": "MIT"}, description="A widget",
+                root={"entries": [{"name": "README.md", "type": "blob", "object": {"byteSize": 4000}}]})
+    assert unlisted(meta, 100) is None
+    assert unlisted({**meta, "root": {"entries": [{"name": "docs", "type": "tree"}]}}, 100) is None
+    assert unlisted({**meta, "root": {"entries": []}}, 100) == "no docs"
+    assert unlisted({**meta, "nameWithOwner": "a/awesome-widgets"}, 100) == "not a library"
+    assert unlisted({**meta, "isArchived": True}, 100) == "archived or private"
+    assert unlisted(meta, 500) == "too few stars"
     print("ok")
 
 
@@ -512,6 +731,8 @@ def main():
     mode.add_argument("--resolve", action="store_true")
     mode.add_argument("--build", action="store_true")
     mode.add_argument("--self-check", action="store_true")
+    mode.add_argument("--top", type=int)
+    parser.add_argument("--min-stars", type=int, default=100)
     args = parser.parse_args()
     if args.self_check:
         return self_check()
@@ -523,6 +744,8 @@ def main():
     out.mkdir(exist_ok=True)
     if args.build:
         return build(out, Path("seed"))
+    if args.top:
+        return top(cache, out, Path("seed"), args.top, args.min_stars)
     if args.resolve:
         kept, dropped = {}, []
         for registry in QUOTAS:

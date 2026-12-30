@@ -61,6 +61,24 @@ before building: add what is not a library people ask coding questions about to 
 table, check `overrides.json` and the list of well-known absences, then run
 `cargo test --test seed_list`.
 
+## The long list
+
+`popular.json` is a list of 11,000 repositories for a self-hosted instance with room for them; the
+committed 300 above stay the default. Seed it with `library:seed --file seed/popular.json`, with
+`LIBRARY_CAP` above its length. Make it with:
+
+```sh
+GITHUB_TOKEN=... python3 -I scripts/seed-candidates.py --out "$SCRATCH/candidates" --top 11000
+```
+
+It reads ecosyste.ms's rankings for the seven registries (by dependent packages, and by downloads
+where published), keeps one entry per GitHub repository, and orders them by each registry's place
+divided by its weight (`WEIGHTS`). It leaves out forks, archived and private repositories, licences
+context9 does not index, fewer than `--min-stars` (100) stars, awesome lists, courses and tutorials
+by name or topic, the script's `NOT_A_REPO`, `EXCLUDED.md`'s hand table, and repositories with neither a docs folder nor a
+README of 1,500 bytes. The entries are not reviewed one by one, so some are applications. It reads no
+docs sites: entries have no `docsUrl`.
+
 ## Excluded names
 
 A repository whose name matches one of these is refused (`*` stands for the rest of the name):
