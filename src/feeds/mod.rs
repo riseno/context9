@@ -2,6 +2,7 @@
 //! stopped, so that only the libraries that released are checked.
 
 pub mod packagist;
+pub mod pypi;
 
 use std::time::Duration;
 
@@ -77,7 +78,7 @@ pub struct FeedRun {
 
 /// The feeds of the registries, one line each.
 fn registered() -> Vec<Box<dyn Feed>> {
-    vec![Box::new(packagist::Packagist)]
+    vec![Box::new(packagist::Packagist), Box::new(pypi::Pypi)]
 }
 
 /// Pulls `feed` from its stored place, checks the default version of each library that released,
