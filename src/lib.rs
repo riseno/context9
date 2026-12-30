@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod config;
 mod console;
 pub mod eval;
+pub mod feeds;
 pub mod funding;
 pub mod http;
 pub mod ingest;

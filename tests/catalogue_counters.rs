@@ -12,6 +12,12 @@ use laravel::time::civil::date;
 use support::fake_embeddings;
 use support::git::Repo;
 
+fn database_queue() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .create()
+}
+
 async fn counted(name: &str) -> laravel::Result<u64> {
     Ok(counters::day(laravel::time::today())
         .await?
@@ -84,5 +90,24 @@ async fn report_ratio(app: Application) -> laravel::Result<()> {
         .await
         .assert_successful()
         .assert_output_contains("│ remote_check   ┆ 20         ┆ 100        ┆ 0.20  │");
+    Ok(())
+}
+
+#[laravel::test(app = database_queue)]
+async fn a_run_that_is_still_live_is_counted_once(_app: Application) -> laravel::Result<()> {
+    let repo = Repo::new(&[("docs/guide.md", "# Guide\n")]);
+    let registered = register::register(LibraryKind::Git, "acme/demo", None, Some(&repo.url()))
+        .await
+        .expect("registered");
+    let library = Library::find_or_fail(registered.version.library_id).await?;
+
+    for _ in 0..2 {
+        assert_eq!(
+            refresh::check(&registered.version, &library, false).await?,
+            Checked::Started
+        );
+    }
+
+    assert_eq!((counted("remote_check").await?, counted("refresh_run").await?), (2, 1));
     Ok(())
 }

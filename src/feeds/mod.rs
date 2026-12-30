@@ -1,0 +1,233 @@
+//! Release feeds: each registry's list of what was published, read from where the last pull
+//! stopped, so that only the libraries that released are checked.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use laravel::db;
+use laravel::model::update;
+
+use crate::catalogue::counters::{self, Counter};
+use crate::catalogue::packages;
+use crate::config::catalogue::Catalogue;
+use crate::ingest::refresh::{self, Checked, RunSummary};
+use crate::models::{FeedCursor, Library, LibraryPackage, LibraryVersion};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    /// As `library_packages.registry` names it.
+    pub registry: &'static str,
+    pub name: String,
+    /// What tells this release from the package's last one: its version, or `@{marker}` for a
+    /// feed that names none.
+    pub version: String,
+}
+
+/// One package's own place in a feed that has no change stream, kept as its own `feed_cursors` row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedState {
+    pub feed: String,
+    pub cursor: Option<String>,
+    pub etag: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Pulled {
+    pub releases: Vec<Release>,
+    /// Past the last release returned, and no further: a pull cut short by a limit must not skip any.
+    pub cursor: String,
+    /// Replaces the stored one, `None` included.
+    pub etag: Option<String>,
+    /// Nothing was left to read.
+    pub caught_up: bool,
+    /// Written once the releases are handled.
+    pub states: Vec<FeedState>,
+}
+
+/// Where one pull stops.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub max_events: usize,
+    pub max_bytes: u64,
+    pub max_seconds: u64,
+}
+
+#[async_trait]
+pub trait Feed: Send + Sync {
+    /// Also the feed's `feed_cursors` key.
+    fn name(&self) -> &'static str;
+
+    /// Reads what was published after `cursor` (`None` on the first pull). It writes nothing:
+    /// [`run_feed`] stores what is returned. Read bodies with `net::body_within`.
+    async fn pull(&self, cursor: Option<&str>, etag: Option<&str>, limits: &Limits) -> laravel::Result<Pulled>;
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FeedRun {
+    /// Releases pulled.
+    pub events: u64,
+    /// Releases of a package some library ships.
+    pub matched: u64,
+    /// Versions checked, and those a run started for.
+    pub checked: u64,
+    pub started: u64,
+}
+
+/// The feeds of the registries, one line each.
+fn registered() -> Vec<Box<dyn Feed>> {
+    Vec::new()
+}
+
+/// Pulls `feed` from its stored place, checks the default version of each library that released,
+/// and only then stores the new place, so a pull that fails is read again. A failure keeps the
+/// place and is counted for [`run_each`]'s backoff. A dry run pulls and matches, and writes nothing.
+pub async fn run_feed(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedRun> {
+    let run = pull_and_check(feed, dry_run).await;
+    if run.is_err() && !dry_run {
+        counters::count(Counter::FeedFailure, 1).await;
+        if let Err(error) = store_failure(feed.name()).await {
+            laravel::report(error);
+        }
+    }
+    run
+}
+
+async fn pull_and_check(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedRun> {
+    let config = Catalogue::current();
+    let limits = Limits {
+        max_events: usize::try_from(config.feed_max_events).unwrap_or(usize::MAX),
+        max_bytes: config.feed_max_bytes,
+        max_seconds: config.feed_max_seconds,
+    };
+    let stored = stored_cursor(feed.name()).await?;
+    let (cursor, etag) = stored.map(|row| (row.cursor, row.etag)).unwrap_or_default();
+    if !dry_run {
+        counters::count(Counter::FeedPull, 1).await;
+    }
+    let pulled = feed.pull(cursor.as_deref(), etag.as_deref(), &limits).await?;
+
+    let mut matched = 0;
+    let mut summary = RunSummary::default();
+    for release in &pulled.releases {
+        let libraries = packages::libraries_for(release.registry, &release.name).await?;
+        matched += u64::from(!libraries.is_empty());
+        if !dry_run {
+            for library in libraries {
+                check(release, &library, &mut summary).await?;
+            }
+        }
+    }
+
+    if !dry_run {
+        for state in &pulled.states {
+            store_cursor(&state.feed, state.cursor.as_deref(), state.etag.as_deref()).await?;
+        }
+        store_cursor(feed.name(), Some(&pulled.cursor), pulled.etag.as_deref()).await?;
+    }
+    Ok(FeedRun {
+        events: pulled.releases.len() as u64,
+        matched,
+        checked: summary.checked,
+        started: summary.started,
+    })
+}
+
+/// Checks the library's default version unless the release was seen. A check that failed leaves it
+/// unseen, so that the registry naming it again retries.
+async fn check(release: &Release, library: &Library, summary: &mut RunSummary) -> laravel::Result<()> {
+    let name = packages::stored(release.registry, &release.name).into_owned();
+    let Some(mut package) = LibraryPackage::first_where(
+        LibraryPackage::library_id.eq(library.id)
+            & LibraryPackage::registry.eq(release.registry)
+            & LibraryPackage::name.eq(name),
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    if package.last_seen_version.as_deref() == Some(release.version.as_str()) {
+        return Ok(());
+    }
+    let Some(version) = LibraryVersion::query()
+        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+        .first()
+        .await?
+    else {
+        return Ok(());
+    };
+    counters::count(Counter::FeedEvent, 1).await;
+    let checked = refresh::check(&version, library, false).await?;
+    summary.add(checked);
+    if checked != Checked::Failed {
+        update!(package {
+            last_seen_version: Some(release.version.clone())
+        })
+        .await?;
+    }
+    Ok(())
+}
+
+async fn stored_cursor(feed: &str) -> laravel::Result<Option<FeedCursor>> {
+    FeedCursor::first_where(FeedCursor::feed.eq(feed)).await
+}
+
+async fn store_cursor(feed: &str, cursor: Option<&str>, etag: Option<&str>) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO feed_cursors (feed, cursor, etag, failures, updated_at)
+         VALUES ({feed}, {cursor}, {etag}, 0, {now})
+         ON CONFLICT (feed) DO UPDATE SET cursor = excluded.cursor, etag = excluded.etag,
+             failures = 0, updated_at = excluded.updated_at"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+async fn store_failure(feed: &str) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    db::query!(
+        "INSERT INTO feed_cursors (feed, failures, updated_at) VALUES ({feed}, 1, {now})
+         ON CONFLICT (feed) DO UPDATE SET failures = feed_cursors.failures + 1,
+             updated_at = excluded.updated_at"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// [`run_each`] over the registries' feeds.
+pub async fn run_all(dry_run: bool) -> laravel::Result<Vec<(String, laravel::Result<FeedRun>)>> {
+    run_each(&registered(), dry_run).await
+}
+
+/// [`run_feed`] for each of `feeds`, one failing never stopping the next. A feed that failed waits
+/// `CATALOGUE_FEED_MAX_SECONDS` doubled for each failure in a row, at most 32 times, and has no
+/// outcome meanwhile. With `CATALOGUE_FEEDS` off only a dry run runs: it shows what turning the
+/// feeds on would match.
+pub async fn run_each(
+    feeds: &[Box<dyn Feed>],
+    dry_run: bool,
+) -> laravel::Result<Vec<(String, laravel::Result<FeedRun>)>> {
+    let config = Catalogue::current();
+    let mut outcomes = Vec::new();
+    if !config.feeds && !dry_run {
+        return Ok(outcomes);
+    }
+    for feed in feeds {
+        if let Some(row) = stored_cursor(feed.name()).await?
+            && row.failures > 0
+        {
+            let wait = config.feed_max_seconds.saturating_mul(1 << row.failures.min(5));
+            if !refresh::is_due(
+                Some(row.updated_at),
+                laravel::now().timestamp(),
+                Duration::from_secs(wait),
+            ) {
+                continue;
+            }
+        }
+        outcomes.push((feed.name().to_owned(), run_feed(feed.as_ref(), dry_run).await));
+    }
+    Ok(outcomes)
+}

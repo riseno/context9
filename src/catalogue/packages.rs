@@ -21,7 +21,7 @@ pub fn pypi_name(name: &str) -> String {
 }
 
 /// The name as `library_packages` holds it.
-fn stored<'a>(registry: &str, name: &'a str) -> Cow<'a, str> {
+pub(crate) fn stored<'a>(registry: &str, name: &'a str) -> Cow<'a, str> {
     match registry {
         "pypi" => pypi_name(name).into(),
         _ => name.into(),
@@ -67,6 +67,9 @@ pub async fn libraries_for(registry: &str, name: &str) -> laravel::Result<Vec<Li
         .into_iter()
         .map(|package| package.library_id)
         .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
     let libraries = Library::query()
         .filter(Library::id.is_in(ids) & Library::state.eq(LibraryState::Active))
         .order_by(Library::id.asc())
