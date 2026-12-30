@@ -1,8 +1,7 @@
-//! The deploy files: the Laravel Cloud variables (`deploy/cloud.env.example`), the self-host
-//! stack (`deploy/compose.prod.yaml`, its env example and `deploy/gen-secrets.sh`) and the dev
-//! `compose.yaml`. The compose checks run on the YAML as written and, where docker is installed,
-//! on what `docker compose config` resolves it to. Also the CI workflow's toolchains and the Node
-//! pin that CI and Cloud build with.
+//! The deploy files: the self-host stack (`deploy/compose.prod.yaml`, its env example and
+//! `deploy/gen-secrets.sh`) and the dev `compose.yaml`. The compose checks run on the YAML as
+//! written and, where docker is installed, on what `docker compose config` resolves it to. Also
+//! the CI workflow's toolchains and the Node pin.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
@@ -13,7 +12,6 @@ use std::process::{Command, Output};
 use std::sync::OnceLock;
 
 use app::config::embeddings::Embeddings;
-use app::config::production;
 use laravel::config::Env;
 use laravel::testing::prelude::Application;
 use regex::Regex;
@@ -21,7 +19,6 @@ use serde_json::Value;
 
 const SELF_HOST: &str = "deploy/compose.prod.yaml";
 const SELF_HOST_ENV: &str = "deploy/.env.production.example";
-const CLOUD_ENV: &str = "deploy/cloud.env.example";
 const DEV: &str = "compose.yaml";
 const CI: &str = ".github/workflows/ci.yml";
 
@@ -157,53 +154,6 @@ fn app_on(variables: impl IntoIterator<Item = (String, String)>) -> Application 
     app::configure().replace_env(Env::from_iter(variables)).create()
 }
 
-/// `deploy/cloud.env.example`: the custom variables, the secrets it names (`# NAME=`), and the
-/// variables it says Cloud sets (`# Cloud sets: …`).
-struct CloudEnv {
-    variables: BTreeMap<String, String>,
-    secrets: BTreeSet<String>,
-    injected: Vec<String>,
-}
-
-fn cloud_env() -> CloudEnv {
-    let example = read(CLOUD_ENV);
-    let secret = Regex::new(r"^# ([A-Z][A-Z0-9_]*)=$").unwrap();
-    CloudEnv {
-        variables: assignments(&example),
-        secrets: example
-            .lines()
-            .filter_map(|line| Some(secret.captures(line)?[1].to_owned()))
-            .collect(),
-        injected: example
-            .lines()
-            .find_map(|line| line.strip_prefix("# Cloud sets: "))
-            .expect("a `# Cloud sets: ` line")
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect(),
-    }
-}
-
-impl CloudEnv {
-    /// The environment on Cloud: these variables, every secret set, and what Cloud injects.
-    fn app(&self) -> Application {
-        let injected = [
-            ("APP_KEY", "base64:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="),
-            ("APP_ENV", "production"),
-            ("APP_DEBUG", "false"),
-            ("APP_URL", "https://context9.example.com"),
-            (
-                "DATABASE_URL",
-                "postgres://context9:generated-secret@127.0.0.1:1/context9",
-            ),
-            ("LARAVEL_CLOUD", "1"),
-        ];
-        let secrets = self.secrets.iter().map(|name| (name.clone(), "s".repeat(40)));
-        let injected = injected.map(|(name, value)| (name.to_owned(), value.to_owned()));
-        app_on(self.variables.clone().into_iter().chain(secrets).chain(injected))
-    }
-}
-
 /// `rust-toolchain.toml` (minimal profile) wins over the toolchain action, so the job installs
 /// the components for that toolchain itself.
 #[test]
@@ -240,10 +190,9 @@ fn ci_runs_the_audit() {
     assert!(steps.iter().any(|step| step["run"] == "cargo audit"));
 }
 
-/// Cloud picks its own Node for a Rust application, so `engines` allows it;
-/// `.node-version` stays for development.
+/// `engines` allows the Node versions CI builds with; `.node-version` stays for development.
 #[test]
-fn node_pin_matches_what_cloud_honours() {
+fn node_pin_matches_ci() {
     for path in [".node-version", ".nvmrc"] {
         assert_eq!(read(path), "22\n", "{path}");
     }
@@ -441,7 +390,7 @@ fn no_secret_is_in_the_compose_file_or_the_examples() {
     let credentials = Regex::new(r"://[^/@\s:]+:([^@\s]*)@").unwrap();
     let long_run = Regex::new(r"[A-Za-z0-9]{20,}").unwrap();
 
-    for path in [SELF_HOST, SELF_HOST_ENV, CLOUD_ENV] {
+    for path in [SELF_HOST, SELF_HOST_ENV] {
         for (index, line) in read(path).lines().enumerate() {
             let at = format!("{path}:{}", index + 1);
             if let Some(found) = assignment.captures(line)
@@ -465,81 +414,6 @@ fn no_secret_is_in_the_compose_file_or_the_examples() {
             assert!(!line.to_ascii_lowercase().contains("password=password"), "{at}");
         }
     }
-}
-
-#[test]
-fn the_cloud_env_example_matches_config_check() {
-    let cloud = cloud_env();
-
-    let injected = [
-        "APP_KEY",
-        "APP_ENV",
-        "APP_DEBUG",
-        "APP_URL",
-        "DATABASE_URL",
-        "LARAVEL_CLOUD",
-        "LOG_CHANNEL",
-        "CACHE_STORE",
-    ];
-    assert_eq!(cloud.injected, injected);
-    let secrets = [
-        "ALERT_WEBHOOK_URL",
-        "BACKUP_GPG_PUBLIC_KEY",
-        "BACKUP_S3_ACCESS_KEY_ID",
-        "BACKUP_S3_SECRET_ACCESS_KEY",
-        "EMBEDDINGS_API_KEY",
-        "GITHUB_CLIENT_ID",
-        "GITHUB_CLIENT_SECRET",
-        "GITHUB_TOKEN",
-        "INGEST_ADMIN_TOKEN",
-        "INGEST_WEBHOOK_SECRET",
-    ];
-    assert_eq!(cloud.secrets, secrets.map(str::to_owned).into());
-    for name in cloud.variables.keys().chain(&cloud.secrets) {
-        assert!(!cloud.injected.contains(name), "`{name}` is Cloud's to set");
-    }
-    // The hosted profile trusts Cloud's proxy and answers `/metrics` with 404.
-    for name in ["TRUSTED_PROXIES", "METRICS_TOKEN"] {
-        assert!(
-            !cloud.variables.contains_key(name) && !cloud.secrets.contains(name),
-            "`{name}` is set"
-        );
-    }
-    for (name, value) in [
-        ("SESSION_DRIVER", "database"),
-        ("SESSION_ENCRYPT", "true"),
-        ("QUEUE_CONNECTION", "database"),
-        ("OPERATOR_GITHUB_IDS", ""),
-        // Off until the client-IP check passes.
-        ("ONDEMAND_ENABLED", "false"),
-        ("QUERY_EMBED_TOKENS_PER_DAY", "2000000"),
-        ("DOCS_SITE_THIN_FILES", "8"),
-        ("DOCS_SITE_THIN_BYTES", "60000"),
-        ("DOCS_SITE_MAX_PAGES", "120"),
-    ] {
-        assert_eq!(cloud.variables.get(name).map(String::as_str), Some(value), "{name}");
-    }
-
-    assert_eq!(production::problems(cloud.app().config()), Vec::<String>::new());
-    assert_eq!(production::unfinished(cloud.app().config()), Vec::<String>::new());
-}
-
-#[test]
-fn the_hosted_profile_is_openrouter_qwen_1024() {
-    let cloud = cloud_env();
-    let app = cloud.app();
-    let embeddings = app.config().section::<Embeddings>();
-
-    assert_eq!(embeddings.url, "https://openrouter.ai/api/v1");
-    assert_eq!(embeddings.query_url, "");
-    assert_eq!(embeddings.model, "qwen/qwen3-embedding-8b");
-    assert_eq!((embeddings.dimensions, embeddings.request_dimensions), (1024, 1024));
-    assert_eq!(
-        (embeddings.document_prefix.as_str(), embeddings.query_prefix.as_str()),
-        ("search_document: ", "search_query: ")
-    );
-    assert_eq!(embeddings.query_timeout_seconds, 5);
-    assert!(cloud.secrets.contains("EMBEDDINGS_API_KEY"));
 }
 
 #[test]
@@ -571,23 +445,6 @@ fn the_self_host_profile_is_ollama_nomic() {
     assert_eq!((embeddings.dimensions, embeddings.request_dimensions), (768, 0));
     assert_eq!(embeddings.document_prefix, "search_document: ");
     assert_eq!(embeddings.query_prefix, "search_query: ");
-}
-
-/// The latency probe is pointed at production by the deployer: it only reads.
-#[test]
-fn latency_probe_reads_only() {
-    let script = read("scripts/latency-probe.sh");
-    for forbidden in ["POST", "PUT", "DELETE", "-X"] {
-        assert!(
-            !script.contains(forbidden),
-            "scripts/latency-probe.sh has `{forbidden}`"
-        );
-    }
-    // curl sends `--data*` as a body unless `-G` puts it in the URL.
-    assert!(script.contains(" -G "), "the probe's curl has no -G");
-    let rest = script.replace("--data-urlencode", "").replace("mktemp -d", "");
-    let body = Regex::new(r#"--data|--request|\s-[A-Za-z]*d[\s'"@=]"#).unwrap();
-    assert_eq!(body.find(&rest).map(|found| found.as_str()), None);
 }
 
 fn gen_secrets(out: &Path) -> Output {
@@ -649,36 +506,4 @@ fn gen_secrets_writes_a_private_file_once() {
     let again = gen_secrets(&out);
     assert!(!again.status.success(), "a second run overwrote the file");
     assert_eq!(std::fs::read_to_string(&out).unwrap(), written);
-}
-
-#[test]
-fn hostile_check_1_allows_for_the_time_it_took() {
-    let bash = |script: &str| {
-        Command::new("bash")
-            .args([
-                "-c",
-                &format!("HOSTILE_SOURCE_ONLY=1; source deploy/hostile.sh; {script}"),
-            ])
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
-            .expect("bash")
-    };
-    let printed = |script: &str| String::from_utf8_lossy(&bash(script).stdout).trim().to_owned();
-
-    assert_eq!(printed("allowance 7 60"), "7");
-    assert_eq!(printed("allowance 0 60"), "0");
-    assert_eq!(printed("allowance 7"), "7");
-    assert_eq!(printed("allowance 1 90"), "2", "rounds up");
-
-    // The first production boot: 20 answered in under 8 s, the counter down to 46.
-    assert!(bash("counted_down 20 46 8").status.success());
-    assert!(
-        !bash("counted_down 20 59 8").status.success(),
-        "a counter that never moved"
-    );
-    assert!(
-        !bash("counted_down 20 59 30").status.success(),
-        "never moved, on a slow run"
-    );
-    assert!(!bash("counted_down 0 60 8").status.success(), "nothing answered");
 }

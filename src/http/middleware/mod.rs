@@ -93,8 +93,3 @@ pub async fn access_log(request: Request, next: Next) -> Response {
     );
     response
 }
-
-#[middleware]
-pub async fn example_middleware(request: Request, next: Next) -> Response {
-    next.run(request).await
-}

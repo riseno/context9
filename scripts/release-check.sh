@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Whether this checkout can be released as <tag>: `ok <tag>`, or one `STOP:` line and exit 1.
-#   RELEASE_ALLOW_BRANCH=1  HEAD need not be on main (the rehearsal)
+#   RELEASE_ALLOW_BRANCH=1  HEAD need not be on main (a dry run)
 #   RELEASE_TAG_PUSHED=1    the tag was pushed already (the workflow): it must be at HEAD
 set -euo pipefail
 

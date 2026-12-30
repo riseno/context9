@@ -14,7 +14,7 @@ pub struct Seed {
     #[env("SEED_FILE", default = "")]
     pub file: String,
     /// `library:seed` stops adding after this many minutes and returns within 3 more; 0 for no
-    /// limit. Laravel Cloud's Commands tab stops a command after 30.
+    /// limit.
     #[env("SEED_MAX_MINUTES", default = 25)]
     pub max_minutes: u64,
     /// `library:seed` adds nothing while the database holds this many bytes or more; 0 for no

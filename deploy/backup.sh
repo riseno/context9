@@ -1,7 +1,7 @@
 #!/bin/sh
 # An encrypted dump of the database, put in an S3-compatible bucket (Cloudflare R2, Backblaze B2,
 # MinIO). `context9-server backup:run` runs this file with `sh -c`; run by hand it does the same.
-# Needs only what Laravel Cloud's Rust image has: pg_dump (not older than the server), gpg, curl.
+# Needs only pg_dump (not older than the server), gpg, curl.
 #
 # Reads DATABASE_URL and BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID,
 # BACKUP_S3_SECRET_ACCESS_KEY, BACKUP_GPG_PUBLIC_KEY (armoured) and, optionally, BACKUP_S3_REGION
