@@ -1,3 +1,4 @@
+mod catalogue;
 mod eval;
 mod feedback;
 mod library;

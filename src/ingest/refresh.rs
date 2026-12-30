@@ -9,8 +9,10 @@ use context9_parser::clean;
 use laravel::db;
 use laravel::model::update;
 use laravel::time::{Dates, SignedDuration, Timestamp, ToSpan};
+use laravel::workflow::Started;
 use serde::Serialize;
 
+use crate::catalogue::counters::{self, Counter};
 use crate::config::refresh::Refresh;
 use crate::ingest::git;
 use crate::models::{Library, LibraryKind, LibraryVersion};
@@ -91,20 +93,23 @@ pub fn is_due(checked_at: Option<Timestamp>, now: Timestamp, interval: Duration)
 /// counts failures in a row for the backoff: failed checks here, failed runs in `pipeline::fail`.
 pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> laravel::Result<Checked> {
     let checked = match library.kind {
-        LibraryKind::Git if !force => match git::resolve_ref(&library.repo_url, version.git_ref.as_deref()).await {
-            Err(error) => {
-                laravel::report(CheckFailed {
-                    slug: library.slug.clone(),
-                    label: version.label.clone(),
-                    reason: clean(&error.to_string(), 300)
-                        .unwrap_or_default()
-                        .replace(char::is_control, ""),
-                });
-                Checked::Failed
+        LibraryKind::Git if !force => {
+            counters::count(Counter::RemoteCheck, 1).await;
+            match git::resolve_ref(&library.repo_url, version.git_ref.as_deref()).await {
+                Err(error) => {
+                    laravel::report(CheckFailed {
+                        slug: library.slug.clone(),
+                        label: version.label.clone(),
+                        reason: clean(&error.to_string(), 300)
+                            .unwrap_or_default()
+                            .replace(char::is_control, ""),
+                    });
+                    Checked::Failed
+                }
+                Ok((sha, _)) if version.commit_sha.as_deref() == Some(sha.as_str()) => Checked::Unchanged,
+                Ok(_) => start(version.id, library, false).await?,
             }
-            Ok((sha, _)) if version.commit_sha.as_deref() == Some(sha.as_str()) => Checked::Unchanged,
-            Ok(_) => start(version.id, library, false).await?,
-        },
+        }
         _ => start(version.id, library, force).await?,
     };
     let mut version = LibraryVersion::find_or_fail(version.id).await?;
@@ -139,7 +144,9 @@ async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Resu
         true => IndexLibraryVersion::forced(version_id),
         false => IndexLibraryVersion::new(version_id),
     };
-    run.start_once(library.origin).await?;
+    if !matches!(run.start_once(library.origin).await?, Started::Existing(_)) {
+        counters::count(Counter::RefreshRun, 1).await;
+    }
     Ok(Checked::Started)
 }
 

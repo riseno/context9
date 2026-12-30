@@ -7,6 +7,7 @@ use laravel::task;
 use laravel::time::Timestamp;
 use serde_json::Value;
 
+use crate::catalogue::counters::{self, Counter};
 use crate::config::ingest::Ingest;
 use crate::config::ondemand::OnDemand;
 use crate::ingest::{license, net};
@@ -189,6 +190,9 @@ pub async fn github_api(url: &str) -> laravel::Result<Option<Value>> {
 
 async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
     let token = OnDemand::current().github_token;
+    if ask == Ask::Serve {
+        counters::count(Counter::GithubApi, 1).await;
+    }
     if token.is_empty() {
         return Ok(Answer::Found(match net::fetch_optional(url, MAX_BYTES).await? {
             Some(page) => Some(serde_json::from_slice(&page.body)?),
