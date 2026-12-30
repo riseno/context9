@@ -1,0 +1,52 @@
+[
+  {
+    "name": "boto3",
+    "repository_url": "https://github.com/boto/boto3",
+    "homepage": "https://github.com/boto/boto3"
+  },
+  {
+    "name": "packaging",
+    "repository_url": "https://github.com/pypa/packaging",
+    "homepage": null
+  },
+  {
+    "name": "typing-extensions",
+    "repository_url": "https://github.com/python/typing_extensions",
+    "homepage": "https://github.com/python/typing_extensions"
+  },
+  {
+    "name": "idna",
+    "repository_url": "https://github.com/kjd/idna",
+    "homepage": null
+  },
+  {
+    "name": "certifi",
+    "repository_url": "https://github.com/certifi/python-certifi",
+    "homepage": "https://github.com/certifi/python-certifi"
+  },
+  {
+    "name": "urllib3",
+    "repository_url": "https://github.com/urllib3/urllib3",
+    "homepage": null
+  },
+  {
+    "name": "charset-normalizer",
+    "repository_url": "https://github.com/jawah/charset_normalizer",
+    "homepage": null
+  },
+  {
+    "name": "cryptography",
+    "repository_url": "https://github.com/pyca/cryptography",
+    "homepage": null
+  },
+  {
+    "name": "pyyaml",
+    "repository_url": "https://github.com/yaml/pyyaml",
+    "homepage": "https://pyyaml.org/"
+  },
+  {
+    "name": "requests",
+    "repository_url": "https://github.com/psf/requests",
+    "homepage": null
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "semver",
+    "repository_url": "https://github.com/npm/node-semver",
+    "homepage": "https://github.com/npm/node-semver#readme"
+  },
+  {
+    "name": "minimatch",
+    "repository_url": "https://github.com/isaacs/minimatch",
+    "homepage": "https://github.com/isaacs/minimatch#readme"
+  },
+  {
+    "name": "debug",
+    "repository_url": "https://github.com/debug-js/debug",
+    "homepage": "https://github.com/debug-js/debug#readme"
+  },
+  {
+    "name": "ansi-styles",
+    "repository_url": "https://github.com/chalk/ansi-styles",
+    "homepage": "https://github.com/chalk/ansi-styles#readme"
+  },
+  {
+    "name": "brace-expansion",
+    "repository_url": "https://github.com/juliangruber/brace-expansion",
+    "homepage": "https://github.com/juliangruber/brace-expansion#readme"
+  },
+  {
+    "name": "lru-cache",
+    "repository_url": "https://github.com/isaacs/node-lru-cache",
+    "homepage": "https://github.com/isaacs/node-lru-cache#readme"
+  },
+  {
+    "name": "commander",
+    "repository_url": "https://github.com/tj/commander.js",
+    "homepage": "https://github.com/tj/commander.js#readme"
+  },
+  {
+    "name": "ms",
+    "repository_url": "https://github.com/vercel/ms",
+    "homepage": "https://github.com/vercel/ms#readme"
+  },
+  {
+    "name": "picomatch",
+    "repository_url": "https://github.com/micromatch/picomatch",
+    "homepage": "https://github.com/micromatch/picomatch"
+  },
+  {
+    "name": "string-width",
+    "repository_url": "https://github.com/sindresorhus/string-width",
+    "homepage": "https://github.com/sindresorhus/string-width#readme"
+  }
+]

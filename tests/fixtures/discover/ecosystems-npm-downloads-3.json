@@ -1,0 +1,52 @@
+[
+  {
+    "name": "@typescript-eslint/visitor-keys",
+    "repository_url": "https://github.com/typescript-eslint/typescript-eslint",
+    "homepage": "https://typescript-eslint.io"
+  },
+  {
+    "name": "@vitest/spy",
+    "repository_url": "https://github.com/vitest-dev/vitest",
+    "homepage": "https://vitest.dev/api/mock"
+  },
+  {
+    "name": "finalhandler",
+    "repository_url": "https://github.com/pillarjs/finalhandler",
+    "homepage": "https://github.com/pillarjs/finalhandler#readme"
+  },
+  {
+    "name": "lightningcss-linux-x64-gnu",
+    "repository_url": "https://github.com/parcel-bundler/lightningcss",
+    "homepage": "https://github.com/parcel-bundler/lightningcss#readme"
+  },
+  {
+    "name": "content-disposition",
+    "repository_url": "https://github.com/jshttp/content-disposition",
+    "homepage": "https://github.com/jshttp/content-disposition#readme"
+  },
+  {
+    "name": "type-is",
+    "repository_url": "https://github.com/jshttp/type-is",
+    "homepage": "https://github.com/jshttp/type-is#readme"
+  },
+  {
+    "name": "depd",
+    "repository_url": "https://github.com/dougwilson/nodejs-depd",
+    "homepage": "https://github.com/dougwilson/nodejs-depd#readme"
+  },
+  {
+    "name": "@typescript-eslint/typescript-estree",
+    "repository_url": "https://github.com/typescript-eslint/typescript-eslint",
+    "homepage": "https://typescript-eslint.io/packages/typescript-estree/"
+  },
+  {
+    "name": "on-finished",
+    "repository_url": "https://github.com/jshttp/on-finished",
+    "homepage": "https://github.com/jshttp/on-finished#readme"
+  },
+  {
+    "name": "keyv",
+    "repository_url": "https://github.com/jaredwray/keyv",
+    "homepage": "https://github.com/jaredwray/keyv"
+  }
+]

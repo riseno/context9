@@ -1,0 +1,52 @@
+[
+  {
+    "name": "laravel/pint",
+    "repository_url": "https://github.com/laravel/pint",
+    "homepage": "https://laravel.com"
+  },
+  {
+    "name": "intervention/image",
+    "repository_url": "https://github.com/Intervention/image",
+    "homepage": "https://image.intervention.io"
+  },
+  {
+    "name": "symfony/security-core",
+    "repository_url": "https://github.com/symfony/security-core",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "myclabs/php-enum",
+    "repository_url": "https://github.com/myclabs/php-enum",
+    "homepage": "https://github.com/myclabs/php-enum"
+  },
+  {
+    "name": "symfony/intl",
+    "repository_url": "https://github.com/symfony/intl",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "doctrine/migrations",
+    "repository_url": "https://github.com/doctrine/migrations",
+    "homepage": "https://www.doctrine-project.org/projects/migrations.html"
+  },
+  {
+    "name": "symfony/twig-bundle",
+    "repository_url": "https://github.com/symfony/twig-bundle",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "google/apiclient",
+    "repository_url": "https://github.com/googleapis/google-api-php-client",
+    "homepage": "http://developers.google.com/api-client-library/php"
+  },
+  {
+    "name": "lcobucci/clock",
+    "repository_url": "https://github.com/lcobucci/clock",
+    "homepage": ""
+  },
+  {
+    "name": "dasprid/enum",
+    "repository_url": "https://github.com/DASPRiD/Enum",
+    "homepage": ""
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "glam",
+    "repository_url": "https://github.com/bitshifter/glam-rs",
+    "homepage": null
+  },
+  {
+    "name": "indoc",
+    "repository_url": "https://github.com/dtolnay/indoc",
+    "homepage": null
+  },
+  {
+    "name": "redis",
+    "repository_url": "https://github.com/redis-rs/redis-rs",
+    "homepage": null
+  },
+  {
+    "name": "chacha20poly1305",
+    "repository_url": "https://github.com/RustCrypto/AEADs",
+    "homepage": "https://github.com/RustCrypto/AEADs/tree/master/chacha20poly1305"
+  },
+  {
+    "name": "crossbeam",
+    "repository_url": "https://github.com/crossbeam-rs/crossbeam",
+    "homepage": "https://github.com/crossbeam-rs/crossbeam"
+  },
+  {
+    "name": "quickcheck",
+    "repository_url": "https://github.com/BurntSushi/quickcheck",
+    "homepage": "https://github.com/BurntSushi/quickcheck"
+  },
+  {
+    "name": "encoding_rs",
+    "repository_url": "https://github.com/hsivonen/encoding_rs",
+    "homepage": "https://docs.rs/encoding_rs/"
+  },
+  {
+    "name": "miette",
+    "repository_url": "https://github.com/zkat/miette",
+    "homepage": null
+  },
+  {
+    "name": "rustls-pemfile",
+    "repository_url": "https://github.com/rustls/pemfile",
+    "homepage": "https://github.com/rustls/pemfile"
+  },
+  {
+    "name": "petgraph",
+    "repository_url": "https://github.com/petgraph/petgraph",
+    "homepage": null
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "symfony/polyfill-mbstring",
+    "repository_url": "https://github.com/symfony/polyfill-mbstring",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "psr/log",
+    "repository_url": "https://github.com/php-fig/log",
+    "homepage": "https://github.com/php-fig/log"
+  },
+  {
+    "name": "symfony/console",
+    "repository_url": "https://github.com/symfony/console",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "psr/http-message",
+    "repository_url": "https://github.com/php-fig/http-message",
+    "homepage": "https://github.com/php-fig/http-message"
+  },
+  {
+    "name": "guzzlehttp/psr7",
+    "repository_url": "https://github.com/guzzle/psr7",
+    "homepage": ""
+  },
+  {
+    "name": "psr/container",
+    "repository_url": "https://github.com/php-fig/container",
+    "homepage": "https://github.com/php-fig/container"
+  },
+  {
+    "name": "symfony/finder",
+    "repository_url": "https://github.com/symfony/finder",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "guzzlehttp/guzzle",
+    "repository_url": "https://github.com/guzzle/guzzle",
+    "homepage": ""
+  },
+  {
+    "name": "symfony/polyfill-ctype",
+    "repository_url": "https://github.com/symfony/polyfill-ctype",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "symfony/event-dispatcher",
+    "repository_url": "https://github.com/symfony/event-dispatcher",
+    "homepage": "https://symfony.com"
+  }
+]

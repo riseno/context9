@@ -1,0 +1,52 @@
+[
+  {
+    "name": "zipp",
+    "repository_url": "https://github.com/jaraco/zipp",
+    "homepage": null
+  },
+  {
+    "name": "et-xmlfile",
+    "repository_url": null,
+    "homepage": "https://foss.heptapod.net/openpyxl/et_xmlfile"
+  },
+  {
+    "name": "grpcio-status",
+    "repository_url": "https://github.com/grpc/grpc",
+    "homepage": "https://grpc.io"
+  },
+  {
+    "name": "docstring-parser",
+    "repository_url": "https://github.com/rr-/docstring_parser",
+    "homepage": null
+  },
+  {
+    "name": "grpcio",
+    "repository_url": "https://github.com/grpc/grpc",
+    "homepage": "https://grpc.io"
+  },
+  {
+    "name": "importlib-metadata",
+    "repository_url": "https://github.com/python/importlib_metadata",
+    "homepage": null
+  },
+  {
+    "name": "wheel",
+    "repository_url": "https://github.com/pypa/wheel",
+    "homepage": null
+  },
+  {
+    "name": "coverage",
+    "repository_url": "https://github.com/coveragepy/coveragepy",
+    "homepage": "https://github.com/coveragepy/coveragepy"
+  },
+  {
+    "name": "dnspython",
+    "repository_url": "https://github.com/rthalley/dnspython",
+    "homepage": null
+  },
+  {
+    "name": "opentelemetry-semantic-conventions",
+    "repository_url": "https://github.com/open-telemetry/opentelemetry-python",
+    "homepage": "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-semantic-conventions"
+  }
+]

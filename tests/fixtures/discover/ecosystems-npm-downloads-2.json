@@ -1,0 +1,52 @@
+[
+  {
+    "name": "es-module-lexer",
+    "repository_url": "https://github.com/guybedford/es-module-lexer",
+    "homepage": "https://github.com/guybedford/es-module-lexer#readme"
+  },
+  {
+    "name": "negotiator",
+    "repository_url": "https://github.com/jshttp/negotiator",
+    "homepage": "https://github.com/jshttp/negotiator#readme"
+  },
+  {
+    "name": "fast-deep-equal",
+    "repository_url": "https://github.com/epoberezkin/fast-deep-equal",
+    "homepage": "https://github.com/epoberezkin/fast-deep-equal#readme"
+  },
+  {
+    "name": "@babel/runtime",
+    "repository_url": "https://github.com/babel/babel",
+    "homepage": "https://babel.dev/docs/en/next/babel-runtime"
+  },
+  {
+    "name": "graceful-fs",
+    "repository_url": "https://github.com/isaacs/node-graceful-fs",
+    "homepage": "https://github.com/isaacs/node-graceful-fs#readme"
+  },
+  {
+    "name": "fdir",
+    "repository_url": "https://github.com/thecodrr/fdir",
+    "homepage": "https://github.com/thecodrr/fdir#readme"
+  },
+  {
+    "name": "estree-walker",
+    "repository_url": "https://github.com/Rich-Harris/estree-walker",
+    "homepage": "https://github.com/Rich-Harris/estree-walker#readme"
+  },
+  {
+    "name": "es-errors",
+    "repository_url": "https://github.com/ljharb/es-errors",
+    "homepage": "https://github.com/ljharb/es-errors#readme"
+  },
+  {
+    "name": "pretty-format",
+    "repository_url": "https://github.com/jestjs/jest",
+    "homepage": "https://github.com/jestjs/jest#readme"
+  },
+  {
+    "name": "inherits",
+    "repository_url": "https://github.com/isaacs/inherits",
+    "homepage": "https://github.com/isaacs/inherits#readme"
+  }
+]

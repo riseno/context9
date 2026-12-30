@@ -1,0 +1,52 @@
+[
+  {
+    "name": "serde",
+    "repository_url": "https://github.com/serde-rs/serde",
+    "homepage": "https://serde.rs"
+  },
+  {
+    "name": "serde_json",
+    "repository_url": "https://github.com/serde-rs/json",
+    "homepage": null
+  },
+  {
+    "name": "tokio",
+    "repository_url": "https://github.com/tokio-rs/tokio",
+    "homepage": "https://tokio.rs"
+  },
+  {
+    "name": "thiserror",
+    "repository_url": "https://github.com/dtolnay/thiserror",
+    "homepage": null
+  },
+  {
+    "name": "anyhow",
+    "repository_url": "https://github.com/dtolnay/anyhow",
+    "homepage": null
+  },
+  {
+    "name": "clap",
+    "repository_url": "https://github.com/clap-rs/clap",
+    "homepage": null
+  },
+  {
+    "name": "tracing",
+    "repository_url": "https://github.com/tokio-rs/tracing",
+    "homepage": "https://tokio.rs"
+  },
+  {
+    "name": "tempfile",
+    "repository_url": "https://github.com/Stebalien/tempfile",
+    "homepage": "https://stebalien.com/projects/tempfile-rs/"
+  },
+  {
+    "name": "chrono",
+    "repository_url": "https://github.com/chronotope/chrono",
+    "homepage": "https://github.com/chronotope/chrono"
+  },
+  {
+    "name": "rand",
+    "repository_url": "https://github.com/rust-random/rand",
+    "homepage": "https://rust-random.github.io/book"
+  }
+]

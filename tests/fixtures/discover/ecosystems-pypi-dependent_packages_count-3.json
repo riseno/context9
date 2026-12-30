@@ -1,0 +1,52 @@
+[
+  {
+    "name": "discordautochat",
+    "repository_url": "https://github.com/rizkychi/discordautochat",
+    "homepage": "https://github.com/rizkychi/discordautochat"
+  },
+  {
+    "name": "discorudo",
+    "repository_url": "https://github.com/rizkychi/discorudo",
+    "homepage": "https://github.com/rizkychi/discorudo"
+  },
+  {
+    "name": "paramiko",
+    "repository_url": "https://github.com/paramiko/paramiko",
+    "homepage": null
+  },
+  {
+    "name": "tomlkit",
+    "repository_url": "https://github.com/python-poetry/tomlkit",
+    "homepage": "https://github.com/python-poetry/tomlkit"
+  },
+  {
+    "name": "mock",
+    "repository_url": "https://github.com/testing-cabal/mock",
+    "homepage": "http://mock.readthedocs.org/en/latest/"
+  },
+  {
+    "name": "msgpack",
+    "repository_url": "https://github.com/msgpack/msgpack-python",
+    "homepage": "https://msgpack.org/"
+  },
+  {
+    "name": "tokenizers",
+    "repository_url": "https://github.com/huggingface/tokenizers",
+    "homepage": "https://github.com/huggingface/tokenizers"
+  },
+  {
+    "name": "requests-toolbelt",
+    "repository_url": "https://github.com/requests/toolbelt",
+    "homepage": "https://toolbelt.readthedocs.io/"
+  },
+  {
+    "name": "nbformat",
+    "repository_url": "https://github.com/jupyter/nbformat",
+    "homepage": "https://jupyter.org"
+  },
+  {
+    "name": "termcolor",
+    "repository_url": "https://github.com/termcolor/termcolor",
+    "homepage": "https://github.com/termcolor/termcolor"
+  }
+]

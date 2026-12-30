@@ -1,0 +1,52 @@
+[
+  {
+    "name": "pyopenssl",
+    "repository_url": "https://github.com/pyca/pyopenssl",
+    "homepage": "https://pyopenssl.org/"
+  },
+  {
+    "name": "griffelib",
+    "repository_url": "https://github.com/mkdocstrings/griffe",
+    "homepage": "https://mkdocstrings.github.io/griffe"
+  },
+  {
+    "name": "mpmath",
+    "repository_url": "https://github.com/mpmath/mpmath",
+    "homepage": "https://mpmath.org/"
+  },
+  {
+    "name": "pymupdf",
+    "repository_url": "https://github.com/pymupdf/pymupdf",
+    "homepage": null
+  },
+  {
+    "name": "langchain",
+    "repository_url": "https://github.com/langchain-ai/langchain",
+    "homepage": "https://docs.langchain.com/"
+  },
+  {
+    "name": "chardet",
+    "repository_url": "https://github.com/chardet/chardet",
+    "homepage": "https://github.com/chardet/chardet"
+  },
+  {
+    "name": "bcrypt",
+    "repository_url": "https://github.com/pyca/bcrypt",
+    "homepage": null
+  },
+  {
+    "name": "prometheus-client",
+    "repository_url": "https://github.com/prometheus/client_python",
+    "homepage": "https://github.com/prometheus/client_python"
+  },
+  {
+    "name": "mcp-types",
+    "repository_url": "https://github.com/modelcontextprotocol/python-sdk",
+    "homepage": "https://modelcontextprotocol.io"
+  },
+  {
+    "name": "librt",
+    "repository_url": "https://github.com/mypyc/librt",
+    "homepage": "https://github.com/mypyc/librt"
+  }
+]

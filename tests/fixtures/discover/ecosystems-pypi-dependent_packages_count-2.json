@@ -1,0 +1,52 @@
+[
+  {
+    "name": "toml",
+    "repository_url": "https://github.com/uiri/toml",
+    "homepage": "https://github.com/uiri/toml"
+  },
+  {
+    "name": "tenacity",
+    "repository_url": "https://github.com/jd/tenacity",
+    "homepage": "https://github.com/jd/tenacity"
+  },
+  {
+    "name": "textual",
+    "repository_url": "https://github.com/Textualize/textual",
+    "homepage": "https://github.com/Textualize/textual"
+  },
+  {
+    "name": "langchain",
+    "repository_url": "https://github.com/langchain-ai/langchain",
+    "homepage": "https://docs.langchain.com/"
+  },
+  {
+    "name": "attrs",
+    "repository_url": "https://github.com/python-attrs/attrs",
+    "homepage": null
+  },
+  {
+    "name": "idna",
+    "repository_url": "https://github.com/kjd/idna",
+    "homepage": null
+  },
+  {
+    "name": "opentelemetry-api",
+    "repository_url": "https://github.com/open-telemetry/opentelemetry-python",
+    "homepage": "https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api"
+  },
+  {
+    "name": "psycopg2-binary",
+    "repository_url": "https://github.com/psycopg/psycopg2",
+    "homepage": "https://psycopg.org/"
+  },
+  {
+    "name": "scikit-image",
+    "repository_url": "https://github.com/scikit-image/scikit-image",
+    "homepage": null
+  },
+  {
+    "name": "types-pyyaml",
+    "repository_url": "https://github.com/python/typeshed",
+    "homepage": "https://github.com/python/typeshed"
+  }
+]

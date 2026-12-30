@@ -1,0 +1,52 @@
+[
+  {
+    "name": "httpdate",
+    "repository_url": "https://github.com/pyfisch/httpdate",
+    "homepage": null
+  },
+  {
+    "name": "sha1",
+    "repository_url": "https://github.com/RustCrypto/hashes",
+    "homepage": null
+  },
+  {
+    "name": "rustls-pki-types",
+    "repository_url": "https://github.com/rustls/pki-types",
+    "homepage": "https://github.com/rustls/pki-types"
+  },
+  {
+    "name": "cfg_aliases",
+    "repository_url": "https://github.com/katharostech/cfg_aliases",
+    "homepage": "https://github.com/katharostech/cfg_aliases"
+  },
+  {
+    "name": "const-oid",
+    "repository_url": "https://github.com/RustCrypto/formats",
+    "homepage": "https://github.com/RustCrypto/formats/tree/master/const-oid"
+  },
+  {
+    "name": "idna_adapter",
+    "repository_url": "https://github.com/hsivonen/idna_adapter",
+    "homepage": "https://docs.rs/crate/idna_adapter/latest"
+  },
+  {
+    "name": "jobserver",
+    "repository_url": "https://github.com/rust-lang/jobserver-rs",
+    "homepage": "https://github.com/rust-lang/jobserver-rs"
+  },
+  {
+    "name": "siphasher",
+    "repository_url": "https://github.com/jedisct1/rust-siphash",
+    "homepage": null
+  },
+  {
+    "name": "tinyvec_macros",
+    "repository_url": "https://github.com/Soveu/tinyvec_macros",
+    "homepage": null
+  },
+  {
+    "name": "glob",
+    "repository_url": "https://github.com/rust-lang/glob",
+    "homepage": "https://github.com/rust-lang/glob"
+  }
+]
