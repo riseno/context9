@@ -143,7 +143,7 @@ async fn send(texts: &[String], input: Input) -> laravel::Result<(Vec<Vector>, u
     if retry.is_zero() {
         return Err(error);
     }
-    warn_failed(&error, "asking once more");
+    tracing::debug!(kind = error.type_name(), "the query embedding failed; asking once more");
     send_within(texts, input, retry).await
 }
 
