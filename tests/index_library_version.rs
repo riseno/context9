@@ -335,6 +335,37 @@ async fn mdx_and_notebooks_are_indexed(app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
+#[laravel::test]
+async fn include_markers_carry_the_real_code(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[
+        (
+            "docs/en/docs/first.md",
+            "# First steps\n\nCreate the app and run it with the server.\n\n{* ../../../docs_src/first/app.py hl[3] *}\n\n{* ../../../docs_src/gone.py *}\n\nThen call it:\n\n```python\n--8<-- \"docs_src/first/call.py\"\n```\n\n--8<-- \"docs_src/gone.md\"\n",
+        ),
+        ("docs_src/first/app.py", "app = FastAPI()  # the real app\n"),
+        ("docs_src/first/call.py", "client.get('/')  # the real call\n"),
+    ]);
+
+    let (version, _) = index_and_get_run(&app, &repo).await?;
+
+    let snippets = Snippet::query()
+        .filter(Snippet::library_version_id.eq(version.id))
+        .get()
+        .await?;
+    let text: String = snippets
+        .iter()
+        .map(|snippet| format!("{}\n{}\n", snippet.code.as_deref().unwrap_or_default(), snippet.content))
+        .collect();
+    assert!(text.contains("app = FastAPI()  # the real app"), "{text}");
+    assert!(text.contains("client.get('/')  # the real call"), "{text}");
+    assert!(
+        !text.contains("{*") && !text.contains("--8<--") && !text.contains("gone"),
+        "{text}"
+    );
+    Ok(())
+}
+
 async fn index_and_get_run(app: &Application, repo: &Repo) -> laravel::Result<(LibraryVersion, IndexRun)> {
     let version = version_for(&repo.url()).await?;
     app.workflow(IndexLibraryVersion::new(version.id))

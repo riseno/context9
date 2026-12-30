@@ -70,7 +70,7 @@ pub async fn select_libraries(filter: Filter<'_>) -> laravel::Result<Vec<Selecte
 }
 
 /// Active libraries with a served default version whose title or slug resembles `library_name`:
-/// first the ones whose ID the name is (`name::names_id`), then the ones whose title it is, as a
+/// first the library whose whole ID the name is (`name::is_id`), then the ones whose ID holds the name (`name::names_id`), then the ones whose title it is, as a
 /// title is its owner's text and must not outrank the library of that name; within each, operator
 /// libraries before on-demand ones, then by trust score, then by how much the title or slug
 /// resembles the name. Stars count only through the trust score.
@@ -84,12 +84,14 @@ pub async fn resolve_libraries(library_name: &str, _query: &str, limit: i64) -> 
     let mut ranked: Vec<_> = selected
         .into_iter()
         .map(|selected| {
-            let tier = if name::names_id(library_name, &selected.result.id) {
+            let tier = if name::is_id(library_name, &selected.result.id) {
                 0
-            } else if name::is_match(library_name, &selected.result.title, &selected.result.id) {
+            } else if name::names_id(library_name, &selected.result.id) {
                 1
-            } else {
+            } else if name::is_match(library_name, &selected.result.title, &selected.result.id) {
                 2
+            } else {
+                3
             };
             ((tier, selected.origin == LibraryOrigin::OnDemand), selected)
         })

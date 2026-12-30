@@ -53,6 +53,28 @@ async fn on_demand_mit_repo_indexes(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
+/// GitHub reports pgvector's licence as `NOASSERTION`: its file says PostgreSQL, which is OSI
+/// approved, for libraries an operator added and for on-demand ones alike.
+#[laravel::test]
+async fn a_postgresql_licence_file_fills_the_licence_of_either_origin(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let postgresql = "PostgreSQL License\n\nPermission to use, copy, modify, and distribute this software and its documentation for any purpose, without fee, and without a written agreement is hereby granted, provided that the above copyright notice and this paragraph and the following two paragraphs appear in all copies.\n";
+    let repo = Repo::new(&[DOCS, ("LICENSE", postgresql)]);
+    for origin in [LibraryOrigin::Operator, LibraryOrigin::OnDemand] {
+        let (library, version) = library(&repo, origin).await?;
+
+        app.workflow(IndexLibraryVersion::new(version.id))
+            .await
+            .assert_completed();
+
+        let library = Library::find_or_fail(library.id).await?;
+        assert_eq!(library.license.as_deref(), Some("PostgreSQL"), "{origin:?}");
+        assert_eq!(library.state, LibraryState::Active, "{origin:?}");
+        library.delete().await?;
+    }
+    Ok(())
+}
+
 #[laravel::test]
 async fn on_demand_repo_without_a_licence_is_disallowed(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();

@@ -2,12 +2,12 @@
 //! framework's document and query hints only reach Gemini and Nova), the dimension check, the wall
 //! time of every call, the day's token budget for queries, and a short cache of query vectors. The
 //! framework client does not retry:
-//! indexing relies on the workflow step's retries, and a failed query embedding leaves the query
-//! to full text.
+//! indexing relies on the workflow step's retries, a query embedding is asked once more after a
+//! short first attempt, and one that still fails leaves the query to full text.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use laravel::ai::ProviderError;
 use laravel::cache;
@@ -126,23 +126,43 @@ async fn budget_spent() -> laravel::Result<bool> {
 
 async fn send(texts: &[String], input: Input) -> laravel::Result<(Vec<Vector>, u64)> {
     let config = Embeddings::current();
+    if input == Input::Document {
+        return send_within(texts, input, Duration::from_secs(config.timeout_seconds)).await;
+    }
+    // An agent is waiting on the answer: a short first attempt, then one retry, together within
+    // the query timeout.
+    let started = Instant::now();
+    let total = Duration::from_secs(config.query_timeout_seconds);
+    let first = Duration::from_millis(config.query_first_timeout_ms).min(total);
+    let error = match send_within(texts, input, first).await {
+        Ok(sent) => return Ok(sent),
+        Err(error) => error,
+    };
+    let left = total.saturating_sub(started.elapsed());
+    let retry = Duration::from_millis(config.query_retry_timeout_ms).min(left);
+    if retry.is_zero() {
+        return Err(error);
+    }
+    tracing::debug!(kind = error.type_name(), "the query embedding failed; asking once more");
+    send_within(texts, input, retry).await
+}
+
+async fn send_within(texts: &[String], input: Input, timeout: Duration) -> laravel::Result<(Vec<Vector>, u64)> {
+    let config = Embeddings::current();
     let prefix = match input {
         Input::Document => &config.document_prefix,
         Input::Query => &config.query_prefix,
     };
-    let (seconds, provider) = match input {
-        Input::Document => (config.timeout_seconds, EMBEDDINGS_PROVIDER),
-        // An agent is waiting on the answer.
-        Input::Query if !config.query_url.is_empty() => (config.query_timeout_seconds, QUERY_EMBEDDINGS_PROVIDER),
-        Input::Query => (config.query_timeout_seconds, EMBEDDINGS_PROVIDER),
+    let provider = match input {
+        Input::Query if !config.query_url.is_empty() => QUERY_EMBEDDINGS_PROVIDER,
+        _ => EMBEDDINGS_PROVIDER,
     };
-    let timeout = i64::try_from(seconds).unwrap_or(i64::MAX);
     // The framework's embedding cache stays off: it is keyed by input text and expires.
     let response = laravel::ai::embeddings(texts.iter().map(|text| format!("{prefix}{text}")))
         .provider(provider)
         .model(&config.model)
         .batch(config.batch_size.max(1))
-        .timeout(timeout.seconds())
+        .timeout(i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX).milliseconds())
         .without_cache()
         .await?;
     tracing::debug!(

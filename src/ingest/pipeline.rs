@@ -17,7 +17,7 @@ use crate::ingest::host::{self, Host, RepoMeta};
 use crate::ingest::repo_config::{self, DocFilter, RepoConfig};
 use crate::ingest::source::{self, DocFile, Fetch, OverLimit};
 use crate::ingest::versions::{self, Synced};
-use crate::ingest::{files, git, license, register, select, title};
+use crate::ingest::{files, git, includes, license, register, select, title};
 use crate::models::{
     Document, IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, Takedown,
     VersionState, takedown,
@@ -450,13 +450,25 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
             // A source may keep a file over the doc file cap, as an OpenAPI spec under its own cap.
             let (abs, max_bytes) = (file.abs.clone(), file.bytes.max(max_file_bytes));
             let (format, path) = (file.format, file.path.clone());
-            let library_title = library.title.clone();
+            let (library_title, root) = (library.title.clone(), fetch.checkout.dir.clone());
             let kept = history.remove(&index);
             // Reading, parsing and screening hostile input is blocking work, kept off the worker's
             // async thread.
             let (content_hash, parsed, flags, dropped) = task::spawn_blocking(move || -> laravel::Result<_> {
                 let bytes = files::read_bounded(&abs, max_bytes)?;
-                let text = String::from_utf8_lossy(&bytes);
+                let mut text = String::from_utf8_lossy(&bytes).into_owned();
+                let mut hashed = bytes;
+                if matches!(format, Format::Md | Format::Mdx) {
+                    let expanded = includes::expand(&text, &path, |target| {
+                        let bytes = files::read_bounded(&root.join(target), includes::MAX_TARGET_BYTES).ok()?;
+                        Some(String::from_utf8_lossy(&bytes).into_owned())
+                    });
+                    // What a page stands for changes with the files it includes.
+                    if expanded != text {
+                        hashed = expanded.clone().into_bytes();
+                        text = expanded;
+                    }
+                }
                 let mut parsed = context9_parser::parse(format, &path, &text, &ParseOptions::default());
                 let dropped = kept.map(|kept| {
                     let found = parsed.snippets.len();
@@ -468,7 +480,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
                 });
                 let flags = screen_parsed(&mut parsed);
                 title_untitled(&mut parsed, &path, &library_title);
-                Ok((sha256(&bytes), parsed, flags, dropped))
+                Ok((sha256(&hashed), parsed, flags, dropped))
             })
             .await??;
             if let Some(dropped) = dropped {

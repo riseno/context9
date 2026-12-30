@@ -154,16 +154,26 @@ async fn a_busy_embedder_sheds_only_while_it_is_busy(app: Application) -> larave
     Ok(())
 }
 
+/// Full text alone finding nothing says nothing of a served library: it answers as busy, never as
+/// a library without documentation.
 #[laravel::test(app = shedding)]
-async fn a_shed_query_nothing_matches_is_marked(app: Application) -> laravel::Result<()> {
+async fn a_shed_query_nothing_matches_is_busy_not_missing(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     seed_demo().await?;
     let _held = hold_permits().await?;
 
     app.get(query("zebra"))
         .await
-        .assert_not_found()
-        .assert_header(DEGRADED, "lexical");
+        .assert_status(503)
+        .assert_header(DEGRADED, "lexical")
+        .assert_header_present("retry-after")
+        .assert_see("Try again shortly");
+
+    let mcp = query_docs(&app, "zebra").await;
+    assert_eq!(mcp.json()["result"]["isError"], false, "{}", mcp.text());
+    mcp.assert_see("Try again shortly")
+        .assert_dont_see("No documentation found");
+    assert_eq!(stored("response").await?, 0);
     Ok(())
 }
 

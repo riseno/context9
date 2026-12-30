@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::app::statement_cancelled;
 use crate::config::feedback::Feedback;
 use crate::config::ondemand::OnDemand;
+use crate::http::handlers::SHED_BUSY_TEXT;
 use crate::models::feedback::{self, Rating, Recorded};
 use crate::observability::metrics::Phases;
 use crate::ondemand::{Lookup, status};
@@ -116,6 +117,7 @@ async fn query_docs(arguments: Value) -> Result<ToolResult, String> {
         Answer::Unavailable(Lookup::Busy) => Ok(ToolResult::ok(status::limited_text(OnDemand::current().eta_seconds))),
         Answer::Unavailable(Lookup::Rejected { slug, reason }) => Err(status::rejected_text(&slug, &reason)),
         Answer::Unavailable(_) => Err(NOT_FOUND_TEXT.to_owned()),
+        Answer::Busy => Ok(ToolResult::ok(SHED_BUSY_TEXT.to_owned())),
     }
 }
 

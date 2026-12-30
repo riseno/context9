@@ -41,9 +41,19 @@ pub fn is_match(asked: &str, title: &str, slug: &str) -> bool {
     names_id(asked, slug) || (!normalized.is_empty() && normalized == normalize(title))
 }
 
-/// Whether `asked` is the name in the library's ID: equal after [`normalize`] to the slug's last
-/// segment (the part after `~` for other git hosts). Unlike a title, no owner writes it.
+/// Whether `asked` is the library's whole ID, `owner/name` or `/owner/name`, case aside.
+pub fn is_id(asked: &str, slug: &str) -> bool {
+    let asked = asked.trim().trim_matches('/');
+    asked.contains('/') && asked.eq_ignore_ascii_case(slug.trim_matches('/'))
+}
+
+/// Whether `asked` is the library's ID ([`is_id`]) or the name in it: equal after [`normalize`] to
+/// the slug's last segment (the part after `~` for other git hosts). Unlike a title, no owner
+/// writes it.
 pub fn names_id(asked: &str, slug: &str) -> bool {
+    if is_id(asked, slug) {
+        return true;
+    }
     let asked = normalize(asked);
     let segment = slug.rsplit('/').next().unwrap_or_default();
     let segment = segment.rsplit('~').next().unwrap_or_default();

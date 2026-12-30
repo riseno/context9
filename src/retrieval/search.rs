@@ -79,6 +79,9 @@ pub enum VersionStatus {
 pub enum ContextOutcome {
     Found(ContextAnswer),
     NotFound,
+    /// The library is served, but its query was shed and full text alone found nothing: that says
+    /// nothing of its documentation, so a later call may find some.
+    Busy,
 }
 
 /// What a query of a library answers: its answer as sent, or why there is none (yet).
@@ -90,6 +93,8 @@ pub enum Answer {
         degraded: bool,
     },
     Unavailable(Lookup),
+    /// [`ContextOutcome::Busy`]: not an answer to keep, nor a library without documentation.
+    Busy,
 }
 
 /// [`query_context`] as `kind`, from the response cache when the served version answered the same
@@ -122,7 +127,12 @@ async fn answer_or_request(
         }
         let degraded_key = cache::degraded(&key);
         let tuning = Retrieval::current();
-        if let ContextOutcome::Found(found) = query_served(served, request, token_budget, &tuning, phases).await? {
+        let found = match query_served(served, request, token_budget, &tuning, phases).await? {
+            ContextOutcome::Busy => return Ok(Answer::Busy),
+            ContextOutcome::Found(found) => Some(found),
+            ContextOutcome::NotFound => None,
+        };
+        if let Some(found) = found {
             let started = Instant::now();
             let answer = cache::render(kind, request, &found)?;
             phases.add(Phase::Rank, started);
@@ -369,7 +379,7 @@ async fn query_served(
             )),
             Some(Err(_)) => {
                 shed::mark_lexical();
-                Ok(ContextOutcome::NotFound)
+                Ok(ContextOutcome::Busy)
             }
             _ => Ok(ContextOutcome::NotFound),
         };

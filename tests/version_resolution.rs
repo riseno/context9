@@ -68,7 +68,7 @@ async fn answer(library_id: &str, version: Option<&str>) -> laravel::Result<Cont
     };
     match retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? {
         ContextOutcome::Found(answer) => Ok(answer),
-        ContextOutcome::NotFound => panic!("{library_id} not found"),
+        ContextOutcome::NotFound | ContextOutcome::Busy => panic!("{library_id} not found"),
     }
 }
 

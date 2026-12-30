@@ -3,6 +3,7 @@ pub mod embedding;
 pub mod files;
 pub mod git;
 pub mod host;
+pub mod includes;
 pub mod license;
 pub mod net;
 pub mod pipeline;

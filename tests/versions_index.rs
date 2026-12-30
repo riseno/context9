@@ -38,7 +38,7 @@ async fn answer(version: Option<&str>) -> laravel::Result<ContextAnswer> {
     };
     match retrieval::query_context(&request, DEFAULT_TOKEN_BUDGET).await? {
         ContextOutcome::Found(answer) => Ok(answer),
-        ContextOutcome::NotFound => panic!("not found"),
+        ContextOutcome::NotFound | ContextOutcome::Busy => panic!("not found"),
     }
 }
 

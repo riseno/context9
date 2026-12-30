@@ -67,7 +67,7 @@ fn request(query: &str, language: Option<&str>) -> ContextRequest {
 fn titles(outcome: ContextOutcome) -> Vec<String> {
     match outcome {
         ContextOutcome::Found(answer) => answer.snippets.into_iter().map(|snippet| snippet.title).collect(),
-        ContextOutcome::NotFound => panic!("/acme/demo not found"),
+        ContextOutcome::NotFound | ContextOutcome::Busy => panic!("/acme/demo not found"),
     }
 }
 
