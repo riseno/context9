@@ -2,6 +2,7 @@
 //! stopped, so that only the libraries that released are checked.
 
 pub mod golang;
+pub mod npm;
 pub mod packagist;
 pub mod pypi;
 pub mod rubygems;
@@ -111,6 +112,7 @@ pub struct FeedRun {
 fn registered() -> Vec<Box<dyn Feed>> {
     vec![
         Box::new(golang::Golang),
+        Box::new(npm::Npm),
         Box::new(packagist::Packagist),
         Box::new(pypi::Pypi),
         Box::new(rubygems::Rubygems),
