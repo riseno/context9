@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use laravel::http::client;
 use laravel::stream::TryStreamExt;
 
-use super::{Feed, Limits, Pulled, Release, fetch};
+use super::{Feed, Limits, Pulled, Release, fetch, pulled};
 use crate::catalogue::packages;
 
 const API: &str = "https://pypi.org/pypi";
@@ -65,16 +65,6 @@ impl Feed for Pypi {
             next = next.max(row.serial);
         }
         Ok(pulled(releases, next, caught_up))
-    }
-}
-
-fn pulled(releases: Vec<Release>, serial: u64, caught_up: bool) -> Pulled {
-    Pulled {
-        releases,
-        cursor: serial.to_string(),
-        etag: None,
-        caught_up,
-        states: Vec::new(),
     }
 }
 

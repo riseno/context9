@@ -19,7 +19,7 @@ pub(crate) const USER_AGENT: &str = "context9bot/0.1";
 #[error("{0}")]
 pub struct Refused(String);
 
-fn refused(message: impl Into<String>) -> laravel::Error {
+pub(crate) fn refused(message: impl Into<String>) -> laravel::Error {
     Refused(message.into()).into()
 }
 

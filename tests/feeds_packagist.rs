@@ -114,3 +114,11 @@ async fn a_cut_pull_ends_with_a_whole_second_and_resumes_after_it(_app: Applicat
     assert!(!pulled.caught_up);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_resync_action_is_a_gap(_app: Application) -> laravel::Result<()> {
+    let resync = r#"{"actions":[{"type":"resync","package":"*","time":2}],"timestamp":40000}"#;
+    assert!(pull_since("1", resync, LIMITS).await?.gap);
+    assert!(!pull_since("17986596960011", CHANGES, LIMITS).await?.gap);
+    Ok(())
+}

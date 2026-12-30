@@ -37,6 +37,8 @@ impl Feed for Packagist {
 
     async fn pull(&self, cursor: Option<&str>, _etag: Option<&str>, limits: &Limits) -> laravel::Result<Pulled> {
         let changes = changes(cursor, limits).await?;
+        // Its change log reaches back a day: asked for more, it answers `resync`.
+        let gap = changes.actions.iter().any(|action| action.kind == "resync");
         let mut updates: Vec<Action> = changes
             .actions
             .into_iter()
@@ -72,6 +74,7 @@ impl Feed for Packagist {
             etag: None,
             caught_up,
             states: Vec::new(),
+            gap,
         })
     }
 }

@@ -14,8 +14,13 @@ use crate::ingest::net;
 
 /// One package's share of a pull, so that one that hangs leaves time for the rest.
 const REQUEST_SECONDS: u64 = 30;
-/// Failures in a row that end a pull: the registry is down, or wants to be left alone.
+/// Failures in a row that end a pull: the registry is down.
 const GIVE_UP_AFTER: u32 = 5;
+
+/// A `429`: the registry wants to be left alone.
+#[derive(Debug, thiserror::Error)]
+#[error("{0} answered status 429")]
+struct Limited(&'static str);
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -50,9 +55,11 @@ impl Feed for Conditional {
         let started = Instant::now();
         let out_of_time = || started.elapsed().as_secs() >= limits.max_seconds;
         let registry = self.name();
+        // `feed_cursors.feed` holds 255 characters: a longer name has no place to keep its answer.
         let packages = db::query!(
             "SELECT p.name, c.cursor, c.etag
-             FROM (SELECT DISTINCT name FROM library_packages WHERE registry = {registry}) p
+             FROM (SELECT DISTINCT name FROM library_packages
+                   WHERE registry = {registry} AND char_length({registry} || ':' || name) <= 255) p
              LEFT JOIN feed_cursors c ON c.feed = {registry} || ':' || p.name
              ORDER BY c.updated_at ASC NULLS FIRST, p.name"
         )
@@ -100,6 +107,17 @@ impl Feed for Conditional {
                         etag = new_etag;
                     }
                 }
+                // Its state is left alone, so it is first in line next time.
+                Err(error) if error.is::<Limited>() => {
+                    failure = Some(error);
+                    break;
+                }
+                // No other answer will come from asking again: to the back of the line.
+                Err(error) if error.is::<net::Refused>() => {
+                    tracing::warn!(registry, package = name, %error, "a feed has no answer for a package");
+                    answered = true;
+                    failures = 0;
+                }
                 Err(error) => {
                     // Cut off by the pull's own end: it is first in line next time.
                     if out_of_time() && !states.is_empty() {
@@ -128,6 +146,7 @@ impl Feed for Conditional {
             etag: None,
             caught_up: states.len() == total,
             states,
+            gap: false,
         })
     }
 }
@@ -145,9 +164,11 @@ impl Conditional {
         if let Some(etag) = etag {
             request = request.header("if-none-match", etag);
         }
-        fetch(self.name(), request, &[304, 404, 410], limits, async |response| {
-            if response.status().as_u16() != 200 {
-                return Ok(None);
+        fetch(self.name(), request, &[304, 404, 410, 429], limits, async |response| {
+            match response.status().as_u16() {
+                200 => {}
+                429 => return Err(Limited(self.name()).into()),
+                _ => return Ok(None),
             }
             let etag = response.header("etag").map(str::to_owned);
             let body = net::body_within(response, limits.max_bytes).await?;
@@ -156,7 +177,7 @@ impl Conditional {
                 Kind::Crates => newest_crate(&body),
                 Kind::Maven => newest_artifact(&body),
             };
-            let newest = newest.ok_or_else(|| laravel::Error::msg(format!("{} named no version", self.name())))?;
+            let newest = newest.ok_or_else(|| net::refused(format!("{} named no version", self.name())))?;
             Ok(Some((newest, etag)))
         })
         .await

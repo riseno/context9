@@ -55,6 +55,7 @@ impl Feed for Golang {
             etag: None,
             caught_up: lines.len() < limit,
             states: Vec::new(),
+            gap: false,
         })
     }
 }

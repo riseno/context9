@@ -52,6 +52,20 @@ pub struct Pulled {
     pub caught_up: bool,
     /// Written once the releases are handled.
     pub states: Vec<FeedState>,
+    /// Releases were lost, so which libraries released is unknown.
+    pub gap: bool,
+}
+
+/// A pull of a feed whose whole place is one number.
+fn pulled(releases: Vec<Release>, position: u64, caught_up: bool) -> Pulled {
+    Pulled {
+        releases,
+        cursor: position.to_string(),
+        etag: None,
+        caught_up,
+        states: Vec::new(),
+        gap: false,
+    }
 }
 
 /// Where one pull stops.
@@ -89,7 +103,11 @@ async fn fetch<T>(
             .await?;
         let status = response.status().as_u16();
         if status >= 300 && !also.contains(&status) {
-            return Err(laravel::Error::msg(format!("{source} answered status {status}")));
+            let message = format!("{source} answered status {status}");
+            return Err(match status {
+                408 | 429 | 500.. => laravel::Error::msg(message),
+                _ => net::refused(message),
+            });
         }
         read(response).await
     };
@@ -150,6 +168,10 @@ async fn pull_and_check(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedR
     }
     let pulled = feed.pull(cursor.as_deref(), etag.as_deref(), &limits).await?;
 
+    // Before the checks, so that what they check is not due again.
+    if pulled.gap && !dry_run {
+        recheck(feed.name()).await?;
+    }
     let mut matched = 0;
     let mut summary = RunSummary::default();
     for release in &pulled.releases {
@@ -176,8 +198,20 @@ async fn pull_and_check(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedR
     })
 }
 
+/// Makes the default version of each library shipping one of `registry`'s packages due, so that
+/// `refresh::run_due` takes them first, a batch at a time.
+async fn recheck(registry: &str) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE library_versions SET checked_at = NULL
+         WHERE is_default AND library_id IN (SELECT library_id FROM library_packages WHERE registry = {registry})"
+    )
+    .update()
+    .await?;
+    Ok(())
+}
+
 /// Checks the library's default version unless the release was seen. A check that failed leaves it
-/// unseen, so that the registry naming it again retries.
+/// unseen and due: the feed moves past the release, so `refresh::run_due` retries it.
 async fn check(release: &Release, library: &Library, summary: &mut RunSummary) -> laravel::Result<()> {
     let name = packages::stored(release.registry, &release.name).into_owned();
     let Some(mut package) = LibraryPackage::first_where(
@@ -202,7 +236,11 @@ async fn check(release: &Release, library: &Library, summary: &mut RunSummary) -
     counters::count(Counter::FeedEvent, 1).await;
     let checked = refresh::check(&version, library, false).await?;
     summary.add(checked);
-    if checked != Checked::Failed {
+    if checked == Checked::Failed {
+        db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+            .update()
+            .await?;
+    } else {
         update!(package {
             last_seen_version: Some(release.version.clone())
         })

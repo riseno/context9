@@ -42,22 +42,30 @@ impl Feed for Rubygems {
         let Some(offset) = offset else {
             return Ok(pulled(Vec::new(), length, new_etag, true));
         };
-        // ponytail: a rebuild that leaves the file longer than the offset goes unseen, and is read
-        // from mid-file: a few needless checks. Compare the byte before the offset if it matters.
-        if length < offset {
+        let rebuilt = || {
             tracing::info!(
                 offset,
                 length,
                 "RubyGems rebuilt its versions file: starting at its end"
             );
-            return Ok(pulled(Vec::new(), length, new_etag, true));
+            Ok(Pulled {
+                gap: true,
+                ..pulled(Vec::new(), length, new_etag.clone(), true)
+            })
+        };
+        if length < offset {
+            return rebuilt();
         }
         if length == offset {
             return Ok(pulled(Vec::new(), offset, new_etag, true));
         }
 
         let max_bytes = limits.max_bytes.max(1);
-        let range = format!("bytes={offset}-{}", offset.saturating_add(max_bytes - 1));
+        // The byte before the offset ends a line, unless the file was rebuilt and is longer.
+        // ponytail: a rebuild with a newline just there goes unseen; compare the whole last line
+        // read if it matters.
+        let lead = offset.min(1);
+        let range = format!("bytes={}-{}", offset - lead, offset.saturating_add(max_bytes - 1));
         let request = client::get(VERSIONS)
             .header("accept-encoding", "identity")
             .header("range", range);
@@ -66,9 +74,13 @@ impl Feed for Rubygems {
             if response.status().as_u16() != 206 {
                 return Err(laravel::Error::msg("RubyGems ignored the range"));
             }
-            net::body_within(response, max_bytes).await
+            net::body_within(response, max_bytes + lead).await
         })
         .await?;
+        if lead == 1 && body.first() != Some(&b'\n') {
+            return rebuilt();
+        }
+        let body = body.get(lead as usize..).unwrap_or_default();
 
         let mut releases = Vec::new();
         let mut next = offset;
@@ -77,7 +89,12 @@ impl Feed for Rubygems {
                 break;
             }
             next += line.len() as u64;
-            releases.extend(release(&String::from_utf8_lossy(line)));
+            // A gem's platform builds are pushed one line each.
+            if let Some(release) = release(&String::from_utf8_lossy(line))
+                && !releases.contains(&release)
+            {
+                releases.push(release);
+            }
         }
         if next == offset && body.len() as u64 >= max_bytes {
             return Err(laravel::Error::msg(format!(
@@ -97,14 +114,17 @@ fn pulled(releases: Vec<Release>, offset: u64, etag: Option<String>, caught_up: 
         etag,
         caught_up,
         states: Vec::new(),
+        gap: false,
     }
 }
 
-/// `name v1,v2 checksum`: the last version that is not a yank (`-v`).
+/// `name v1,v2 checksum`: the last version that is not a yank (`-v`), without its platform.
 fn release(line: &str) -> Option<Release> {
     let mut fields = line.split_ascii_whitespace();
     let name = fields.next()?;
     let version = fields.next()?.split(',').rfind(|version| !version.starts_with('-'))?;
+    // A prerelease is written `1.0.0.pre`, so a `-` starts the platform.
+    let version = version.split('-').next()?;
     Some(Release {
         registry: "rubygems",
         name: name.to_owned(),

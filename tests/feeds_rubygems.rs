@@ -4,7 +4,8 @@ use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
 
 /// The end of the versions file from `OFFSET`, cut in the middle of its last line.
-const TAIL: &str = include_str!("fixtures/feeds/rubygems-versions-tail.txt");
+/// Starts with the newline before `OFFSET`, which a ranged GET asks for too.
+const TAIL: &str = concat!("\n", include_str!("fixtures/feeds/rubygems-versions-tail.txt"));
 const OFFSET: u64 = 26_069_816;
 const LENGTH: u64 = 26_072_757;
 const ETAG: &str = "\"6d4ec5de7e0ed78c3fcec490e87c61a5\"";
@@ -62,24 +63,24 @@ async fn appended_lines_become_releases_and_the_offset_advances_by_whole_lines(
 
     let pulled = pull_from(OFFSET, LIMITS).await?;
 
-    assert_eq!(pulled.releases.len(), 46);
-    assert_eq!(pulled.releases[0], release("leptris", "1.10.31.0-arm64-darwin"));
-    assert_eq!(pulled.releases[45], release("public-ai-install", "1.0.85"));
-    let whole = TAIL.rfind('\n').expect("lines") as u64 + 1;
+    assert_eq!(pulled.releases.len(), 17);
+    assert_eq!(pulled.releases[0], release("leptris", "1.10.31.0"));
+    assert_eq!(pulled.releases[16], release("public-ai-install", "1.0.85"));
+    let whole = TAIL.rfind('\n').expect("lines") as u64;
     assert_eq!(pulled.cursor, (OFFSET + whole).to_string());
     // The file goes on past what was read, so its etag must not stop the next pull.
     assert!(!pulled.caught_up);
     assert_eq!(pulled.etag, None);
     http.assert_sent(|request| {
-        request.header("range") == Some(format!("bytes={OFFSET}-{}", OFFSET + 999_999).as_str())
+        request.header("range") == Some(format!("bytes={}-{}", OFFSET - 1, OFFSET + 999_999).as_str())
     });
     Ok(())
 }
 
 #[laravel::test]
 async fn reading_to_the_end_keeps_the_etag(_app: Application) -> laravel::Result<()> {
-    let body = "a 1.0,2.0 aaaa\n";
-    let _http = versions(100 + body.len() as u64, 206, body);
+    let body = "\na 1.0,2.0 aaaa\n";
+    let _http = versions(99 + body.len() as u64, 206, body);
 
     let pulled = pull_from(100, LIMITS).await?;
 
@@ -110,7 +111,38 @@ async fn a_rewritten_file_resets_the_offset(_app: Application) -> laravel::Resul
     assert_eq!(pulled.cursor, "500");
     assert_eq!(pulled.etag.as_deref(), Some(ETAG));
     assert!(pulled.releases.is_empty());
+    assert!(pulled.gap);
     http.assert_sent_count(1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rebuilt_file_longer_than_the_offset_is_a_gap(_app: Application) -> laravel::Result<()> {
+    let http = versions(500, 206, "0 aaaa\nb 1.0 bbbb\n");
+
+    let pulled = pull_from(100, LIMITS).await?;
+
+    assert!(pulled.gap);
+    assert!(pulled.releases.is_empty());
+    assert_eq!((pulled.cursor.as_str(), pulled.etag.as_deref()), ("500", Some(ETAG)));
+    http.assert_sent(|request| {
+        request
+            .header("range")
+            .is_some_and(|range| range.starts_with("bytes=99-"))
+    });
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_gems_platform_builds_are_one_release(_app: Application) -> laravel::Result<()> {
+    let body = "a 1.0 x\na 1.0-java x\na 1.0-x86_64-linux x\n";
+    let _http = versions(body.len() as u64, 206, body);
+
+    let pulled = pull_from(0, LIMITS).await?;
+
+    assert_eq!(pulled.releases, [release("a", "1.0")]);
+    assert_eq!(pulled.cursor, body.len().to_string());
+    assert!(!pulled.gap);
     Ok(())
 }
 

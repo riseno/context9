@@ -60,6 +60,10 @@ pub(crate) async fn recorded(library_id: u64, registry: &str, name: &str) -> lar
 
 /// The active libraries that ship the package, none that a takedown covers.
 pub async fn libraries_for(registry: &str, name: &str) -> laravel::Result<Vec<Library>> {
+    // Postgres refuses the byte, and no stored name holds it.
+    if name.contains('\0') {
+        return Ok(Vec::new());
+    }
     let ids: Vec<u64> = LibraryPackage::query()
         .filter(LibraryPackage::registry.eq(registry) & LibraryPackage::name.eq(stored(registry, name).into_owned()))
         .get()

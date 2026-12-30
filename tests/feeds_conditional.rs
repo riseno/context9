@@ -231,12 +231,86 @@ async fn a_failing_package_is_put_back_without_stopping_the_others(_app: Applica
 #[laravel::test]
 async fn a_registry_that_answers_nothing_is_an_error(_app: Application) -> laravel::Result<()> {
     follow("crates", &["a", "b", "c", "d", "e", "f", "g"]).await?;
-    let http = client::fake().with("index.crates.io/*", 429);
+    let http = client::fake().with("index.crates.io/*", 503);
 
-    let error = Conditional::CRATES.pull(None, None, &LIMITS).await.expect_err("429");
+    let error = Conditional::CRATES.pull(None, None, &LIMITS).await.expect_err("503");
 
-    assert!(error.to_string().contains("429"), "{error}");
+    assert!(error.to_string().contains("503"), "{error}");
     // It gives up rather than asking for every package.
     http.assert_sent_count(5);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_429_ends_the_slice_and_leaves_the_package_first_in_line(_app: Application) -> laravel::Result<()> {
+    follow("crates", &["aaaa", "bbbb", "cccc"]).await?;
+    let body = index("1.0.0");
+    let http = client::fake()
+        .with("index.crates.io/aa/aa/aaaa", body.as_str())
+        .with("index.crates.io/*", 429);
+
+    let pulled = pull(Conditional::CRATES, LIMITS).await?;
+
+    assert_eq!(pulled.states, [state("crates:aaaa", Some("1.0.0"), None)]);
+    assert!(!pulled.caught_up);
+    http.assert_sent_count(2);
+
+    store(&pulled.states).await?;
+    let error = Conditional::CRATES.pull(None, None, &LIMITS).await.expect_err("429");
+    assert!(error.to_string().contains("429"), "{error}");
+    http.assert_sent_count(3);
+    Ok(())
+}
+
+#[laravel::test]
+async fn answers_that_will_not_change_do_not_hold_up_the_queue(_app: Application) -> laravel::Result<()> {
+    follow("crates", &["aaaa", "bbbb", "cccc", "dddd", "eeee", "good"]).await?;
+    let yanked = index("1.0.0").replace("false", "true");
+    let body = index("2.0.0");
+    let _http = client::fake()
+        .with("index.crates.io/go/od/good", body.as_str())
+        .with("index.crates.io/*", yanked.as_str());
+
+    let pulled = pull(Conditional::CRATES, LIMITS).await?;
+
+    assert_eq!(pulled.states.len(), 6);
+    assert!(pulled.states.contains(&state("crates:good", Some("2.0.0"), None)));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_refused_package_alone_is_not_a_failed_pull(_app: Application) -> laravel::Result<()> {
+    follow("crates", &["aaaa", "bbbb"]).await?;
+    let body = index("1.0.0");
+    let _http = client::fake()
+        .with("index.crates.io/aa/aa/aaaa", 403)
+        .with("index.crates.io/*", body.as_str());
+
+    let limits = Limits {
+        max_bytes: 10,
+        ..LIMITS
+    };
+    let pulled = pull(Conditional::CRATES, limits).await?;
+
+    // One forbidden, one over the cap.
+    assert_eq!(
+        pulled.states,
+        [state("crates:aaaa", None, None), state("crates:bbbb", None, None)]
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_name_too_long_for_its_feed_row_is_not_asked_about(_app: Application) -> laravel::Result<()> {
+    let long = "a".repeat(250);
+    follow("crates", &[&long, "good"]).await?;
+    let body = index("1.0.0");
+    let http = client::fake().with("index.crates.io/*", body.as_str());
+
+    let pulled = pull(Conditional::CRATES, LIMITS).await?;
+
+    assert_eq!(pulled.states, [state("crates:good", Some("1.0.0"), None)]);
+    assert!(pulled.caught_up);
+    http.assert_sent_count(1);
     Ok(())
 }

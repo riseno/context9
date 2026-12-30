@@ -8,7 +8,7 @@ use laravel::http::client;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{Feed, Limits, Pulled, Release, fetch};
+use super::{Feed, Limits, Pulled, Release, fetch, pulled};
 use crate::catalogue::packages;
 use crate::ingest::net;
 
@@ -84,16 +84,6 @@ impl Feed for Npm {
                 return Ok(pulled(releases, since, last_page));
             }
         }
-    }
-}
-
-fn pulled(releases: Vec<Release>, seq: u64, caught_up: bool) -> Pulled {
-    Pulled {
-        releases,
-        cursor: seq.to_string(),
-        etag: None,
-        caught_up,
-        states: Vec::new(),
     }
 }
 

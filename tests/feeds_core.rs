@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use laravel::time::ToSpan;
+use laravel::time::{Timestamp, ToSpan};
 
 type Seen = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
 
@@ -57,6 +57,7 @@ fn pulled(releases: &[(&str, &str)]) -> Pulled {
             cursor: Some("1.0.0".to_owned()),
             etag: None,
         }],
+        gap: false,
     }
 }
 
@@ -101,6 +102,16 @@ async fn seen_versions() -> laravel::Result<Vec<Option<String>>> {
         .await?
         .into_iter()
         .map(|row| row.last_seen_version)
+        .collect())
+}
+
+async fn checked_at() -> laravel::Result<Vec<Option<Timestamp>>> {
+    Ok(LibraryVersion::query()
+        .order_by(LibraryVersion::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|version| version.checked_at)
         .collect())
 }
 
@@ -175,6 +186,45 @@ async fn a_failed_check_leaves_the_release_unseen(_app: Application) -> laravel:
     assert_eq!(feeds::run_feed(&feed, false).await?, run(1, 1, 1, 0));
 
     assert_eq!(seen_versions().await?, [None]);
+    // The cursor moves on, so only `refresh::run_due` is left to retry it.
+    assert_eq!(checked_at().await?, [None]);
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn a_gap_makes_the_registrys_default_versions_due(_app: Application) -> laravel::Result<()> {
+    let (one, _) = library("/acme/one", LibraryKind::Website, "one").await?;
+    create!(LibraryVersion::factory() { library: &one, label: "v1", is_default: false }).await?;
+    let (other, _) = library("/acme/other", LibraryKind::Website, "other").await?;
+    db::query!("UPDATE library_packages SET registry = 'pypi' WHERE library_id = {other.id}")
+        .update()
+        .await?;
+    db::query!("UPDATE library_versions SET checked_at = now()")
+        .update()
+        .await?;
+    let feed = fake(
+        "npm",
+        Some(Pulled {
+            gap: true,
+            ..pulled(&[])
+        }),
+    );
+    let due = async || -> laravel::Result<Vec<bool>> { Ok(checked_at().await?.iter().map(Option::is_none).collect()) };
+
+    feeds::run_feed(&feed, true).await?;
+    assert_eq!(due().await?, [false, false, false]);
+
+    feeds::run_feed(&feed, false).await?;
+    assert_eq!(due().await?, [true, false, false]);
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn a_name_no_column_holds_does_not_block_the_feed(_app: Application) -> laravel::Result<()> {
+    library("/acme/one", LibraryKind::Website, "one").await?;
+    let feed = fake("npm", Some(pulled(&[("bad\0name", "1.0.0"), ("one", "1.0.0")])));
+
+    assert_eq!(feeds::run_feed(&feed, false).await?, run(2, 1, 1, 1));
     Ok(())
 }
 
