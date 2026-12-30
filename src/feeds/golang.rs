@@ -1,13 +1,10 @@
 //! The Go module index: every module version the proxy first saw since a timestamp.
 
-use std::time::Duration;
-
 use async_trait::async_trait;
-use laravel::http::client::{self, reqwest};
-use laravel::task;
+use laravel::http::client;
 use serde::Deserialize;
 
-use super::{Feed, Limits, Pulled, Release};
+use super::{Feed, Limits, Pulled, Release, fetch};
 use crate::ingest::net;
 
 const INDEX: &str = "https://index.golang.org/index";
@@ -63,19 +60,9 @@ impl Feed for Golang {
 }
 
 async fn index(since: &str, limit: usize, limits: &Limits) -> laravel::Result<Vec<u8>> {
-    let request = async {
-        let response = client::get(format!("{INDEX}?since={since}&limit={limit}"))
-            .user_agent(net::USER_AGENT)
-            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
-            .stream()
-            .await?;
-        let status = response.status().as_u16();
-        if status >= 300 {
-            return Err(laravel::Error::msg(format!("the Go index answered status {status}")));
-        }
+    let request = client::get(format!("{INDEX}?since={since}&limit={limit}"));
+    fetch("the Go index", request, None, limits, async |response| {
         net::body_within(response, limits.max_bytes).await
-    };
-    task::timeout(Duration::from_secs(limits.max_seconds), request)
-        .await
-        .map_err(|_| laravel::Error::msg("the Go index did not answer in time"))?
+    })
+    .await
 }

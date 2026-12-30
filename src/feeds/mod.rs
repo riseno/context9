@@ -4,16 +4,20 @@
 pub mod golang;
 pub mod packagist;
 pub mod pypi;
+pub mod rubygems;
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 use laravel::db;
+use laravel::http::client::{PendingRequest, StreamedResponse, reqwest};
 use laravel::model::update;
+use laravel::task;
 
 use crate::catalogue::counters::{self, Counter};
 use crate::catalogue::packages;
 use crate::config::catalogue::Catalogue;
+use crate::ingest::net;
 use crate::ingest::refresh::{self, Checked, RunSummary};
 use crate::models::{FeedCursor, Library, LibraryPackage, LibraryVersion};
 
@@ -66,6 +70,32 @@ pub trait Feed: Send + Sync {
     async fn pull(&self, cursor: Option<&str>, etag: Option<&str>, limits: &Limits) -> laravel::Result<Pulled>;
 }
 
+/// Sends a feed's request and hands the answer to `read`, both within `max_seconds`. No redirect is
+/// followed, and a status of 300 or more, `also` apart, is an error.
+async fn fetch<T>(
+    source: &str,
+    request: PendingRequest,
+    also: Option<u16>,
+    limits: &Limits,
+    read: impl AsyncFnOnce(StreamedResponse) -> laravel::Result<T>,
+) -> laravel::Result<T> {
+    let answer = async {
+        let response = request
+            .user_agent(net::USER_AGENT)
+            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+            .stream()
+            .await?;
+        let status = response.status().as_u16();
+        if status >= 300 && also != Some(status) {
+            return Err(laravel::Error::msg(format!("{source} answered status {status}")));
+        }
+        read(response).await
+    };
+    task::timeout(Duration::from_secs(limits.max_seconds), answer)
+        .await
+        .map_err(|_| laravel::Error::msg(format!("{source} did not answer in time")))?
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FeedRun {
     /// Releases pulled.
@@ -83,6 +113,7 @@ fn registered() -> Vec<Box<dyn Feed>> {
         Box::new(golang::Golang),
         Box::new(packagist::Packagist),
         Box::new(pypi::Pypi),
+        Box::new(rubygems::Rubygems),
     ]
 }
 

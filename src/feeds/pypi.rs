@@ -1,16 +1,13 @@
 //! PyPI's changelog over XML-RPC: every change since a serial number.
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use async_trait::async_trait;
-use laravel::http::client::{self, reqwest};
+use laravel::http::client;
 use laravel::stream::TryStreamExt;
-use laravel::task;
 
-use super::{Feed, Limits, Pulled, Release};
+use super::{Feed, Limits, Pulled, Release, fetch};
 use crate::catalogue::packages;
-use crate::ingest::net;
 
 const API: &str = "https://pypi.org/pypi";
 const ROW_START: &str = "<value><array><data>";
@@ -91,17 +88,8 @@ async fn call(method: &str, argument: Option<u64>, limits: &Limits) -> laravel::
         "<?xml version='1.0'?><methodCall><methodName>{method}</methodName><params>{param}</params></methodCall>"
     );
     let max_bytes = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
-    let request = async {
-        let response = client::post(API)
-            .user_agent(net::USER_AGENT)
-            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
-            .body(call, "text/xml")
-            .stream()
-            .await?;
-        let status = response.status().as_u16();
-        if status >= 300 {
-            return Err(laravel::Error::msg(format!("PyPI answered status {status}")));
-        }
+    let request = client::post(API).body(call, "text/xml");
+    fetch("PyPI", request, None, limits, async |response| {
         let mut body = Vec::new();
         let mut chunks = response.chunks();
         while body.len() <= max_bytes
@@ -116,10 +104,8 @@ async fn call(method: &str, argument: Option<u64>, limits: &Limits) -> laravel::
             return Err(laravel::Error::msg(format!("PyPI did not answer {method}")));
         }
         Ok((body, over_cap))
-    };
-    task::timeout(Duration::from_secs(limits.max_seconds), request)
-        .await
-        .map_err(|_| laravel::Error::msg("PyPI did not answer in time"))?
+    })
+    .await
 }
 
 struct Row<'a> {
