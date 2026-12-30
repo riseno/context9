@@ -36,6 +36,11 @@ pub struct LibraryVersion {
     /// The folder of the repository this version is indexed from.
     pub docs_folder: Option<String>,
     pub commit_sha: Option<String>,
+    /// A git id or digest of the documentation the last finalized run read; unchanged while the
+    /// documentation is.
+    pub docs_oid: Option<String>,
+    /// When the head scan last read its repository.
+    pub scanned_at: Option<Timestamp>,
     #[default]
     pub is_default: bool,
     #[default]
