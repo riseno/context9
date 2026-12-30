@@ -82,7 +82,7 @@ async fn changes(cursor: Option<&str>, limits: &Limits) -> laravel::Result<Chang
         Some(since) => format!("{CHANGES}?since={since}"),
         None => CHANGES.to_owned(),
     };
-    let also = cursor.is_none().then_some(400);
+    let also: &[u16] = if cursor.is_none() { &[400] } else { &[] };
     fetch("Packagist", client::get(url), also, limits, async |response| {
         Ok(serde_json::from_slice(
             &net::body_within(response, limits.max_bytes).await?,

@@ -26,7 +26,7 @@ impl Feed for Rubygems {
         {
             head = head.header("if-none-match", etag);
         }
-        let (status, length, new_etag) = fetch("RubyGems", head, Some(304), limits, async |response| {
+        let (status, length, new_etag) = fetch("RubyGems", head, &[304], limits, async |response| {
             let header = |name| response.header(name).map(str::to_owned);
             Ok((response.status().as_u16(), header("content-length"), header("etag")))
         })
@@ -61,7 +61,7 @@ impl Feed for Rubygems {
         let request = client::get(VERSIONS)
             .header("accept-encoding", "identity")
             .header("range", range);
-        let body = fetch("RubyGems", request, None, limits, async |response| {
+        let body = fetch("RubyGems", request, &[], limits, async |response| {
             // A 200 is the whole file, not the lines appended since.
             if response.status().as_u16() != 206 {
                 return Err(laravel::Error::msg("RubyGems ignored the range"));

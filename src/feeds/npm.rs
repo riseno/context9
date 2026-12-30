@@ -98,7 +98,7 @@ fn pulled(releases: Vec<Release>, seq: u64, caught_up: bool) -> Pulled {
 }
 
 async fn get<T: DeserializeOwned>(url: &str, limits: &Limits) -> laravel::Result<T> {
-    fetch("npm", client::get(url), None, limits, async |response| {
+    fetch("npm", client::get(url), &[], limits, async |response| {
         Ok(serde_json::from_slice(
             &net::body_within(response, limits.max_bytes).await?,
         )?)

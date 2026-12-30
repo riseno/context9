@@ -1,6 +1,7 @@
 //! Release feeds: each registry's list of what was published, read from where the last pull
 //! stopped, so that only the libraries that released are checked.
 
+pub mod conditional;
 pub mod golang;
 pub mod npm;
 pub mod packagist;
@@ -72,11 +73,11 @@ pub trait Feed: Send + Sync {
 }
 
 /// Sends a feed's request and hands the answer to `read`, both within `max_seconds`. No redirect is
-/// followed, and a status of 300 or more, `also` apart, is an error.
+/// followed, and a status of 300 or more, those in `also` apart, is an error.
 async fn fetch<T>(
     source: &str,
     request: PendingRequest,
-    also: Option<u16>,
+    also: &[u16],
     limits: &Limits,
     read: impl AsyncFnOnce(StreamedResponse) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
@@ -87,7 +88,7 @@ async fn fetch<T>(
             .stream()
             .await?;
         let status = response.status().as_u16();
-        if status >= 300 && also != Some(status) {
+        if status >= 300 && !also.contains(&status) {
             return Err(laravel::Error::msg(format!("{source} answered status {status}")));
         }
         read(response).await
@@ -111,6 +112,8 @@ pub struct FeedRun {
 /// The feeds of the registries, one line each.
 fn registered() -> Vec<Box<dyn Feed>> {
     vec![
+        Box::new(conditional::Conditional::CRATES),
+        Box::new(conditional::Conditional::MAVEN),
         Box::new(golang::Golang),
         Box::new(npm::Npm),
         Box::new(packagist::Packagist),

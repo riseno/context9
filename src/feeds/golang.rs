@@ -61,7 +61,7 @@ impl Feed for Golang {
 
 async fn index(since: &str, limit: usize, limits: &Limits) -> laravel::Result<Vec<u8>> {
     let request = client::get(format!("{INDEX}?since={since}&limit={limit}"));
-    fetch("the Go index", request, None, limits, async |response| {
+    fetch("the Go index", request, &[], limits, async |response| {
         net::body_within(response, limits.max_bytes).await
     })
     .await

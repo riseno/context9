@@ -89,7 +89,7 @@ async fn call(method: &str, argument: Option<u64>, limits: &Limits) -> laravel::
     );
     let max_bytes = usize::try_from(limits.max_bytes).unwrap_or(usize::MAX);
     let request = client::post(API).body(call, "text/xml");
-    fetch("PyPI", request, None, limits, async |response| {
+    fetch("PyPI", request, &[], limits, async |response| {
         let mut body = Vec::new();
         let mut chunks = response.chunks();
         while body.len() <= max_bytes
