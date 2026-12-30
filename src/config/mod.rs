@@ -1,4 +1,5 @@
 pub mod backup;
+pub mod catalogue;
 mod cors;
 mod database;
 pub mod embeddings;
