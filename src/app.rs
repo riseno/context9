@@ -13,8 +13,7 @@ use serde_json::json;
 use crate::config::production::Production;
 use crate::http::handlers::{ApiError, KEY_REQUIRED_TEXT, QUERY_TIMEOUT_TEXT, RATE_LIMITED_TEXT, error_body};
 use crate::http::middleware::{
-    HandleInertiaRequests, access_log, add_security_headers, example_middleware, inflight_gate, record_client_network,
-    record_route,
+    HandleInertiaRequests, access_log, add_security_headers, inflight_gate, record_client_network, record_route,
 };
 use crate::models::User;
 use crate::routes;
@@ -67,7 +66,6 @@ fn application() -> ApplicationBuilder {
             routing
                 .web(routes::web::routes)
                 .api(routes::api::routes)
-                .channels(routes::channels::routes)
                 .routes(routes::mcp::routes)
                 .routes(routes::ops::routes)
                 .health("/up");
@@ -132,7 +130,6 @@ fn application() -> ApplicationBuilder {
                 web.prepend((record_route, inflight_gate))
                     .append(record_client_network)
                     .append(inertia::middleware(HandleInertiaRequests))
-                    .append(example_middleware)
                     .append(add_security_headers);
             });
 

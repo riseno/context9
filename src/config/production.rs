@@ -15,8 +15,7 @@ use super::ondemand::OnDemand;
 /// What a hosted server needs beyond a local one.
 #[derive(Clone, Section)]
 pub struct Production {
-    /// The proxies whose `X-Forwarded-For` is believed, as addresses or CIDRs; empty trusts none,
-    /// except on Laravel Cloud, where it trusts the proxy that calls the server.
+    /// The proxies whose `X-Forwarded-For` is believed, as addresses or CIDRs; empty trusts none.
     #[env("TRUSTED_PROXIES", separator = ",")]
     pub trusted_proxies: Vec<String>,
     /// The GitHub ids of the operators.
@@ -107,7 +106,7 @@ pub fn problems(config: &Config) -> Vec<String> {
             }
         }
     }
-    if on_demand.enabled && proxies.is_empty() && !app.laravel_cloud {
+    if on_demand.enabled && proxies.is_empty() {
         problems.push(
             "`TRUSTED_PROXIES` is empty while `ONDEMAND_ENABLED` is true: every caller would arrive with Caddy's \
              address and share one on-demand quota; set Caddy's address, such as `172.28.0.2/32`."
@@ -122,8 +121,7 @@ pub fn problems(config: &Config) -> Vec<String> {
     if !malformed.is_empty() {
         problems.push(format!(
             "`TRUSTED_PROXIES` holds {}, not an address or CIDR: list Caddy's address, such as `172.28.0.2/32`; \
-             `*` would let a caller that reaches the server without Caddy choose its own address; on Laravel Cloud, \
-             leave it empty.",
+             `*` would let a caller that reaches the server without Caddy choose its own address.",
             malformed.join(", ")
         ));
     }

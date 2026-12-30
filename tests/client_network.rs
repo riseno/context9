@@ -31,59 +31,6 @@ fn trusted() -> Application {
     with_test_route(app::testing::configure().with_env("TRUSTED_PROXIES", "172.18.0.0/16"))
 }
 
-fn on_cloud() -> Application {
-    with_test_route(
-        app::testing::configure()
-            .with_env("LARAVEL_CLOUD", "true")
-            .with_env("TRUSTED_PROXIES", ""),
-    )
-}
-
-fn on_cloud_with_the_fallback() -> Application {
-    with_test_route(
-        app::testing::configure()
-            .with_env("LARAVEL_CLOUD", "true")
-            .with_env("TRUSTED_PROXIES", support::cloud_fallback_proxies()),
-    )
-}
-
-/// `src/app.rs` sets no proxies for an empty list, so the framework's Cloud default holds: the
-/// calling proxy is trusted, and what a caller put before the address it saw is ignored.
-#[laravel::test(app = on_cloud)]
-async fn on_laravel_cloud_an_empty_list_trusts_the_calling_proxy(app: Application) {
-    let response = app
-        .get("/test-network")
-        .with_ip([10, 0, 3, 7])
-        .header("x-forwarded-for", "1.1.1.1, 198.51.100.7")
-        .await;
-
-    response.assert_ok().assert_see_text("198.51.100.7");
-}
-
-/// With the fallback list, a Cloudflare address after the client's is skipped too.
-#[laravel::test(app = on_cloud_with_the_fallback)]
-async fn the_cloudflare_fallback_skips_an_edge_hop(app: Application) {
-    let response = app
-        .get("/test-network")
-        .with_ip([10, 0, 3, 7])
-        .header("x-forwarded-for", "1.1.1.1, 198.51.100.7, 172.70.1.2")
-        .await;
-
-    response.assert_ok().assert_see_text("198.51.100.7");
-}
-
-/// Workers' subrequests come from `2a06:98c0::/29`: trusted, a Worker could name any client.
-#[laravel::test(app = on_cloud_with_the_fallback)]
-async fn the_fallback_does_not_believe_a_workers_address(app: Application) {
-    let response = app
-        .get("/test-network")
-        .with_ip([10, 0, 3, 7])
-        .header("x-forwarded-for", "9.9.9.9, 2a06:98c0:3600::103")
-        .await;
-
-    response.assert_ok().assert_see_text("2a06:98c0:3600::/48");
-}
-
 #[laravel::test(app = app_with_test_route)]
 async fn forwarded_for_is_ignored_when_no_proxy_is_trusted(app: Application) {
     let response = app

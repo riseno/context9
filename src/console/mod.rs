@@ -1,6 +1,5 @@
 mod eval;
 mod feedback;
-mod inspire;
 mod library;
 mod ops;
 mod prune;
@@ -16,7 +15,6 @@ use crate::retrieval::trust;
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
     schedule.use_cache("database");
-    schedule.command("inspire").hourly();
     schedule
         .call(refresh_due)
         .name("refresh-due")

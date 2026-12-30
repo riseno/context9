@@ -25,7 +25,7 @@ x-context9: &context9
   tmpfs: [/tmp]
   # Over SERVER_SHUTDOWN_TIMEOUT's 20 seconds, so the server finishes its requests before a kill.
   stop_grace_period: 40s
-  # Optional only so that deploy/check-compose.sh can check this file against the example; a
+  # Optional so that `docker compose config` resolves this file before .env.production exists; a
   # production start without it refuses the empty APP_KEY.
   env_file:
     - path: .env.production

@@ -23,5 +23,5 @@ Thumbs.db
 /storage/docker
 /.superpowers
 
-# Retrieval eval runs (scripts/eval-stack.sh, eval:run --out)
+# Retrieval eval runs (eval:run --out)
 /eval/runs/

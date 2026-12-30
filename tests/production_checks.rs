@@ -103,54 +103,11 @@ fn a_short_metrics_token_is_a_problem() {
 }
 
 #[test]
-fn outside_cloud_an_empty_list_is_still_a_problem() {
+fn an_empty_list_is_a_problem_while_on_demand_is_on() {
     let problem = the_problem(&[("TRUSTED_PROXIES", "")], "TRUSTED_PROXIES");
 
     assert!(problem.contains("Caddy"), "{problem}");
-    the_problem(
-        &[("LARAVEL_CLOUD", "false"), ("TRUSTED_PROXIES", "")],
-        "TRUSTED_PROXIES",
-    );
     assert!(problems_with(&[("TRUSTED_PROXIES", ""), ("ONDEMAND_ENABLED", "false")]).is_empty());
-}
-
-/// Laravel Cloud's proxy is trusted when the list is empty (`TrustProxies::on_laravel_cloud`).
-#[test]
-fn cloud_needs_no_trusted_proxies() {
-    assert!(problems_with(&[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", "")]).is_empty());
-}
-
-#[test]
-fn a_star_is_refused_on_cloud_too() {
-    let problem = the_problem(
-        &[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", "*")],
-        "TRUSTED_PROXIES",
-    );
-
-    assert!(problem.contains("not an address or CIDR"), "{problem}");
-    assert!(problem.contains("Laravel Cloud"), "{problem}");
-}
-
-#[test]
-fn the_cloudflare_fallback_list_is_accepted() {
-    let fallback = support::cloud_fallback_proxies();
-    let entries: Vec<&str> = fallback.split(',').collect();
-
-    for network in [
-        "127.0.0.0/8",
-        "::1",
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "fc00::/7",
-        "173.245.48.0/20",
-        "104.16.0.0/13",
-        "2400:cb00::/32",
-        "2c0f:f248::/32",
-    ] {
-        assert!(entries.contains(&network), "{network} is missing from {fallback}");
-    }
-    assert!(problems_with(&[("LARAVEL_CLOUD", "true"), ("TRUSTED_PROXIES", &fallback)]).is_empty());
 }
 
 #[test]

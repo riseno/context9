@@ -10,12 +10,12 @@ Report it privately: on this repository's **Security** tab choose **Report a vul
 
 Include:
 
-- the version or commit, and whether it is the hosted server or your own;
+- the version or commit;
 - what an attacker can do;
 - the steps or a request that reproduces it;
 - a suggested fix, if you have one.
 
-Do not include real API keys, secrets or other people's data. Please test against your own server, and do not degrade the hosted one.
+Do not include real API keys, secrets or other people's data. Please test against your own server.
 
 ## What happens next
 
