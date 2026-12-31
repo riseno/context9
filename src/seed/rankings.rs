@@ -124,6 +124,13 @@ impl PageCursor {
         self.page = 0;
     }
 
+    /// Whether a ranking read to `pages` pages gave under half the names asked for. Each registry
+    /// has far more packages than any depth, so it came back empty or cut off.
+    pub fn short(&self, pages: u32) -> bool {
+        let half = pages as usize * PER_PAGE / 2;
+        self.found.is_empty() || self.found.iter().any(|ranking| ranking.len() < half)
+    }
+
     /// `(repository, package, rank)` of what was read, best first, one row per repository.
     pub fn ranked(&self, registry: &str) -> Rows {
         let mut seen = HashSet::new();

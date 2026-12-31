@@ -17,6 +17,7 @@ use serde_json::Value;
 use crate::catalogue::packages;
 use crate::config::catalogue::Catalogue;
 use crate::config::limits::Limits;
+use crate::config::refresh::Refresh;
 use crate::config::seed::Seed;
 use crate::feeds::{self, heads};
 use crate::ingest::{self, host, license, register};
@@ -36,6 +37,9 @@ const RETRY_DAYS: i64 = 30;
 const RESUME_DAYS: i64 = 6;
 const DRY_PAGES: u64 = 3;
 const REPORT: &str = "report:discover";
+/// How a candidate's reason begins when GitHub calls its repository something else now.
+const RENAMED: &str = "renamed to ";
+const REGISTERED: &str = "already registered as ";
 /// The long list's hand table, built in: the image need not ship the file.
 const EXCLUDED: &str = include_str!("../../seed/EXCLUDED.md");
 /// Type stubs for other projects' packages, and applications the registries also carry.
@@ -63,6 +67,8 @@ pub struct Report {
     pub tokens_budget: u64,
     /// Why the drain would queue nothing now, or why nothing was looked for.
     pub stopped: Option<String>,
+    /// Registries whose ranking came back empty or cut short, so that nothing was marked quiet.
+    pub short_rankings: Vec<String>,
 }
 
 /// Fills `catalogue_candidates` from every registry's ranking. A run that fails keeps what it
@@ -113,12 +119,19 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         }
         let mut rows = cursor.ranked(registry);
         rows.retain(|(_, package, _)| !excluded.contains(&(registry.to_owned(), package.to_lowercase())));
+        if rows.is_empty() || cursor.short(pages) {
+            report.short_rankings.push(registry.to_owned());
+        }
         per_registry.push((registry, rows));
     }
 
     // One registry's places, spread as far apart as its weight puts them in the full list.
     let spread = only.map_or(1.0, |_| 100.0 / f64::from(registries[0].1));
     let ranked = rankings::interleave(per_registry);
+    let places: HashMap<String, f64> = (1u32..)
+        .zip(&ranked)
+        .map(|(place, ranked)| (ranked.repo.clone(), f64::from(place)))
+        .collect();
     judge(ranked, spread, only.is_some(), dry_run, &mut report).await?;
 
     report.tokens_week = week_tokens().await?;
@@ -131,6 +144,10 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
                 .await?;
         }
         feeds::store_cursor(REPORT, Some(&serde_json::to_string(&report)?), None).await?;
+        // Absence from less than the whole list means nothing.
+        if only.is_none() && report.short_rankings.is_empty() {
+            mark_quiet(&places, false).await?;
+        }
     }
     Ok(report)
 }
@@ -229,8 +246,8 @@ async fn judge(
             {
                 let registered = slug(&name).filter(|slug| slugs.contains(slug));
                 let renamed = match &registered {
-                    Some(slug) => format!("already registered as {slug}"),
-                    None => format!("renamed to {name}"),
+                    Some(slug) => format!("{REGISTERED}{slug}"),
+                    None => format!("{RENAMED}{name}"),
                 };
                 store(&repo, ranked, &meta, *place, Some(&renamed), dry_run, report).await?;
                 decided.insert(repo, false);
@@ -527,6 +544,109 @@ pub async fn week_tokens() -> laravel::Result<u64> {
     .unsigned_abs())
 }
 
+/// What one marking did; in a dry run, what it would.
+#[derive(Debug, Default)]
+pub struct QuietRun {
+    /// Libraries that ranked outside the list.
+    pub out: u64,
+    /// The slugs that became quiet.
+    pub quieted: Vec<String>,
+}
+
+/// Counts, for each GitHub library, the discoveries in a row that did not rank it, and marks it
+/// quiet after `CATALOGUE_QUIET_RUNS` of them. `ranked_repos` is one whole interleaved list, each
+/// repository at its place from 1.
+pub async fn mark_quiet(ranked_repos: &HashMap<String, f64>, dry_run: bool) -> laravel::Result<QuietRun> {
+    let config = Catalogue::current();
+    let cap = Limits::current().library_cap;
+    // With no cap there is no target: only a repository that is not listed is outside.
+    let inside = match cap {
+        0 => f64::INFINITY,
+        cap => config.quiet_factor * cap.saturating_sub(Seed::current().reserve) as f64,
+    };
+    let places = places_by_slug(ranked_repos).await?;
+    let warm = Refresh::current().warm_queries;
+    let now = laravel::now();
+    let since = now.minus(30.days()).date();
+    let now = now.timestamp();
+
+    db::transaction(async |_| {
+        // No other host's repository, and no other kind of source, can be in the list.
+        let rows = db::query!(
+            "SELECT l.id, l.slug, l.out_of_list_runs, l.quiet_since IS NOT NULL AS quiet,
+                    COALESCE((SELECT SUM(q.queries) FROM query_stats q
+                              WHERE q.library_id = l.id AND q.day > {since}), 0)::bigint AS queries
+             FROM libraries l
+             WHERE l.kind = 'git' AND l.state IN ('queued', 'active')
+               AND lower(l.repo_url) LIKE 'https://github.com/%'
+             ORDER BY l.id"
+        )
+        .select()
+        .await?;
+        let mut run = QuietRun::default();
+        for row in &rows {
+            let slug: String = row.try_get("slug")?;
+            let runs: i32 = row.try_get("out_of_list_runs")?;
+            let was_quiet: bool = row.try_get("quiet")?;
+            let out = places.get(&slug).is_none_or(|&place| place > inside);
+            let runs = if out { runs.saturating_add(1) } else { 0 };
+            let quiet = out
+                && row.try_get::<i64>("queries")? < warm
+                && (was_quiet || u64::try_from(runs).unwrap_or_default() >= config.quiet_runs);
+            run.out += u64::from(out);
+            if quiet && !was_quiet {
+                run.quieted.push(slug);
+            }
+            if !dry_run {
+                let id: u64 = row.try_get("id")?;
+                db::query!(
+                    "UPDATE libraries SET out_of_list_runs = {runs},
+                         quiet_since = CASE WHEN {quiet} THEN COALESCE(quiet_since, {now}) END
+                     WHERE id = {id}"
+                )
+                .update()
+                .await?;
+            }
+        }
+        Ok(run)
+    })
+    .await
+}
+
+/// Each listed repository's best place, by library ID. Package metadata keeps a renamed
+/// repository's old name, so the place also counts for the name its candidate row gives it.
+async fn places_by_slug(ranked_repos: &HashMap<String, f64>) -> laravel::Result<HashMap<String, f64>> {
+    let (renamed, registered) = (format!("{RENAMED}%"), format!("{REGISTERED}%"));
+    let renames = db::query!(
+        "SELECT repo, reason FROM catalogue_candidates
+         WHERE reason LIKE {renamed} OR reason LIKE {registered}"
+    )
+    .select()
+    .await?;
+    let mut names: Vec<(String, f64)> = ranked_repos
+        .iter()
+        .map(|(repo, &place)| (repo.clone(), place))
+        .collect();
+    for row in &renames {
+        let repo: String = row.try_get("repo")?;
+        let Some(&place) = ranked_repos.get(&repo) else {
+            continue;
+        };
+        let reason: String = row.try_get("reason")?;
+        // A library ID on GitHub is `/` and the name.
+        let name = reason.trim_start_matches(RENAMED).trim_start_matches(REGISTERED);
+        names.push((name.trim_start_matches('/').to_owned(), place));
+    }
+    let mut places = HashMap::new();
+    for (name, place) in names {
+        if let Some(slug) = slug(&name) {
+            let best = places.entry(slug).or_insert(place);
+            *best = place.min(*best);
+        }
+    }
+    Ok(places)
+}
+
 /// What one tick of the drain did.
 #[derive(Debug, Default)]
 pub struct DrainRun {
@@ -631,7 +751,7 @@ async fn take(config: &Catalogue, dry_run: bool, seen: &mut Vec<String>, run: &m
         // ponytail: a host that errors for one repository alone (not a 404) holds the queue at it;
         // skip it after some ticks if one ever does.
         queue::Held::Waiting => queue::refusal(&repo.url).await?,
-        _ => Some(format!("already registered as {}", repo.slug)),
+        _ => Some(format!("{REGISTERED}{}", repo.slug)),
     };
     let reason = match reason {
         None if !dry_run => db::transaction(async |_| add(&candidate, &repo.slug).await)

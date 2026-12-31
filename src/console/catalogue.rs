@@ -108,6 +108,10 @@ pub async fn catalogue_discover(
     if let Some(reason) = report.stopped {
         console.line(format!("Not queueing: {reason}"));
     }
+    if !report.short_rankings.is_empty() {
+        let short = report.short_rankings.join(", ");
+        console.line(format!("Short ranking, so nothing marked quiet: {short}"));
+    }
     Ok(())
 }
 
