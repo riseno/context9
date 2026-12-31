@@ -1,16 +1,15 @@
 //! What a visitor to the repository reads: the licence, the README, the client guides, the
 //! policies and the templates.
 
+mod support;
+
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
+use support::read;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
-}
-
-fn read(path: &str) -> String {
-    std::fs::read_to_string(root().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
 
 /// The targets of `file`'s Markdown links.

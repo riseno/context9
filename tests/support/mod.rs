@@ -266,3 +266,9 @@ pub fn fake_query_embeddings() -> HttpFake {
         json!({ "data": data })
     })
 }
+
+/// A file of the repository, by its path from the root.
+pub fn read(path: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+        .unwrap_or_else(|error| panic!("{path}: {error}"))
+}
