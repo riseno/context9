@@ -370,6 +370,21 @@ async fn a_failed_ranking_resumes_at_the_stored_page(_app: Application) -> larav
 }
 
 #[laravel::test(app = shallow)]
+async fn a_ranking_that_keeps_failing_does_not_refetch_the_finished_ones(_app: Application) -> laravel::Result<()> {
+    {
+        let _failing = failing_second_page(full_page());
+        discover::discover(false).await?;
+    }
+    let http = failing_second_page(full_page());
+
+    discover::discover(false).await?;
+
+    http.assert_not_sent(|request| !request.url().contains("npmjs.org") && request.url().contains("ecosyste.ms"));
+    http.assert_sent(|request| request.url().contains("npmjs.org") && request.url().ends_with("&page=2"));
+    Ok(())
+}
+
+#[laravel::test(app = shallow)]
 async fn a_week_old_ranking_is_read_again(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     {
@@ -401,7 +416,7 @@ async fn the_scheduled_discovery_resumes_an_interrupted_run_and_then_waits_a_wee
 
     app.travel(2.hours());
     console::discover_catalogue().await?;
-    http.assert_sent(|request| request.url().contains("rubygems.org"));
+    http.assert_sent(|request| request.url().contains("npmjs.org") && request.url().ends_with("&page=2"));
     http.assert_not_sent(first_npm_page);
 
     let http = faked(|_: &Request| "[]".to_owned());

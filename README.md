@@ -142,7 +142,7 @@ CATALOGUE_FEEDS=true           # check libraries when their registry reports a r
 
 Discovery runs inside `scheduler` and at the default depth takes about 140 MB of its memory limit.
 
-With `CATALOGUE_FEEDS` on, a library that a feed or the GitHub scan covers is otherwise checked only every `CATALOGUE_SAFETY_NET_DAYS` (30). It counts as covered only while its watcher is running: a feed pull or a scan that worked in the last 48 hours.
+With `CATALOGUE_FEEDS` on, a library that a feed or the GitHub scan covers is otherwise checked only every `CATALOGUE_SAFETY_NET_DAYS` (30). It counts as covered only while its watcher is running: a feed pull or a scan that worked in the last 48 hours. A GitHub default branch counts only on the scan, which has to have read the repository, and within 2 hours of a release the feeds saw.
 
 The feeds match releases to libraries by package name. Discovery records the names of what it adds; for libraries you already hold that `seed/popular.json` lists, record them once. The release image has no `seed/` directory, so mount it from your clone:
 

@@ -200,12 +200,14 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         ));
     }
     if !dry_run {
-        // A ranking that failed keeps what it read, for a run of this week to go on from.
-        for (registry, _) in registries.iter().filter(|(registry, _)| !unfinished.contains(registry)) {
-            let feed = format!("discover:{registry}");
-            db::query!("DELETE FROM feed_cursors WHERE feed = {feed}")
-                .delete()
-                .await?;
+        // While a ranking fails, each keeps what it read, so that a run of this week reads only the rest.
+        if unfinished.is_empty() {
+            for (registry, _) in &registries {
+                let feed = format!("discover:{registry}");
+                db::query!("DELETE FROM feed_cursors WHERE feed = {feed}")
+                    .delete()
+                    .await?;
+            }
         }
         feeds::store_cursor(REPORT, Some(&serde_json::to_string(&report)?), None).await?;
         if whole {

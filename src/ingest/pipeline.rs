@@ -704,7 +704,8 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
                 state: VersionState::Finalized,
                 error: None::<String>,
                 check_failures: 0,
-                checked_at: laravel::now(),
+                // A version made due while the run was live stays so.
+                checked_at: version.checked_at.map(|_| laravel::now().timestamp()),
             })
             .await?;
         } else {

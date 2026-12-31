@@ -604,6 +604,25 @@ async fn non_git_source_with_the_same_digest_ends_without_a_new_generation(app: 
 }
 
 #[laravel::test]
+async fn an_unchanged_run_leaves_a_version_made_due_still_due(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = repo();
+    let (_, version) = indexed(&app, &repo).await?;
+    // A release that arrived while the run was live.
+    db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+        .update()
+        .await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+
+    let after = reload(&version).await?;
+    assert_eq!((after.generation, after.checked_at), (1, None));
+    Ok(())
+}
+
+#[laravel::test]
 async fn reindex_forces_a_run_on_an_unchanged_repo(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();
     let repo = repo();

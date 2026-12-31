@@ -56,6 +56,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .alter("library_versions", |table| {
             table.string("docs_oid").nullable();
             table.timestamp("scanned_at").nullable();
+            table.timestamp("read_at").nullable();
         })
         .await
 }

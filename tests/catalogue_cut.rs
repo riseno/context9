@@ -112,7 +112,8 @@ impl Fixture {
             docs_oid: Some(docs_oid_of_tree("d1")),
             check_failures: self.failures,
             checked_at: Some(checked_at),
-            scanned_at: Some(laravel::now().timestamp())
+            scanned_at: Some(laravel::now().timestamp()),
+            read_at: Some(laravel::now().timestamp())
         })
         .await?;
         if let Some(registry) = self.package {
@@ -237,8 +238,20 @@ async fn without_evidence_of_a_watcher_a_version_keeps_its_tier(app: Application
     for (name, scanned) in [("stale-scan", Some(49)), ("never-scanned", None), ("scanned", Some(47))] {
         let (_, mut version) = Fixture::new(name, 168).create().await?;
         let scanned_at = scanned.map(|hours: i64| laravel::now().minus(hours.hours()).timestamp());
-        update!(version { scanned_at: scanned_at }).await?;
+        update!(version { read_at: scanned_at }).await?;
     }
+    // A healthy package feed says nothing of a version the head scan watches.
+    feed_read("rubygems", 1, 0).await?;
+    let (_, mut released) = Fixture {
+        package: Some("rubygems"),
+        ..Fixture::new("released", 168)
+    }
+    .create()
+    .await?;
+    update!(released {
+        read_at: None::<Timestamp>
+    })
+    .await?;
 
     refresh::run_due().await?;
 
@@ -248,9 +261,42 @@ async fn without_evidence_of_a_watcher_a_version_keeps_its_tier(app: Application
             "/acme/failing-feed:latest",
             "/acme/never-read:latest",
             "/acme/never-scanned:latest",
+            "/acme/released:latest",
             "/acme/stale-feed:latest",
             "/acme/stale-scan:latest"
         ]
+    );
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn a_repository_the_scan_could_not_read_is_not_watched(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let _git = remotes(|_| false);
+    let mut versions = Vec::new();
+    // Read by the last scan, a day ago; the scan asks in this order.
+    for name in ["errored", "missing", "read"] {
+        let (_, mut version) = Fixture::new(name, 168).create().await?;
+        let scanned_at = Some(laravel::now().minus(21.hours()).timestamp());
+        update!(version { scanned_at: scanned_at }).await?;
+        versions.push(version);
+    }
+    let head = json!({ "defaultBranchRef": { "target": { "oid": OLD, "tree": { "oid": "root", "entries": [] } } } });
+    let _http = client::fake().with("api.github.com/graphql", move |_: &Request| {
+        json!({
+            "data": { "r0": head, "r1": null, "r2": head },
+            "errors": [{ "path": ["r0"], "message": "timeout" }],
+        })
+    });
+
+    assert_eq!(heads::scan(10, false).await?.libraries, 3);
+    // Asked, so they wait their turn behind the others like any other.
+    assert_eq!(heads::scan(10, false).await?.libraries, 0);
+    refresh::run_due().await?;
+
+    assert_eq!(
+        checked_since(laravel::now().timestamp()).await?,
+        ["/acme/errored:latest", "/acme/missing:latest"]
     );
     Ok(())
 }
@@ -380,7 +426,7 @@ async fn catalogue(feeds: bool) -> laravel::Result<()> {
         let id = row.id;
         // Read over the last twenty hours, as hourly scans leave them.
         let scanned = laravel::now().minus((library as i64 % 20).hours()).timestamp();
-        db::query!("UPDATE library_versions SET scanned_at = {scanned} WHERE library_id = {id}")
+        db::query!("UPDATE library_versions SET scanned_at = {scanned}, read_at = {scanned} WHERE library_id = {id}")
             .update()
             .await?;
         db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({id}, {today}, {queries})")

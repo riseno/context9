@@ -35,7 +35,8 @@ pub struct ScanRun {
 /// for each failure in a row, as `refresh::interval` does), the longest unscanned first. A version
 /// pinned to a ref is left to `refresh::run_due`. A rate limit ends the scan; a call that fails
 /// otherwise is halved until only the repository at fault goes unread, and what went unread is not
-/// marked scanned. A dry run asks GitHub, and writes and starts nothing.
+/// marked scanned. A repository GitHub answers about without its head waits its turn like the others,
+/// but is not marked read. A dry run asks GitHub, and writes and starts nothing.
 pub async fn scan(limit: usize, dry_run: bool) -> laravel::Result<ScanRun> {
     let mut run = ScanRun::default();
     if OnDemand::current().github_token.is_empty() {
@@ -233,7 +234,7 @@ async fn apply(
             }
         }
         if !dry_run {
-            mark(version.id, learned).await?;
+            mark(version.id, target["oid"].is_string(), learned).await?;
         }
     }
     Ok(())
@@ -254,10 +255,12 @@ fn tier_due(version: &LibraryVersion, queries: i64) -> bool {
 
 /// `commit_sha` is left at the indexed commit, so that `refresh::run_due`'s check still sees
 /// documentation the digest does not cover.
-async fn mark(version_id: u64, docs_oid: Option<String>) -> laravel::Result<()> {
+async fn mark(version_id: u64, read: bool, docs_oid: Option<String>) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
+    let read_at = read.then_some(now);
     db::query!(
-        "UPDATE library_versions SET scanned_at = {now}, docs_oid = COALESCE({docs_oid}, docs_oid)
+        "UPDATE library_versions
+         SET scanned_at = {now}, read_at = {read_at}, docs_oid = COALESCE({docs_oid}, docs_oid)
          WHERE id = {version_id}"
     )
     .update()

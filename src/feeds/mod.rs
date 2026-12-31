@@ -255,9 +255,7 @@ async fn check(
                 return Ok(());
             };
             let checked = if scan_watches(library, &version) {
-                db::query!("UPDATE library_versions SET scanned_at = NULL WHERE id = {version.id}")
-                    .update()
-                    .await?;
+                refresh::await_scan(version.id).await?;
                 Checked::Unchanged
             } else {
                 let checked = refresh::check(&version, library, false).await?;

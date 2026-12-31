@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use app::catalogue::{counters, packages};
 use app::feeds::{self, Feed, FeedRun, FeedState, Limits, Pulled, Release};
 use app::ingest::refresh;
-use app::models::{FeedCursor, Library, LibraryKind, LibraryPackage, LibraryState, LibraryVersion};
+use app::models::{FeedCursor, Library, LibraryKind, LibraryPackage, LibraryState, LibraryVersion, VersionState};
 use async_trait::async_trait;
 use laravel::db;
 use laravel::model::{create, update};
@@ -351,7 +351,8 @@ fn scanning() -> Application {
 }
 
 #[laravel::test(app = scanning)]
-async fn a_release_the_head_scan_watches_is_left_to_it(_app: Application) -> laravel::Result<()> {
+async fn a_release_the_head_scan_watches_is_left_to_it(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
     let (mut one, mut version) = library("/acme/one", LibraryKind::Git, "one").await?;
     update!(one {
         repo_url: "https://github.com/acme/one"
@@ -360,7 +361,11 @@ async fn a_release_the_head_scan_watches_is_left_to_it(_app: Application) -> lar
     update!(version {
         git_ref: None::<String>,
         commit_sha: Some("1111111111111111111111111111111111111111".to_owned()),
-        scanned_at: Some(laravel::now().timestamp())
+        state: VersionState::Finalized,
+        generation: 1,
+        scanned_at: Some(laravel::now().timestamp()),
+        read_at: Some(laravel::now().timestamp()),
+        checked_at: Some(laravel::now().minus(168.hours()).timestamp())
     })
     .await?;
     let _git = process::fake().prevent_stray_processes();
@@ -371,6 +376,10 @@ async fn a_release_the_head_scan_watches_is_left_to_it(_app: Application) -> lar
     assert_eq!(LibraryVersion::find_or_fail(version.id).await?.scanned_at, None);
     assert_eq!(seen_versions().await?, [Some("1.0.0".to_owned())]);
     assert_eq!((counted("feed_event").await?, counted("refresh_run").await?), (1, 0));
+    // The scan has a little while to read it, and the healthy feed does not stand in for the scan.
+    assert_eq!(refresh::run_due().await?.checked, 0);
+    app.travel(2.hours());
+    assert_eq!(refresh::run_due().await?.checked, 1);
     Ok(())
 }
 
