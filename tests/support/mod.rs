@@ -11,6 +11,9 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use app::catalogue::counters;
+use app::feeds::Limits;
+use app::ingest::git::docs_digest;
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use laravel::db::Vector;
 use laravel::http::client::{self, HttpFake, Request};
@@ -272,3 +275,39 @@ pub fn read(path: &str) -> String {
     std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
         .unwrap_or_else(|error| panic!("{path}: {error}"))
 }
+
+/// An active library of the GitHub repository its slug names.
+pub async fn github_library(slug: &str, state: LibraryState) -> laravel::Result<Library> {
+    create!(Library::factory() {
+        slug,
+        repo_url: format!("https://github.com{slug}"),
+        state,
+    })
+    .await
+}
+
+/// The version as the database holds it now.
+pub async fn reload(version: &LibraryVersion) -> laravel::Result<LibraryVersion> {
+    LibraryVersion::find_or_fail(version.id).await
+}
+
+/// Today's count of `name`; 0 when nothing was counted.
+pub async fn counted(name: &str) -> laravel::Result<u64> {
+    Ok(counters::day(laravel::time::today())
+        .await?
+        .get(name)
+        .copied()
+        .unwrap_or(0))
+}
+
+/// The documentation id of a root tree whose `docs` directory is `tree`.
+pub fn docs_oid_of_tree(tree: &str) -> String {
+    docs_digest("unused", [("docs", "tree", tree)])
+}
+
+/// A feed pull's limits, wide enough that a fixture meets none.
+pub const LIMITS: Limits = Limits {
+    max_events: 1000,
+    max_bytes: 1_000_000,
+    max_seconds: 30,
+};

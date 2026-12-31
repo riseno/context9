@@ -16,9 +16,8 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow;
-use support::database_queue;
 use support::git::Repo;
-use support::{fake_embeddings, seed_demo};
+use support::{database_queue, fake_embeddings, reload, seed_demo};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -46,10 +45,6 @@ async fn indexed(app: &Application, repo: &Repo) -> laravel::Result<(Library, Li
         .assert_completed();
     let version = LibraryVersion::find_or_fail(registered.version.id).await?;
     Ok((Library::find_or_fail(version.library_id).await?, version))
-}
-
-async fn reload(version: &LibraryVersion) -> laravel::Result<LibraryVersion> {
-    LibraryVersion::find_or_fail(version.id).await
 }
 
 async fn ask(slug: &str, version: Option<&str>) -> laravel::Result<ContextOutcome> {

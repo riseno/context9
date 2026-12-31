@@ -3,7 +3,7 @@ mod support;
 use app::catalogue::counters;
 use app::console;
 use app::ingest::register;
-use app::models::{Candidate, CandidateStatus, FeedCursor, Library, LibraryKind, LibraryState, Takedown};
+use app::models::{Candidate, CandidateStatus, FeedCursor, LibraryKind, LibraryState, Takedown};
 use app::seed::discover::{self, Report};
 use app::workflows::IndexLibraryVersion;
 use laravel::db;
@@ -13,6 +13,7 @@ use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use support::git::Repo;
+use support::github_library;
 
 fn discovering() -> Application {
     app::testing::configure()
@@ -127,15 +128,6 @@ async fn candidate(repo: &str) -> laravel::Result<Candidate> {
         .await
 }
 
-async fn library(slug: &str) -> laravel::Result<Library> {
-    create!(Library::factory() {
-        slug: slug,
-        repo_url: format!("https://github.com{slug}"),
-        state: LibraryState::Active,
-    })
-    .await
-}
-
 fn skipped(report: &Report) -> Vec<(&str, &str)> {
     report
         .skipped
@@ -178,7 +170,7 @@ async fn new_popular_repository_becomes_a_candidate(_app: Application) -> larave
 
 #[laravel::test(app = discovering)]
 async fn existing_library_is_not_a_candidate(_app: Application) -> laravel::Result<()> {
-    library("/acme/widget").await?;
+    github_library("/acme/widget", LibraryState::Active).await?;
     let http = ranking(&["widget"]);
 
     let report = discover::discover(false).await?;
@@ -195,7 +187,7 @@ async fn existing_library_is_not_a_candidate(_app: Application) -> laravel::Resu
 
 #[laravel::test(app = discovering)]
 async fn skip_reasons_are_reported(_app: Application) -> laravel::Result<()> {
-    library("/acme/newname").await?;
+    github_library("/acme/newname", LibraryState::Active).await?;
     create!(Takedown {
         slug: "/acme/takendown",
         repo_url: "https://github.com/acme/takendown",
@@ -497,8 +489,8 @@ async fn a_takedown_under_the_old_name_holds_a_new_name_decided_first(_app: Appl
 
 #[laravel::test(app = discovering)]
 async fn a_catalogued_librarys_new_name_is_held(_app: Application) -> laravel::Result<()> {
-    library("/acme/moved").await?;
-    library("/acme/relocated").await?;
+    github_library("/acme/moved", LibraryState::Active).await?;
+    github_library("/acme/relocated", LibraryState::Active).await?;
     create!(Takedown {
         slug: "/acme/relocated",
         repo_url: "https://github.com/acme/relocated",
@@ -672,7 +664,7 @@ fn weekly() -> Application {
 
 #[laravel::test(app = weekly)]
 async fn guards_count_what_would_be_added_and_what_was_queued(app: Application) -> laravel::Result<()> {
-    library("/acme/held").await?;
+    github_library("/acme/held", LibraryState::Active).await?;
     assert_eq!(discover::guard(1).await?, None);
     let cap = discover::guard(2).await?.expect("one place of two is taken");
     assert!(cap.starts_with("LIBRARY_CAP"), "{cap}");
@@ -690,7 +682,7 @@ async fn guards_count_what_would_be_added_and_what_was_queued(app: Application) 
     })
     .await?;
     assert_eq!(discover::guard(1).await?, None);
-    library("/acme/second").await?;
+    github_library("/acme/second", LibraryState::Active).await?;
     let full = discover::guard(1).await?.expect("the cap");
     assert!(full.starts_with("LIBRARY_CAP"), "{full}");
 

@@ -1,6 +1,5 @@
 mod support;
 
-use app::catalogue::counters;
 use app::feeds::heads::{self, ScanRun};
 use app::ingest::git;
 use app::models::{Library, LibraryState, LibraryVersion, Takedown, VersionState};
@@ -13,6 +12,7 @@ use laravel::time::{Timestamp, ToSpan};
 use serde_json::{Value, json};
 use support::git::{Repo, rev_parse};
 use support::logs::Logs;
+use support::{counted, docs_oid_of_tree, reload};
 
 const INDEXED: &str = "1111111111111111111111111111111111111111";
 const HEAD: &str = "2222222222222222222222222222222222222222";
@@ -47,20 +47,12 @@ async fn indexed(name: &str, docs_oid: Option<&str>) -> laravel::Result<LibraryV
     Ok(version)
 }
 
-async fn fresh(version: &LibraryVersion) -> laravel::Result<LibraryVersion> {
-    LibraryVersion::find_or_fail(version.id).await
-}
-
 /// A root tree with a docs directory, as GraphQL lists one.
 fn tree(docs: &str, src: &str) -> Value {
     json!({ "oid": format!("root-{docs}-{src}"), "entries": [
         { "name": "docs", "type": "tree", "oid": docs },
         { "name": "src", "type": "tree", "oid": src },
     ] })
-}
-
-fn digest(docs: &str) -> String {
-    git::docs_digest("unused", [("docs", "tree", docs)])
 }
 
 fn repository(head: &str, tree: Value) -> Value {
@@ -78,14 +70,6 @@ fn answering_one(repository: Value) -> HttpFake {
 
 fn query(request: &Request) -> String {
     request.data()["query"].as_str().unwrap_or_default().to_owned()
-}
-
-async fn counted(name: &str) -> laravel::Result<u64> {
-    Ok(counters::day(laravel::time::today())
-        .await?
-        .get(name)
-        .copied()
-        .unwrap_or(0))
 }
 
 fn scanned(libraries: u64, calls: u64, moved: u64, started: u64) -> ScanRun {
@@ -117,15 +101,15 @@ async fn a_batch_of_120_libraries_makes_3_calls(_app: Application) -> laravel::R
 
 #[laravel::test(app = with_token)]
 async fn a_head_move_outside_docs_starts_no_run_and_keeps_commit_sha(_app: Application) -> laravel::Result<()> {
-    let version = indexed("demo", Some(&digest("d1"))).await?;
+    let version = indexed("demo", Some(&docs_oid_of_tree("d1"))).await?;
     let _http = answering_one(repository(HEAD, tree("d1", "s2")));
 
     let run = heads::scan(10, false).await?;
 
     assert_eq!(run, scanned(1, 1, 0, 0));
-    let after = fresh(&version).await?;
+    let after = reload(&version).await?;
     assert_eq!(after.commit_sha.as_deref(), Some(INDEXED));
-    assert_eq!(after.docs_oid, Some(digest("d1")));
+    assert_eq!(after.docs_oid, Some(docs_oid_of_tree("d1")));
     assert!(after.scanned_at.is_some());
     assert_eq!(counted("refresh_run").await?, 0);
     Ok(())
@@ -133,14 +117,14 @@ async fn a_head_move_outside_docs_starts_no_run_and_keeps_commit_sha(_app: Appli
 
 #[laravel::test(app = with_token)]
 async fn a_docs_tree_change_starts_one_run_and_a_replay_starts_none(_app: Application) -> laravel::Result<()> {
-    let mut version = indexed("demo", Some(&digest("d1"))).await?;
+    let mut version = indexed("demo", Some(&docs_oid_of_tree("d1"))).await?;
     let _http = answering_one(repository(HEAD, tree("d2", "s1")));
 
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 1));
-    assert!(fresh(&version).await?.checked_at.is_some());
+    assert!(reload(&version).await?.checked_at.is_some());
     assert_eq!(heads::scan(10, false).await?, scanned(0, 0, 0, 0));
     // Even when scanned again, the live run is not started twice.
-    version = fresh(&version).await?;
+    version = reload(&version).await?;
     update!(version {
         scanned_at: None::<Timestamp>
     })
@@ -158,7 +142,7 @@ async fn a_missing_docs_oid_is_stored_when_the_head_is_the_indexed_commit(_app: 
 
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 0, 0));
 
-    assert_eq!(fresh(&version).await?.docs_oid, Some(digest("d1")));
+    assert_eq!(reload(&version).await?.docs_oid, Some(docs_oid_of_tree("d1")));
     Ok(())
 }
 
@@ -178,9 +162,9 @@ async fn a_missing_docs_oid_is_compared_with_the_indexed_commit(_app: Applicatio
     assert_eq!(heads::scan(10, false).await?, scanned(3, 1, 2, 2));
 
     http.assert_sent(|request| query(request).contains(&format!("baseline: object(oid: \"{INDEXED}\")")));
-    assert_eq!(fresh(&same).await?.docs_oid, Some(digest("d1")));
-    assert_eq!(fresh(&changed).await?.docs_oid, None);
-    assert_eq!(fresh(&gone).await?.docs_oid, None);
+    assert_eq!(reload(&same).await?.docs_oid, Some(docs_oid_of_tree("d1")));
+    assert_eq!(reload(&changed).await?.docs_oid, None);
+    assert_eq!(reload(&gone).await?.docs_oid, None);
     assert_eq!(counted("refresh_run").await?, 2);
     Ok(())
 }
@@ -210,7 +194,7 @@ async fn a_docs_folder_is_compared_by_its_tree_id(_app: Application) -> laravel:
             && query.contains(&format!(r#"baseline: object(expression: "{INDEXED}:a \"b\"")"#))
             && !query.contains("entries")
     });
-    assert_eq!(fresh(&unknown).await?.docs_oid.as_deref(), Some("t2"));
+    assert_eq!(reload(&unknown).await?.docs_oid.as_deref(), Some("t2"));
     Ok(())
 }
 
@@ -239,15 +223,15 @@ async fn graphql_entries_digest_as_the_checkout_does(_app: Application) -> larav
     let _http = answering_one(repository(HEAD, json!({ "oid": root, "entries": entries })));
 
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 0, 0));
-    assert_eq!(fresh(&version).await?.docs_oid, Some(served));
+    assert_eq!(reload(&version).await?.docs_oid, Some(served));
     Ok(())
 }
 
 #[laravel::test(app = with_token)]
 async fn a_not_found_repository_is_left_alone(_app: Application) -> laravel::Result<()> {
-    let gone = indexed("gone", Some(&digest("d1"))).await?;
+    let gone = indexed("gone", Some(&docs_oid_of_tree("d1"))).await?;
     let here = indexed("here", None).await?;
-    let failed = indexed("failed", Some(&digest("d1"))).await?;
+    let failed = indexed("failed", Some(&docs_oid_of_tree("d1"))).await?;
     let _http = answering(json!({
         "data": { "r0": null, "r1": repository(INDEXED, tree("d1", "s1")), "r2": repository(HEAD, Value::Null) },
         "errors": [
@@ -259,13 +243,13 @@ async fn a_not_found_repository_is_left_alone(_app: Application) -> laravel::Res
     assert_eq!(heads::scan(10, false).await?, scanned(3, 1, 0, 0));
 
     for version in [&gone, &failed] {
-        let after = fresh(version).await?;
+        let after = reload(version).await?;
         assert_eq!(after.commit_sha.as_deref(), Some(INDEXED));
-        assert_eq!(after.docs_oid, Some(digest("d1")));
+        assert_eq!(after.docs_oid, Some(docs_oid_of_tree("d1")));
         // Marked, so that it does not stay at the head of the queue.
         assert!(after.scanned_at.is_some());
     }
-    assert_eq!(fresh(&here).await?.docs_oid, Some(digest("d1")));
+    assert_eq!(reload(&here).await?.docs_oid, Some(docs_oid_of_tree("d1")));
     Ok(())
 }
 
@@ -280,7 +264,7 @@ async fn a_refused_call_marks_nothing(_app: Application) -> laravel::Result<()> 
     assert_eq!(heads::scan(100, false).await?, scanned(0, 1, 0, 0));
 
     http.assert_sent_count(1);
-    assert_eq!(fresh(&version).await?.scanned_at, None);
+    assert_eq!(reload(&version).await?.scanned_at, None);
     Ok(())
 }
 
@@ -327,7 +311,7 @@ async fn only_due_github_default_branches_no_takedown_covers_are_scanned(_app: A
 
     // Never scanned first, then the oldest scan, up to the limit.
     assert_eq!(heads::scan(1, false).await?.libraries, 1);
-    assert!(fresh(&due).await?.scanned_at.is_some());
+    assert!(reload(&due).await?.scanned_at.is_some());
     assert_eq!(heads::scan(10, false).await?.libraries, 1);
     http.assert_sent(|request| query(request).contains(r#"name: "older""#));
     Ok(())
@@ -335,12 +319,12 @@ async fn only_due_github_default_branches_no_takedown_covers_are_scanned(_app: A
 
 #[laravel::test(app = with_token)]
 async fn a_dry_run_counts_and_writes_nothing(_app: Application) -> laravel::Result<()> {
-    let version = indexed("demo", Some(&digest("d1"))).await?;
+    let version = indexed("demo", Some(&docs_oid_of_tree("d1"))).await?;
     let _http = answering_one(repository(HEAD, tree("d2", "s1")));
 
     assert_eq!(heads::scan(10, true).await?, scanned(1, 1, 1, 0));
 
-    assert_eq!(fresh(&version).await?.scanned_at, None);
+    assert_eq!(reload(&version).await?.scanned_at, None);
     assert_eq!(counted("refresh_run").await?, 0);
     Ok(())
 }
@@ -355,7 +339,7 @@ async fn without_a_token_it_does_nothing_and_says_so(_app: Application) -> larav
     assert_eq!(heads::scan(10, false).await?, ScanRun::default());
 
     http.assert_nothing_sent();
-    assert_eq!(fresh(&version).await?.scanned_at, None);
+    assert_eq!(reload(&version).await?.scanned_at, None);
     assert!(logs.text().contains("GITHUB_TOKEN"), "{}", logs.text());
     Ok(())
 }
@@ -371,7 +355,7 @@ async fn a_403_or_429_ends_the_scan(_app: Application) -> laravel::Result<()> {
         assert_eq!(heads::scan(100, false).await?, scanned(0, 1, 0, 0));
         http.assert_sent_count(1);
     }
-    assert_eq!(fresh(&version).await?.scanned_at, None);
+    assert_eq!(reload(&version).await?.scanned_at, None);
     Ok(())
 }
 
@@ -391,9 +375,9 @@ async fn a_failing_repository_fails_only_itself(_app: Application) -> laravel::R
 
     assert_eq!(heads::scan(100, false).await?.libraries, 51);
 
-    assert_eq!(fresh(&bad).await?.scanned_at, None);
+    assert_eq!(reload(&bad).await?.scanned_at, None);
     for version in &good {
-        assert!(fresh(version).await?.scanned_at.is_some());
+        assert!(reload(version).await?.scanned_at.is_some());
     }
     Ok(())
 }
@@ -410,7 +394,7 @@ async fn an_outage_stamps_nothing(_app: Application) -> laravel::Result<()> {
 
     // Given up on after ten failures in a row, not one call a repository.
     http.assert_sent_count(10);
-    assert_eq!(fresh(&version).await?.scanned_at, None);
+    assert_eq!(reload(&version).await?.scanned_at, None);
     Ok(())
 }
 
@@ -434,7 +418,7 @@ async fn a_version_deleted_during_the_scan_does_not_end_it(_app: Application) ->
 
     heads::scan(100, false).await?;
 
-    assert!(fresh(&versions[51]).await?.scanned_at.is_some());
+    assert!(reload(&versions[51]).await?.scanned_at.is_some());
     Ok(())
 }
 
@@ -451,7 +435,7 @@ async fn a_batch_with_nothing_to_ask_is_marked_without_a_call(_app: Application)
     assert_eq!(heads::scan(10, false).await?, scanned(1, 0, 0, 0));
 
     http.assert_nothing_sent();
-    assert!(fresh(&version).await?.scanned_at.is_some());
+    assert!(reload(&version).await?.scanned_at.is_some());
     Ok(())
 }
 
@@ -461,7 +445,7 @@ fn undocumented(root: &str) -> Value {
 }
 
 async fn checked_hours_ago(version: &LibraryVersion, hours: i64) -> laravel::Result<()> {
-    let mut version = fresh(version).await?;
+    let mut version = reload(version).await?;
     update!(version {
         checked_at: Some(laravel::now().minus(hours.hours()).timestamp()),
         scanned_at: None::<Timestamp>
@@ -477,14 +461,14 @@ async fn without_a_docs_directory_a_run_waits_for_the_tier_interval(_app: Applic
     let _http = answering_one(repository(HEAD, undocumented("root2")));
 
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 0));
-    let waiting = fresh(&version).await?;
+    let waiting = reload(&version).await?;
     assert_eq!(waiting.docs_oid.as_deref(), Some("root1"));
     assert!(waiting.scanned_at.is_some());
     assert_eq!(counted("refresh_run").await?, 0);
 
     checked_hours_ago(&version, 168).await?;
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 1));
-    let started = fresh(&version).await?.checked_at.expect("checked");
+    let started = reload(&version).await?.checked_at.expect("checked");
     assert!(started > laravel::now().minus(1.hours()).timestamp());
     Ok(())
 }
@@ -498,7 +482,7 @@ async fn without_a_docs_directory_a_queried_library_is_due_sooner(_app: Applicat
     let _http = answering_one(answer);
 
     assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 0));
-    assert_eq!(fresh(&version).await?.docs_oid, None);
+    assert_eq!(reload(&version).await?.docs_oid, None);
 
     let (id, today) = (version.library_id, laravel::time::today());
     db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({id}, {today}, 100)")

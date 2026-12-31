@@ -1,3 +1,5 @@
+mod support;
+
 use app::feeds::golang::Golang;
 use app::feeds::{self, Feed, Limits, Pulled, Release};
 use app::models::FeedCursor;
@@ -10,8 +12,7 @@ const SINCE: &str = "2026-12-30T18:46:00Z";
 
 const LIMITS: Limits = Limits {
     max_events: 2000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
+    ..support::LIMITS
 };
 
 async fn pull_since(cursor: &str, body: &str, limits: Limits) -> laravel::Result<Pulled> {

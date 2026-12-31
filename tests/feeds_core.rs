@@ -1,3 +1,5 @@
+mod support;
+
 use std::sync::{Arc, Mutex};
 
 use app::catalogue::{counters, packages};
@@ -10,6 +12,7 @@ use laravel::model::{create, update};
 use laravel::process;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
+use support::counted;
 
 type Seen = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
 
@@ -87,14 +90,6 @@ async fn library(slug: &str, kind: LibraryKind, package: &str) -> laravel::Resul
     let version = create!(LibraryVersion::factory() { library: &library }).await?;
     packages::record(library.id, "npm", package).await?;
     Ok((library, version))
-}
-
-async fn counted(name: &str) -> laravel::Result<u64> {
-    Ok(counters::day(laravel::time::today())
-        .await?
-        .get(name)
-        .copied()
-        .unwrap_or(0))
 }
 
 async fn seen_versions() -> laravel::Result<Vec<Option<String>>> {

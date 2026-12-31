@@ -1,7 +1,10 @@
+mod support;
+
 use app::feeds::rubygems::Rubygems;
 use app::feeds::{Feed, Limits, Pulled, Release};
 use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
+use support::LIMITS;
 
 /// The end of the versions file from `OFFSET`, cut in the middle of its last line.
 /// Starts with the newline before `OFFSET`, which a ranged GET asks for too.
@@ -9,12 +12,6 @@ const TAIL: &str = concat!("\n", include_str!("fixtures/feeds/rubygems-versions-
 const OFFSET: u64 = 26_069_816;
 const LENGTH: u64 = 26_072_757;
 const ETAG: &str = "\"6d4ec5de7e0ed78c3fcec490e87c61a5\"";
-
-const LIMITS: Limits = Limits {
-    max_events: 1000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
-};
 
 /// A versions file `length` bytes long whose ranged GET answers `status` with `body`.
 fn versions(length: u64, status: u16, body: &'static str) -> client::HttpFake {

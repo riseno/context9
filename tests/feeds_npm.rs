@@ -1,3 +1,5 @@
+mod support;
+
 use std::time::Duration;
 
 use app::catalogue::packages;
@@ -8,15 +10,10 @@ use laravel::http::client::{self, Request};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
+use support::LIMITS;
 
 const CHANGES: &str = include_str!("fixtures/feeds/npm-changes.json");
 const ROOT: &str = include_str!("fixtures/feeds/npm-root.json");
-
-const LIMITS: Limits = Limits {
-    max_events: 1000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
-};
 
 fn app() -> Application {
     app::testing::configure().create()

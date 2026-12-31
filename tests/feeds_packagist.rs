@@ -1,17 +1,14 @@
+mod support;
+
 use app::feeds::packagist::Packagist;
 use app::feeds::{Feed, Limits, Pulled, Release};
 use laravel::http::client;
 use laravel::testing::prelude::*;
+use support::LIMITS;
 
 const CHANGES: &str = include_str!("fixtures/feeds/packagist-changes.json");
 /// The 400 answer to a request without `since`.
 const FIRST: &str = include_str!("fixtures/feeds/packagist-first.json");
-
-const LIMITS: Limits = Limits {
-    max_events: 1000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
-};
 
 async fn pull_since(cursor: &str, body: &str, limits: Limits) -> laravel::Result<Pulled> {
     let _http = client::fake().with(&format!("packagist.org/metadata/changes.json?since={cursor}"), body);

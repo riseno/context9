@@ -12,6 +12,7 @@ use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use support::git::Repo;
+use support::github_library;
 
 /// Inside the list is 1.5 × (3 − 1) = 3 places; a ranking of one page is whole at 100 names.
 fn discovering() -> Application {
@@ -28,12 +29,7 @@ fn discovering() -> Application {
 }
 
 async fn library(name: &str) -> laravel::Result<Library> {
-    create!(Library::factory() {
-        slug: format!("/acme/{name}"),
-        repo_url: format!("https://github.com/acme/{name}"),
-        state: LibraryState::Active,
-    })
-    .await
+    github_library(&format!("/acme/{name}"), LibraryState::Active).await
 }
 
 /// `acme/<name>` for each name, in that order.

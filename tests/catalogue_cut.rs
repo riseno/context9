@@ -2,7 +2,7 @@ mod support;
 
 use app::catalogue::packages;
 use app::feeds::{self, heads};
-use app::ingest::{git, refresh};
+use app::ingest::refresh;
 use app::models::{Library, LibraryKind, LibraryState, LibraryVersion, VersionState};
 use laravel::db;
 use laravel::http::client::{self, HttpFake, Request};
@@ -11,6 +11,7 @@ use laravel::process::{self, Invocation, ProcessFake};
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 use serde_json::{Value, json};
+use support::docs_oid_of_tree;
 
 const OLD: &str = "1111111111111111111111111111111111111111";
 const NEW: &str = "2222222222222222222222222222222222222222";
@@ -108,7 +109,7 @@ impl Fixture {
             state: VersionState::Finalized,
             generation: 1,
             commit_sha: Some(OLD.to_owned()),
-            docs_oid: Some(docs("d1")),
+            docs_oid: Some(docs_oid_of_tree("d1")),
             check_failures: self.failures,
             checked_at: Some(checked_at),
             scanned_at: Some(laravel::now().timestamp())
@@ -119,10 +120,6 @@ impl Fixture {
         }
         Ok((library, version))
     }
-}
-
-fn docs(tree: &str) -> String {
-    git::docs_digest("unused", [("docs", "tree", tree)])
 }
 
 /// The slugs of the versions whose check is newer than the fixture made it.
@@ -140,7 +137,7 @@ async fn checked_since(since: Timestamp) -> laravel::Result<Vec<String>> {
 async fn feeds_off_changes_nothing(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let _git = remotes(|_| false);
-    // The hours each waited before M8: (queries, is_default, kind, failures, hours).
+    // The tiers' hours, which hold with the feeds off: (queries, is_default, kind, failures, hours).
     let (git, site) = (LibraryKind::Git, LibraryKind::Website);
     let table = [
         (100, true, git, 0, 6),

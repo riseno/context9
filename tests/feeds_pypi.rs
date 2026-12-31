@@ -1,16 +1,13 @@
+mod support;
+
 use app::feeds::pypi::Pypi;
 use app::feeds::{Feed, Limits, Pulled, Release};
 use laravel::http::client;
 use laravel::testing::prelude::*;
+use support::LIMITS;
 
 const CHANGELOG: &str = include_str!("fixtures/feeds/pypi-changelog.xml");
 const LAST_SERIAL: &str = include_str!("fixtures/feeds/pypi-last-serial.xml");
-
-const LIMITS: Limits = Limits {
-    max_events: 1000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
-};
 
 async fn pull_since(cursor: &str, body: &str, limits: Limits) -> laravel::Result<Pulled> {
     let _http = client::fake().with("pypi.org/pypi", body);

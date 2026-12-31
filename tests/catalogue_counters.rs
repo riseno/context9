@@ -9,22 +9,8 @@ use laravel::db;
 use laravel::http::client;
 use laravel::testing::prelude::*;
 use laravel::time::civil::date;
-use support::fake_embeddings;
 use support::git::Repo;
-
-fn database_queue() -> Application {
-    app::testing::configure()
-        .with_env("QUEUE_CONNECTION", "database")
-        .create()
-}
-
-async fn counted(name: &str) -> laravel::Result<u64> {
-    Ok(counters::day(laravel::time::today())
-        .await?
-        .get(name)
-        .copied()
-        .unwrap_or(0))
-}
+use support::{counted, database_queue, fake_embeddings};
 
 #[laravel::test]
 async fn check_counts_a_remote_check_and_a_started_run(app: Application) -> laravel::Result<()> {

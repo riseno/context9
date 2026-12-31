@@ -1,3 +1,5 @@
+mod support;
+
 use std::time::Duration;
 
 use app::catalogue::packages;
@@ -6,17 +8,12 @@ use app::feeds::{Feed, FeedState, Limits, Pulled, Release};
 use laravel::db;
 use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
+use support::LIMITS;
 
 const SERDE: &str = include_str!("fixtures/feeds/crates-sparse-serde");
 const JUNIT: &str = include_str!("fixtures/feeds/maven-metadata.xml");
 const SERDE_URL: &str = "https://index.crates.io/se/rd/serde";
 const ETAG: &str = "\"f6430b16562da0306dc1a37b4e740359\"";
-
-const LIMITS: Limits = Limits {
-    max_events: 1000,
-    max_bytes: 1_000_000,
-    max_seconds: 30,
-};
 
 async fn follow(registry: &str, names: &[&str]) -> laravel::Result<()> {
     let library = app::models::Library::factory().create().await?;

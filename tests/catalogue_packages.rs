@@ -1,17 +1,11 @@
+mod support;
+
 use app::catalogue::packages;
-use app::models::{Library, LibraryPackage, LibraryState, Takedown};
+use app::models::{LibraryPackage, LibraryState, Takedown};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
-
-async fn library(slug: &str, state: LibraryState) -> laravel::Result<Library> {
-    create!(Library::factory() {
-        slug: slug,
-        repo_url: format!("https://github.com{slug}"),
-        state: state,
-    })
-    .await
-}
+use support::github_library;
 
 /// A seed list naming two packages for one repository, a Go subfolder module and a PyPI name for
 /// another, and a repository that is no library.
@@ -46,8 +40,8 @@ async fn rows() -> laravel::Result<Vec<(u64, String, String)>> {
 
 #[laravel::test]
 async fn backfill_maps_entries_to_libraries(app: Application) -> laravel::Result<()> {
-    let js = library("/acme/js", LibraryState::Active).await?.id;
-    let mono = library("/acme/mono", LibraryState::Active).await?.id;
+    let js = github_library("/acme/js", LibraryState::Active).await?.id;
+    let mono = github_library("/acme/mono", LibraryState::Active).await?.id;
 
     app.command(&format!("catalogue:packages --file {}", list("maps")))
         .await
@@ -72,7 +66,7 @@ async fn backfill_maps_entries_to_libraries(app: Application) -> laravel::Result
 
 #[laravel::test]
 async fn backfill_is_idempotent_and_dry_run_writes_nothing(app: Application) -> laravel::Result<()> {
-    library("/acme/js", LibraryState::Active).await?;
+    github_library("/acme/js", LibraryState::Active).await?;
     let file = list("idempotent");
 
     app.command(&format!("catalogue:packages --file {file} --dry-run"))
@@ -99,9 +93,9 @@ async fn backfill_is_idempotent_and_dry_run_writes_nothing(app: Application) -> 
 
 #[laravel::test]
 async fn takedown_listed_library_is_not_returned(_app: Application) -> laravel::Result<()> {
-    let kept = library("/acme/kept", LibraryState::Active).await?;
-    let taken = library("/acme/taken", LibraryState::Active).await?;
-    let disallowed = library("/acme/disallowed", LibraryState::Disallowed).await?;
+    let kept = github_library("/acme/kept", LibraryState::Active).await?;
+    let taken = github_library("/acme/taken", LibraryState::Active).await?;
+    let disallowed = github_library("/acme/disallowed", LibraryState::Disallowed).await?;
     for library in [&kept, &taken, &disallowed] {
         packages::record(library.id, "npm", "shared").await?;
     }
