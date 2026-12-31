@@ -3,7 +3,7 @@
 
 use laravel::db;
 
-use crate::ingest::host;
+use crate::ingest::host::{self, RepoMeta};
 use crate::ingest::license;
 use crate::ingest::register::{self, Named, RegisterError, Repo};
 use crate::models::{Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState};
@@ -71,10 +71,15 @@ pub(crate) async fn held(repo: &Repo) -> laravel::Result<Held> {
 /// Why the repository is not added, as its host describes it; an error when the host did not
 /// answer, so the next run asks again.
 pub(crate) async fn refusal(url: &str) -> laravel::Result<Option<String>> {
-    let Some(meta) = host::find(url).await? else {
-        return Ok(Some("repository not found".to_owned()));
+    Ok(unfit(host::find(url).await?.as_ref()))
+}
+
+/// Why a repository its host describes so is not added; `None` metadata is no repository.
+pub(crate) fn unfit(meta: Option<&RepoMeta>) -> Option<String> {
+    let Some(meta) = meta else {
+        return Some("repository not found".to_owned());
     };
-    Ok(if meta.private {
+    if meta.private {
         Some("repository is not public".to_owned())
     } else if meta.archived {
         Some("repository is archived".to_owned())
@@ -82,7 +87,7 @@ pub(crate) async fn refusal(url: &str) -> laravel::Result<Option<String>> {
         Some(license::not_indexed(meta.license.as_deref()))
     } else {
         None
-    })
+    }
 }
 
 pub(crate) async fn add(entry: &Entry) -> Result<(), RegisterError> {

@@ -135,18 +135,6 @@ fn a_registry_that_runs_out_leaves_its_places_to_the_others() {
 }
 
 #[laravel::test]
-async fn ecosystems_pages_are_read_one_at_a_time(_app: Application) -> laravel::Result<()> {
-    let _http = client::fake().with("packages.ecosyste.ms/*", |request: &Request| page(request));
-    let mut cursor = PageCursor::default();
-
-    let rows = rankings::rankings("maven", 3, &mut cursor).await?;
-
-    assert!(!rows.is_empty());
-    assert_eq!(cursor.peak_pages, 1);
-    Ok(())
-}
-
-#[laravel::test]
 async fn a_stopped_ranking_resumes_at_the_stored_page(_app: Application) -> laravel::Result<()> {
     let mut cursor = PageCursor::default();
     let failing = client::fake().with("packages.ecosyste.ms/*", |request: &Request| {

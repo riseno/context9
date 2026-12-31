@@ -25,17 +25,6 @@ pub const WEIGHTS: [(&str, u32); 7] = [
     ("rubygems", 5),
 ];
 
-/// Pages of 100 names the generator reads from each of a registry's rankings.
-pub const PAGES: [(&str, u32); 7] = [
-    ("npm", 150),
-    ("pypi", 80),
-    ("crates", 80),
-    ("packagist", 70),
-    ("maven", 80),
-    ("go", 80),
-    ("rubygems", 50),
-];
-
 const PER_PAGE: usize = 100;
 /// A row is some 140 KB of JSON. The cap holds for the page as sent and as decompressed.
 const PAGE_LIMITS: Limits = Limits {
@@ -77,11 +66,6 @@ pub struct PageCursor {
     sort: usize,
     page: u32,
     found: Vec<Vec<Candidate>>,
-    #[serde(skip)]
-    held_pages: usize,
-    /// The most page bodies held at once.
-    #[serde(skip)]
-    pub peak_pages: usize,
 }
 
 impl PageCursor {
@@ -102,13 +86,8 @@ impl PageCursor {
 
         task::sleep(1.second()).await;
         let body = fetch_page(registry, sort, self.page + 1).await?;
-        self.held_pages += 1;
-        self.peak_pages = self.peak_pages.max(self.held_pages);
-        let rows = serde_json::from_slice::<Vec<Candidate>>(&body);
+        let rows = serde_json::from_slice::<Vec<Candidate>>(&body)?;
         drop(body);
-        self.held_pages -= 1;
-
-        let rows = rows?;
         let short = rows.len() < PER_PAGE;
         self.found.resize_with(self.sort + 1, Vec::new);
         self.found[self.sort].extend(rows);
@@ -124,11 +103,11 @@ impl PageCursor {
         self.page = 0;
     }
 
-    /// Whether a ranking read to `pages` pages gave under half the names asked for. Each registry
-    /// has far more packages than any depth, so it came back empty or cut off.
+    /// Whether a ranking ended before the `pages` pages asked for. Each registry has far more
+    /// packages than any depth, so it came back empty or cut off.
     pub fn short(&self, pages: u32) -> bool {
-        let half = pages as usize * PER_PAGE / 2;
-        self.found.is_empty() || self.found.iter().any(|ranking| ranking.len() < half)
+        let asked = pages as usize * PER_PAGE;
+        self.found.is_empty() || self.found.iter().any(|ranking| ranking.len() < asked)
     }
 
     /// `(repository, package, rank)` of what was read, best first, one row per repository.

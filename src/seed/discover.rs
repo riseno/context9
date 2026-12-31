@@ -20,7 +20,8 @@ use crate::config::limits::Limits;
 use crate::config::refresh::Refresh;
 use crate::config::seed::Seed;
 use crate::feeds::{self, heads};
-use crate::ingest::{self, host, license, register};
+use crate::ingest::host::{self, RateLimited};
+use crate::ingest::{self, license, register};
 use crate::models::{
     Candidate, CandidateStatus, FeedCursor, Library, LibraryVersion, Takedown, VersionState, takedown,
 };
@@ -30,6 +31,13 @@ use crate::seed::rankings::{self, PageCursor, Ranked, RegistryRank, Rows, WEIGHT
 
 /// Repositories asked about in one GraphQL call.
 const BATCH: usize = 40;
+/// Failures in a row after which GitHub is taken to be down: enough to halve a whole batch down to
+/// the one repository it cannot answer for.
+const MAX_QUERY_FAILURES: u32 = 10;
+// ponytail: this many candidates at the head of the queue that GitHub refuses for good would hold it;
+// count their failures in a column and skip them if that ever happens.
+const MAX_LOOKUP_FAILURES: u32 = 5;
+const UNANSWERED: &str = "GitHub did not answer";
 const MIN_STARS: i64 = 100;
 const MIN_README_BYTES: i64 = 1500;
 const RETRY_DAYS: i64 = 30;
@@ -38,8 +46,8 @@ const RESUME_DAYS: i64 = 6;
 const DRY_PAGES: u64 = 3;
 const REPORT: &str = "report:discover";
 /// How a candidate's reason begins when GitHub calls its repository something else now.
-const RENAMED: &str = "renamed to ";
-const REGISTERED: &str = "already registered as ";
+pub(crate) const RENAMED: &str = "renamed to ";
+pub(crate) const REGISTERED: &str = "already registered as ";
 /// The long list's hand table, built in: the image need not ship the file.
 const EXCLUDED: &str = include_str!("../../seed/EXCLUDED.md");
 /// Type stubs for other projects' packages, and applications the registries also carry.
@@ -69,10 +77,13 @@ pub struct Report {
     pub stopped: Option<String>,
     /// Registries whose ranking came back empty or cut short, so that nothing was marked quiet.
     pub short_rankings: Vec<String>,
+    /// Why nothing was marked quiet though every ranking was whole.
+    pub unmarked: Option<String>,
 }
 
-/// Fills `catalogue_candidates` from every registry's ranking. A run that fails keeps what it
-/// read, so the next goes on from there. A dry run reads the first pages and writes no row.
+/// Fills `catalogue_candidates` from every registry's ranking. A ranking that fails, or a run that
+/// stops, keeps what was read, so the next goes on from there. A dry run reads the first pages and
+/// writes no row.
 pub async fn discover(dry_run: bool) -> laravel::Result<Report> {
     run(None, dry_run).await
 }
@@ -99,27 +110,39 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         return Ok(report);
     }
 
-    let pages = match dry_run {
-        true => config.depth_pages.min(DRY_PAGES),
-        false => config.depth_pages,
+    // A dry run reads this many of each registry in all, not of each of its rankings.
+    let (pages, reads) = match dry_run {
+        true => (config.depth_pages.min(DRY_PAGES), DRY_PAGES),
+        false => (config.depth_pages, u64::MAX),
     };
     let pages = u32::try_from(pages).unwrap_or(u32::MAX);
     let excluded = hand_exclusions();
     let mut per_registry: Vec<(&str, Rows)> = Vec::new();
+    let mut unfinished = Vec::new();
     for &(registry, _) in &registries {
         let feed = format!("discover:{registry}");
         let mut cursor = match dry_run {
             true => PageCursor::default(),
             false => resume(&feed).await?,
         };
-        while cursor.read_page(registry, pages).await? {
-            if !dry_run {
-                feeds::store_cursor(&feed, Some(&serde_json::to_string(&cursor)?), None).await?;
+        for _ in 0..reads {
+            match cursor.read_page(registry, pages).await {
+                Ok(true) if !dry_run => {
+                    feeds::store_cursor(&feed, Some(&serde_json::to_string(&cursor)?), None).await?;
+                }
+                Ok(true) => {}
+                Ok(false) => break,
+                // The rows read still rank, and the other registries are read.
+                Err(error) => {
+                    laravel::report(error);
+                    unfinished.push(registry);
+                    break;
+                }
             }
         }
         let mut rows = cursor.ranked(registry);
         rows.retain(|(_, package, _)| !excluded.contains(&(registry.to_owned(), package.to_lowercase())));
-        if rows.is_empty() || cursor.short(pages) {
+        if unfinished.contains(&registry) || rows.is_empty() || cursor.short(pages) {
             report.short_rankings.push(registry.to_owned());
         }
         per_registry.push((registry, rows));
@@ -132,20 +155,33 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         .zip(&ranked)
         .map(|(place, ranked)| (ranked.repo.clone(), f64::from(place)))
         .collect();
+    if !dry_run {
+        hold_renamed().await?;
+    }
     judge(ranked, spread, only.is_some(), dry_run, &mut report).await?;
 
     report.tokens_week = week_tokens().await?;
     report.stopped = guard(1).await?;
+    // Absence from less than the whole list means nothing.
+    let mut whole = only.is_none() && report.short_rankings.is_empty();
+    // Nor does absence from a list that ends inside the places a library may rank at.
+    if whole && let Some(inside) = inside(&config).filter(|&inside| (places.len() as f64) < inside) {
+        whole = false;
+        report.unmarked = Some(format!(
+            "the ranking holds {} repositories and {inside} are inside it; raise CATALOGUE_DEPTH_PAGES",
+            places.len()
+        ));
+    }
     if !dry_run {
-        for (registry, _) in registries {
+        // A ranking that failed keeps what it read, for a run of this week to go on from.
+        for (registry, _) in registries.iter().filter(|(registry, _)| !unfinished.contains(registry)) {
             let feed = format!("discover:{registry}");
             db::query!("DELETE FROM feed_cursors WHERE feed = {feed}")
                 .delete()
                 .await?;
         }
         feeds::store_cursor(REPORT, Some(&serde_json::to_string(&report)?), None).await?;
-        // Absence from less than the whole list means nothing.
-        if only.is_none() && report.short_rankings.is_empty() {
+        if whole {
             mark_quiet(&places, false).await?;
         }
     }
@@ -170,6 +206,132 @@ fn hand_exclusions() -> HashSet<(String, String)> {
     ROW.captures_iter(hand)
         .map(|row| (row[2].to_owned(), row[1].to_lowercase()))
         .collect()
+}
+
+/// Hands out `items` in [`BATCH`]es to ask GitHub about, halving one it cannot answer until only
+/// the repository at fault goes without. A rate limit is the caller's error.
+struct Batches<'a, T> {
+    pending: Vec<&'a [T]>,
+    failures: u32,
+    calls: u64,
+}
+
+impl<'a, T> Batches<'a, T> {
+    fn new(items: &'a [T]) -> Self {
+        Batches {
+            pending: items.chunks(BATCH).rev().collect(),
+            failures: 0,
+            calls: 0,
+        }
+    }
+
+    /// The next of the items and what `ask` answered for them; no answer where it failed.
+    // `AsyncFn` would make the callers' futures not `Send` enough for a console command.
+    async fn next<A, F: Future<Output = laravel::Result<A>>>(
+        &mut self,
+        ask: impl Fn(&'a [T]) -> F,
+    ) -> laravel::Result<Option<(&'a [T], Option<A>)>> {
+        while let Some(batch) = self.pending.pop() {
+            if self.failures >= MAX_QUERY_FAILURES {
+                return Ok(Some((batch, None)));
+            }
+            if self.calls > 0 {
+                task::sleep(host::SURVEY_PAUSE).await;
+            }
+            self.calls += 1;
+            match ask(batch).await {
+                Ok(answer) => {
+                    self.failures = 0;
+                    return Ok(Some((batch, Some(answer))));
+                }
+                Err(error) if error.is::<RateLimited>() => return Err(error),
+                Err(error) => {
+                    laravel::report(error);
+                    self.failures += 1;
+                    if batch.len() == 1 {
+                        return Ok(Some((batch, None)));
+                    }
+                    let (first, second) = batch.split_at(batch.len() / 2);
+                    self.pending.extend([second, first]);
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// What GitHub calls each `(library ID, owner/name)` now.
+async fn current_names(batch: &[(String, String)]) -> laravel::Result<Value> {
+    let selections: Vec<String> = batch
+        .iter()
+        .enumerate()
+        .map(|(index, (_, repo))| selection(index, repo, "nameWithOwner"))
+        .collect();
+    heads::ask(&selections).await
+}
+
+/// Catalogued GitHub libraries that GitHub calls something else now are held under that name: a
+/// row that says the library has it keeps it from being found or drained, and lets its rank count
+/// for the library.
+async fn hold_renamed() -> laravel::Result<()> {
+    let libraries: Vec<(String, String)> = db::query!(
+        "SELECT slug, repo_url FROM libraries
+         WHERE kind = 'git' AND lower(repo_url) LIKE 'https://github.com/%'
+         ORDER BY id"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| Ok((row.try_get("slug")?, row.try_get("repo_url")?)))
+    .collect::<laravel::Result<_>>()?;
+    let libraries: Vec<(String, String)> = libraries
+        .into_iter()
+        .filter_map(|(slug, url)| {
+            let (owner, name) = host::owner_and_name(&url)?;
+            Some((slug, format!("{owner}/{name}").to_lowercase()))
+        })
+        .collect();
+
+    let mut batches = Batches::new(&libraries);
+    while let Some((batch, answer)) = batches.next(current_names).await? {
+        // What got no answer keeps the row an earlier run gave it.
+        let Some(answer) = answer else {
+            continue;
+        };
+        for (index, (library, repo)) in batch.iter().enumerate() {
+            let Some(name) = answer["data"][format!("r{index}")]["nameWithOwner"]
+                .as_str()
+                .map(str::to_lowercase)
+                .filter(|name| name != repo)
+            else {
+                continue;
+            };
+            let reason = match withdrawn(repo).await? {
+                true => takedown::REASON.to_owned(),
+                false => format!("{REGISTERED}{library}"),
+            };
+            hold(&name, &reason).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Skips `repo` for a `reason` found under another of its names, unless it is already queued.
+async fn hold(repo: &str, reason: &str) -> laravel::Result<()> {
+    let now = laravel::now();
+    let retry_after = now.clone().plus(RETRY_DAYS.days()).timestamp();
+    let now = now.timestamp();
+    db::query!(
+        "INSERT INTO catalogue_candidates
+             (repo, registries, license, stars, sort_key, status, reason, decided_at, retry_after)
+         VALUES ({repo}, '[]', '', 0, 0, 'skipped', {reason}, {now}, {retry_after})
+         ON CONFLICT (repo) DO UPDATE SET status = excluded.status, reason = excluded.reason,
+             decided_at = excluded.decided_at, retry_after = excluded.retry_after
+         WHERE catalogue_candidates.status <> 'queued'"
+    )
+    .insert()
+    .await?;
+    Ok(())
 }
 
 /// A repository still to be asked about, and its place in the list.
@@ -227,11 +389,16 @@ async fn judge(
         }
     }
 
-    for (number, batch) in unknown.chunks(BATCH).enumerate() {
-        if number > 0 {
-            task::sleep(host::SURVEY_PAUSE).await;
-        }
-        let answers = ask(batch).await?;
+    let mut batches = Batches::new(&unknown);
+    while let Some((batch, answers)) = batches.next(ask).await? {
+        let Some(answers) = answers else {
+            report.skipped.extend(
+                batch
+                    .iter()
+                    .map(|unknown| (unknown.ranked.repo.clone(), UNANSWERED.to_owned())),
+            );
+            continue;
+        };
         for (Unknown { ranked, place }, answer) in batch.iter().zip(answers) {
             // What GitHub could not read is asked about again by the next run.
             let Some((meta, verdict)) = answer else {
@@ -252,6 +419,10 @@ async fn judge(
                 store(&repo, ranked, &meta, *place, Some(&renamed), dry_run, report).await?;
                 decided.insert(repo, false);
                 if registered.is_some() || decided.contains_key(&name) {
+                    // The new name was decided before anyone knew it was taken down.
+                    if taken_down && !dry_run {
+                        hold(&name, takedown::REASON).await?;
+                    }
                     continue;
                 }
                 repo = name;
@@ -268,6 +439,20 @@ async fn judge(
         }
     }
     Ok(())
+}
+
+/// Whether a takedown names an earlier name of `repo`, one a candidate row says it was renamed from.
+async fn withdrawn_before(repo: &str) -> laravel::Result<bool> {
+    let renamed = format!("{RENAMED}{repo}");
+    let rows = db::query!("SELECT repo FROM catalogue_candidates WHERE reason = {renamed}")
+        .select()
+        .await?;
+    for row in &rows {
+        if withdrawn(&row.try_get::<String>("repo")?).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The library ID the repository would have; `None` for a name none can have.
@@ -328,8 +513,6 @@ async fn store(
 
 /// Each repository's metadata and why it is left out; `None` where GitHub gave no answer. A
 /// repository with no documentation folder is asked for its README's size in a second call.
-// ponytail: a batch GitHub cannot answer in time fails the run, and the next asks it again. Ask in
-// halves, as the generator does, if one ever sticks.
 async fn ask(batch: &[Unknown]) -> laravel::Result<Vec<Option<(Value, Option<&'static str>)>>> {
     let selections: Vec<String> = batch
         .iter()
@@ -553,17 +736,20 @@ pub struct QuietRun {
     pub quieted: Vec<String>,
 }
 
+/// The last place in the list at which a library is still popular enough; `None` without a
+/// `LIBRARY_CAP`.
+fn inside(config: &Catalogue) -> Option<f64> {
+    let cap = Limits::current().library_cap;
+    (cap > 0).then(|| config.quiet_factor * cap.saturating_sub(Seed::current().reserve) as f64)
+}
+
 /// Counts, for each GitHub library, the discoveries in a row that did not rank it, and marks it
 /// quiet after `CATALOGUE_QUIET_RUNS` of them. `ranked_repos` is one whole interleaved list, each
 /// repository at its place from 1.
 pub async fn mark_quiet(ranked_repos: &HashMap<String, f64>, dry_run: bool) -> laravel::Result<QuietRun> {
     let config = Catalogue::current();
-    let cap = Limits::current().library_cap;
     // With no cap there is no target: only a repository that is not listed is outside.
-    let inside = match cap {
-        0 => f64::INFINITY,
-        cap => config.quiet_factor * cap.saturating_sub(Seed::current().reserve) as f64,
-    };
+    let inside = inside(&config).unwrap_or(f64::INFINITY);
     let places = places_by_slug(ranked_repos).await?;
     let warm = Refresh::current().warm_queries;
     let now = laravel::now();
@@ -670,10 +856,10 @@ pub async fn drain(dry_run: bool) -> laravel::Result<DrainRun> {
     if !dry_run {
         start_orphans().await?;
     }
-    let mut seen = Vec::new();
+    let mut tried = Tried::default();
     loop {
         // One transaction a candidate, so that a later failure undoes none of the earlier ones.
-        let more = db::transaction(async |_| take(&config, dry_run, &mut seen, &mut run).await).await?;
+        let more = db::transaction(async |_| take(&config, dry_run, &mut tried, &mut run).await).await?;
         if !more {
             break;
         }
@@ -718,8 +904,16 @@ async fn start_orphans() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Decides the best found candidate not in `seen`; `false` when nothing more may be queued.
-async fn take(config: &Catalogue, dry_run: bool, seen: &mut Vec<String>, run: &mut DrainRun) -> laravel::Result<bool> {
+/// What a tick has looked at.
+#[derive(Default)]
+struct Tried {
+    seen: Vec<String>,
+    /// Candidates in a row GitHub did not answer for.
+    failures: u32,
+}
+
+/// Decides the best found candidate not yet tried; `false` when nothing more may be queued.
+async fn take(config: &Catalogue, dry_run: bool, tried: &mut Tried, run: &mut DrainRun) -> laravel::Result<bool> {
     // A manual drain beside the scheduled one waits here, so that both count the same places.
     db::query!("SELECT pg_advisory_xact_lock(hashtextextended('context9.catalogue.drain', 0))")
         .statement()
@@ -730,7 +924,7 @@ async fn take(config: &Catalogue, dry_run: bool, seen: &mut Vec<String>, run: &m
         return Ok(false);
     }
     let next = Candidate::query()
-        .filter(Candidate::status.eq(CandidateStatus::Found) & Candidate::repo.is_not_in(seen.clone()))
+        .filter(Candidate::status.eq(CandidateStatus::Found) & Candidate::repo.is_not_in(tried.seen.clone()))
         .order_by(Candidate::sort_key.asc())
         .lock_for_update()
         .skip_locked()
@@ -743,14 +937,32 @@ async fn take(config: &Catalogue, dry_run: bool, seen: &mut Vec<String>, run: &m
         run.stopped = Some(reason);
         return Ok(false);
     }
-    seen.push(candidate.repo.clone());
+    tried.seen.push(candidate.repo.clone());
 
     let repo = register::parse_repo(&candidate.repo).map_err(|error| laravel::Error::msg(error.to_string()))?;
     let reason = match queue::held(&repo).await? {
         queue::Held::Withdrawn => Some(takedown::REASON.to_owned()),
-        // ponytail: a host that errors for one repository alone (not a 404) holds the queue at it;
-        // skip it after some ticks if one ever does.
-        queue::Held::Waiting => queue::refusal(&repo.url).await?,
+        queue::Held::Waiting if withdrawn_before(&candidate.repo).await? => Some(takedown::REASON.to_owned()),
+        queue::Held::Waiting => match host::survey(&repo.url).await {
+            Ok(meta) => {
+                tried.failures = 0;
+                let name = meta.as_ref().and_then(|meta| meta.full_name.as_ref());
+                match name.map(|name| name.to_lowercase()) {
+                    Some(name) if name != candidate.repo => Some(format!("{RENAMED}{name}")),
+                    _ => queue::unfit(meta.as_ref()),
+                }
+            }
+            // The candidate stays found for a later tick.
+            Err(error) => {
+                tried.failures += 1;
+                let limited = error.is::<RateLimited>();
+                if limited || tried.failures >= MAX_LOOKUP_FAILURES {
+                    run.stopped = Some(format!("{UNANSWERED}: {error}"));
+                }
+                laravel::report(error);
+                return Ok(run.stopped.is_none());
+            }
+        },
         _ => Some(format!("{REGISTERED}{}", repo.slug)),
     };
     let reason = match reason {

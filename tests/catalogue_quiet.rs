@@ -13,7 +13,7 @@ use laravel::time::ToSpan;
 use serde_json::{Value, json};
 use support::git::Repo;
 
-/// Inside the list is 1.5 × (3 − 1) = 3 places; a ranking of one page is whole from 50 names.
+/// Inside the list is 1.5 × (3 − 1) = 3 places; a ranking of one page is whole at 100 names.
 fn discovering() -> Application {
     app::testing::configure()
         .with_envs([
@@ -183,22 +183,37 @@ fn rankings(body: String, registry: &'static str, status: u16, other: String) ->
         })
         .with("api.github.com/graphql", |request: &Request| {
             let query = request.data()["query"].as_str().expect("a query").to_owned();
-            let name = match query.contains("\"moved\"") {
-                true => "acme/newname",
-                false => "acme/other",
-            };
-            json!({ "data": { "r0": {
-                "nameWithOwner": name,
-                "stargazerCount": 100,
-                "licenseInfo": { "spdxId": "MIT" },
-                "repositoryTopics": { "nodes": [] },
-                "root": { "entries": [{ "name": "docs", "type": "tree" }] },
-            } } })
+            let data: serde_json::Map<String, Value> = query
+                .split("name: \"")
+                .skip(1)
+                .enumerate()
+                .map(|(index, rest)| {
+                    let name = match rest.split('"').next().expect("a name") {
+                        "moved" => "newname",
+                        name => name,
+                    };
+                    let meta = json!({
+                        "nameWithOwner": format!("acme/{name}"),
+                        "stargazerCount": 100,
+                        "licenseInfo": { "spdxId": "MIT" },
+                        "repositoryTopics": { "nodes": [] },
+                        "root": { "entries": [{ "name": "docs", "type": "tree" }] },
+                    });
+                    (format!("r{index}"), meta)
+                })
+                .collect();
+            json!({ "data": data })
         })
 }
 
+/// A full page that ranks `names` first, and enough repositories to fill the list's three places.
+fn whole_page(names: &[&str]) -> String {
+    let names: Vec<&str> = names.iter().copied().chain(["b", "c"]).collect();
+    page(&names, 100_usize.div_ceil(names.len()))
+}
+
 fn whole(names: &[&str]) -> HttpFake {
-    rankings(page(names, 60), "none", 200, String::new())
+    rankings(whole_page(names), "none", 200, String::new())
 }
 
 #[laravel::test(app = discovering)]
@@ -213,6 +228,34 @@ async fn a_full_discovery_marks(_app: Application) -> laravel::Result<()> {
     assert_eq!(state("absent").await?, (1, false));
     discover::discover(true).await?;
     assert_eq!(state("absent").await?, (1, false), "a dry run");
+    Ok(())
+}
+
+#[laravel::test(app = discovering)]
+async fn a_list_shallower_than_the_catalogue_marks_nothing(app: Application) -> laravel::Result<()> {
+    library("absent").await?;
+    let _http = rankings(page(&["widget"], 100), "none", 200, String::new());
+
+    let report = discover::discover(false).await?;
+    app.command("catalogue:discover")
+        .await
+        .assert_successful()
+        .assert_output_contains("CATALOGUE_DEPTH_PAGES");
+
+    assert!(report.short_rankings.is_empty(), "{report:?}");
+    assert!(report.unmarked.is_some(), "{report:?}");
+    assert_eq!(state("absent").await?, (0, false));
+    Ok(())
+}
+
+#[laravel::test(app = discovering)]
+async fn a_catalogued_librarys_new_name_ranks_for_it(_app: Application) -> laravel::Result<()> {
+    library("moved").await?;
+    let _http = whole(&["newname"]);
+
+    discover::discover(false).await?;
+
+    assert_eq!(state("moved").await?, (0, false));
     Ok(())
 }
 
@@ -233,13 +276,13 @@ async fn a_renamed_repository_ranks_for_its_library(_app: Application) -> larave
 async fn a_partial_run_marks_nothing(app: Application) -> laravel::Result<()> {
     library("absent").await?;
     {
-        let _failing = rankings(page(&["widget"], 60), "pypi.org", 503, String::new());
-        let _ = discover::discover(false).await.expect_err("pypi fails");
+        let _failing = rankings(whole_page(&["widget"]), "pypi.org", 503, String::new());
+        discover::discover(false).await?;
     }
-    for (registry, short) in [("pypi.org", "[]".to_owned()), ("npmjs.org", page(&["widget"], 49))] {
+    for (registry, short) in [("pypi.org", "[]".to_owned()), ("npmjs.org", page(&["widget"], 99))] {
         // A week on, so that nothing stored is resumed.
         app.travel(7.days());
-        let _http = rankings(page(&["widget"], 60), registry, 200, short);
+        let _http = rankings(whole_page(&["widget"]), registry, 200, short);
         let report = discover::discover(false).await?;
         assert_eq!(
             report.short_rankings,

@@ -89,8 +89,8 @@ pub async fn catalogue_discover(
     for (_, reason) in &report.skipped {
         // A rename names its repository, which would give each its own line.
         let reason = match reason.as_str() {
-            reason if reason.starts_with("renamed to ") => "renamed",
-            reason if reason.starts_with("already registered") => "already registered",
+            reason if reason.starts_with(discover::RENAMED) => "renamed",
+            reason if reason.starts_with(discover::REGISTERED) => "already registered",
             reason => reason,
         };
         *reasons.entry(reason).or_default() += 1;
@@ -111,6 +111,9 @@ pub async fn catalogue_discover(
     if !report.short_rankings.is_empty() {
         let short = report.short_rankings.join(", ");
         console.line(format!("Short ranking, so nothing marked quiet: {short}"));
+    }
+    if let Some(reason) = report.unmarked {
+        console.line(format!("Nothing marked quiet: {reason}"));
     }
     Ok(())
 }

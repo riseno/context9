@@ -35,12 +35,21 @@ fn draining() -> Application {
     app_with(&[])
 }
 
-/// `acme/archived` is archived, `acme/limited` gets no answer; every other repository is fine.
+/// `acme/archived` is archived, `acme/moved` is `acme/newname` now, a `blocked*` one is refused for
+/// legal reasons, `acme/limited` meets the rate limit; every other repository is fine.
 fn github() -> HttpFake {
     client::fake().with("api.github.com/repos/*", |request: &Request| {
         let name = request.url().rsplit('/').next().unwrap_or_default().to_owned();
         if name == "limited" {
-            return client::response().status(403);
+            return client::response().status(403).header("x-ratelimit-remaining", "0");
+        }
+        if name.starts_with("blocked") {
+            return client::response().status(451);
+        }
+        if name == "moved" {
+            return client::response()
+                .status(301)
+                .header("location", "https://api.github.com/repos/acme/newname");
         }
         client::response().header("content-type", "application/json").body(
             json!({
@@ -48,6 +57,7 @@ fn github() -> HttpFake {
                 "stargazers_count": 2000,
                 "archived": name == "archived",
                 "private": false,
+                "full_name": format!("Acme/{name}"),
             })
             .to_string(),
         )
@@ -242,13 +252,84 @@ async fn a_failed_add_is_skipped_with_its_reason(app: Application) -> laravel::R
 }
 
 #[laravel::test(app = draining)]
-async fn a_host_that_does_not_answer_leaves_the_candidate_found(_app: Application) -> laravel::Result<()> {
+async fn a_renamed_repository_is_skipped_under_its_new_name(_app: Application) -> laravel::Result<()> {
     let _http = github();
-    found(&["limited"]).await?;
+    found(&["moved", "b"]).await?;
 
-    assert!(discover::drain(false).await.is_err());
+    assert_eq!(discover::drain(false).await?.queued, ["acme/b"]);
 
+    let row = candidate("moved").await?;
+    assert_eq!(row.status, CandidateStatus::Skipped);
+    assert_eq!(row.reason.as_deref(), Some("renamed to acme/newname"));
+    Ok(())
+}
+
+#[laravel::test(app = draining)]
+async fn a_repository_github_refuses_is_passed_over(_app: Application) -> laravel::Result<()> {
+    let _http = github();
+    found(&["blocked", "b"]).await?;
+
+    let run = discover::drain(false).await?;
+
+    assert_eq!(run.queued, ["acme/b"]);
+    assert_eq!(run.stopped, None);
+    assert_eq!(candidate("blocked").await?.status, CandidateStatus::Found);
+    Ok(())
+}
+
+#[laravel::test(app = draining)]
+async fn refusals_in_a_row_end_the_tick(_app: Application) -> laravel::Result<()> {
+    let http = github();
+    found(&[
+        "blocked1", "blocked2", "blocked3", "blocked4", "blocked5", "blocked6", "b",
+    ])
+    .await?;
+
+    let run = discover::drain(false).await?;
+
+    assert!(run.queued.is_empty());
+    let why = run.stopped.expect("why");
+    assert!(why.starts_with("GitHub"), "{why}");
+    http.assert_sent_count(5);
+    Ok(())
+}
+
+#[laravel::test(app = draining)]
+async fn a_rate_limit_ends_the_tick(_app: Application) -> laravel::Result<()> {
+    let _http = github();
+    found(&["limited", "b"]).await?;
+
+    let run = discover::drain(false).await?;
+
+    assert!(run.queued.is_empty());
+    let why = run.stopped.expect("why");
+    assert!(why.contains("rate limit"), "{why}");
     assert_eq!(candidate("limited").await?.status, CandidateStatus::Found);
+    Ok(())
+}
+
+#[laravel::test(app = draining)]
+async fn a_takedown_under_an_old_name_holds_the_new_names_candidate(app: Application) -> laravel::Result<()> {
+    let _http = github();
+    found(&["old", "a"]).await?;
+    db::query!(
+        "UPDATE catalogue_candidates SET status = 'skipped', reason = 'renamed to acme/a' WHERE repo = 'acme/old'"
+    )
+    .update()
+    .await?;
+    create!(Takedown {
+        slug: "/acme/old",
+        repo_url: "https://github.com/acme/old",
+        reason: "asked",
+        requested_by: "an issue",
+    })
+    .await?;
+
+    assert!(discover::drain(false).await?.queued.is_empty());
+
+    let row = candidate("a").await?;
+    assert_eq!(row.reason.as_deref(), Some("removed at the owner's request"));
+    app.assert_database_count("jobs", 0).await;
     Ok(())
 }
 

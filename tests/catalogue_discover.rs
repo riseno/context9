@@ -183,7 +183,11 @@ async fn existing_library_is_not_a_candidate(_app: Application) -> laravel::Resu
 
     assert!(report.added.is_empty() && report.skipped.is_empty(), "{report:?}");
     assert_eq!(Candidate::query().count().await?, 0);
-    http.assert_not_sent(|request| request.url().contains("graphql"));
+    http.assert_not_sent(|request| {
+        request.data()["query"]
+            .as_str()
+            .is_some_and(|q| q.contains("stargazerCount"))
+    });
     Ok(())
 }
 
@@ -318,47 +322,173 @@ async fn a_later_run_moves_a_found_candidate_to_its_new_place(_app: Application)
     Ok(())
 }
 
-#[laravel::test(app = discovering)]
-async fn interrupted_discover_resumes_at_the_stored_page(_app: Application) -> laravel::Result<()> {
-    let full = full_page();
-    {
-        let body = full.clone();
-        let _failing = paged(move |request: &Request| match request.url().ends_with("&page=2") {
+/// [`discovering`], to two pages: each page read waits a second.
+fn shallow() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("CATALOGUE_DISCOVER", "true"),
+            ("CATALOGUE_DEPTH_PAGES", "2"),
+            ("GITHUB_TOKEN", "t"),
+        ])
+        .create()
+}
+
+/// npm's second page fails; every other page is `body`.
+fn failing_second_page(body: String) -> HttpFake {
+    paged(
+        move |request: &Request| match request.url().contains("npmjs.org") && request.url().ends_with("&page=2") {
             true => client::response().status(503),
             false => client::response().body(body.clone()),
-        });
-        let error = discover::discover(false).await.expect_err("page 2 fails");
-        assert!(error.to_string().contains("503"), "{error}");
-    }
-    let http = faked(|_: &Request| "[]".to_owned());
+        },
+    )
+}
+
+fn first_npm_page(request: &Request) -> bool {
+    request.url().contains("npmjs.org")
+        && request.url().contains("dependent_packages_count")
+        && request.url().ends_with("&page=1")
+}
+
+#[laravel::test(app = shallow)]
+async fn a_failed_page_keeps_the_rows_read_and_the_other_registries(_app: Application) -> laravel::Result<()> {
+    let http = failing_second_page(full_page());
 
     let report = discover::discover(false).await?;
 
-    http.assert_not_sent(|request| {
-        request.url().contains("npmjs.org")
-            && request.url().contains("dependent_packages_count")
-            && request.url().ends_with("&page=1")
-    });
-    assert_eq!(report.added, ["acme/widget"], "the stored page still ranks");
+    assert_eq!(report.added, ["acme/widget"]);
+    assert!(report.short_rankings.contains(&"npm".to_owned()), "{report:?}");
+    http.assert_sent(|request| request.url().contains("rubygems.org"));
+    Ok(())
+}
+
+#[laravel::test(app = shallow)]
+async fn a_failed_ranking_resumes_at_the_stored_page(_app: Application) -> laravel::Result<()> {
+    {
+        let _failing = failing_second_page(full_page());
+        discover::discover(false).await?;
+    }
+    let http = faked(|_: &Request| "[]".to_owned());
+
+    discover::discover(false).await?;
+
+    http.assert_not_sent(first_npm_page);
+    Ok(())
+}
+
+#[laravel::test(app = shallow)]
+async fn a_week_old_ranking_is_read_again(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    {
+        let _failing = failing_second_page(full_page());
+        discover::discover(false).await?;
+    }
+    app.travel(7.days());
+    let http = faked(|_: &Request| "[]".to_owned());
+
+    discover::discover(false).await?;
+
+    http.assert_sent(first_npm_page);
+    Ok(())
+}
+
+/// [`ranking`], with GitHub failing every query that names a repository `broken*`.
+fn broken(names: &[&str]) -> HttpFake {
+    let rows: Vec<(String, String)> = names
+        .iter()
+        .map(|name| ((*name).to_owned(), format!("acme/{name}")))
+        .collect();
+    let rows: Vec<(&str, &str)> = rows.iter().map(|(name, repo)| (name.as_str(), repo.as_str())).collect();
+    let body = packages(&rows);
+    client::fake()
+        .with("packages.ecosyste.ms/*", move |request: &Request| {
+            match request.url().contains("/registries/npmjs.org/") {
+                true => client::response().body(body.clone()),
+                false => client::response().body("[]"),
+            }
+        })
+        .with(
+            "api.github.com/graphql",
+            |request: &Request| match request.data()["query"].as_str().is_some_and(|q| q.contains("\"broken")) {
+                true => client::response().status(502),
+                false => client::response()
+                    .header("content-type", "application/json")
+                    .body(answer(request).to_string()),
+            },
+        )
+}
+
+#[laravel::test(app = discovering)]
+async fn a_query_github_cannot_answer_costs_only_its_repository(_app: Application) -> laravel::Result<()> {
+    let _http = broken(&["widget", "broken", "other"]);
+
+    let report = discover::discover(false).await?;
+
+    assert_eq!(report.added, ["acme/widget", "acme/other"]);
+    assert_eq!(skipped(&report), [("acme/broken", "GitHub did not answer")]);
+    assert_eq!(Candidate::query().count().await?, 2, "it is asked again");
     Ok(())
 }
 
 #[laravel::test(app = discovering)]
-async fn a_week_old_ranking_is_read_again(app: Application) -> laravel::Result<()> {
-    app.freeze_time();
-    {
-        let _failing = paged(
-            |request: &Request| match request.url().contains("/registries/pypi.org/") {
-                true => client::response().status(503),
-                false => client::response().body("[]"),
-            },
-        );
-        let _ = discover::discover(false).await.expect_err("pypi fails");
-    }
-    app.travel(7.days());
-    let _pages = ranking(&["widget"]);
+async fn a_github_that_answers_nothing_is_not_asked_for_ever(_app: Application) -> laravel::Result<()> {
+    let names: Vec<String> = (0..90).map(|n| format!("broken{n}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let http = broken(&names);
 
-    assert_eq!(discover::discover(false).await?.added, ["acme/widget"]);
+    let report = discover::discover(false).await?;
+
+    assert_eq!(report.skipped.len(), 90);
+    // 12 ranking pages and 10 queries.
+    http.assert_sent_count(22);
+    Ok(())
+}
+
+#[laravel::test(app = discovering)]
+async fn a_takedown_under_the_old_name_holds_a_new_name_decided_first(_app: Application) -> laravel::Result<()> {
+    create!(Takedown {
+        slug: "/acme/relocated",
+        repo_url: "https://github.com/acme/relocated",
+        reason: "asked",
+        requested_by: "an issue",
+        operator_id: None,
+        created_at: laravel::now().timestamp(),
+    })
+    .await?;
+    let _http = ranking(&["elsewhere", "relocated"]);
+
+    discover::discover(false).await?;
+
+    let row = candidate("acme/elsewhere").await?;
+    assert_eq!(row.status, CandidateStatus::Skipped);
+    assert_eq!(row.reason.as_deref(), Some("removed at the owner's request"));
+    Ok(())
+}
+
+#[laravel::test(app = discovering)]
+async fn a_catalogued_librarys_new_name_is_held(_app: Application) -> laravel::Result<()> {
+    library("/acme/moved").await?;
+    library("/acme/relocated").await?;
+    create!(Takedown {
+        slug: "/acme/relocated",
+        repo_url: "https://github.com/acme/relocated",
+        reason: "asked",
+        requested_by: "an issue",
+        operator_id: None,
+        created_at: laravel::now().timestamp(),
+    })
+    .await?;
+    let _http = ranking(&["newname", "elsewhere"]);
+
+    let report = discover::discover(false).await?;
+
+    assert!(report.added.is_empty(), "{report:?}");
+    let row = candidate("acme/newname").await?;
+    assert_eq!(row.status, CandidateStatus::Skipped);
+    assert_eq!(row.reason.as_deref(), Some("already registered as /acme/moved"));
+    assert_eq!(
+        candidate("acme/elsewhere").await?.reason.as_deref(),
+        Some("removed at the owner's request")
+    );
     Ok(())
 }
 
@@ -374,6 +504,8 @@ async fn dry_run_writes_nothing(_app: Application) -> laravel::Result<()> {
     assert_eq!(FeedCursor::query().count().await?, 0);
     http.assert_not_sent(|request| request.url().ends_with("&page=4"));
     http.assert_sent(|request| request.url().ends_with("&page=3"));
+    // Three pages of each registry in all, and one query.
+    http.assert_sent_count(22);
     Ok(())
 }
 

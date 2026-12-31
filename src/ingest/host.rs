@@ -219,6 +219,15 @@ async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
         }
         match response.status().as_u16() {
             404 => Ok(Answer::Found(None)),
+            // GitHub answers 403 for one repository it will not show too; these say it is the token.
+            status
+                if status == 429
+                    || status == 403
+                        && (response.header("x-ratelimit-remaining") == Some("0")
+                            || response.header("retry-after").is_some()) =>
+            {
+                Err(RateLimited(format!("status {status}")).into())
+            }
             301 if ask == Ask::Survey => match response.header("location") {
                 Some(to) => Ok(Answer::Moved(to.to_owned())),
                 None => Err(laravel::Error::msg("moved, to nowhere named")),
