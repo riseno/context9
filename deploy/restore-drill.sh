@@ -7,7 +7,7 @@
 # <object-or-file> is a file on this machine, or an object name in the bucket named by
 # BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID, BACKUP_S3_SECRET_ACCESS_KEY (and
 # BACKUP_S3_REGION). It fetches and decrypts the dump, restores it into pgvector/pgvector:pg17 in
-# the container context9-m5-drill-pg on 127.0.0.1:$DRILL_DB_PORT, runs `migrate:status`, counts the
+# the container context9-drill-drill-pg on 127.0.0.1:$DRILL_DB_PORT, runs `migrate:status`, counts the
 # rows of the three main tables, boots context9-server on $DRILL_HTTP_PORT against the restored
 # database and answers one query-docs for the biggest library; then it removes the container.
 #
@@ -19,7 +19,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 bin=${CONTEXT9_BIN:-context9-server}
 db_port=${DRILL_DB_PORT:-55471}
 http_port=${DRILL_HTTP_PORT:-18171}
-drill=context9-m5-drill-pg
+drill=context9-drill-drill-pg
 scratch=${DRILL_DIR:-${TMPDIR:-/tmp}/context9-restore-drill}
 
 die() { echo "restore-drill: $*" >&2; exit 1; }
@@ -98,8 +98,8 @@ restore() {
 # on its object, then a comparison of the counts.
 selftest() {
     local dir=$scratch/selftest
-    names=(context9-m5-s3 context9-m5-backup-src-pg)
-    net=context9-m5-backup-net
+    names=(context9-drill-s3 context9-drill-backup-src-pg)
+    net=context9-drill-backup-net
     local s3_port=55480 src_port=55481
     mkdir -p "$dir"
     cleanup() {
@@ -122,11 +122,11 @@ selftest() {
 
     local s3_user=drill-user s3_secret region=us-east-1
     s3_secret=$(openssl rand -hex 16)
-    docker run -d --name context9-m5-s3 --network "$net" -p "127.0.0.1:$s3_port:7070" \
+    docker run -d --name context9-drill-s3 --network "$net" -p "127.0.0.1:$s3_port:7070" \
         -v /data ghcr.io/versity/versitygw --access "$s3_user" --secret "$s3_secret" posix /data >/dev/null
-    docker run -d --name context9-m5-backup-src-pg --network "$net" -p "127.0.0.1:$src_port:5432" \
+    docker run -d --name context9-drill-backup-src-pg --network "$net" -p "127.0.0.1:$src_port:5432" \
         -e POSTGRES_PASSWORD=password -e POSTGRES_DB=context9 pgvector/pgvector:pg17 >/dev/null
-    until docker exec context9-m5-backup-src-pg pg_isready -U postgres -d context9 -q 2>/dev/null; do sleep 1; done
+    until docker exec context9-drill-backup-src-pg pg_isready -U postgres -d context9 -q 2>/dev/null; do sleep 1; done
     sleep 2
     printf 'user = "%s:%s"\n' "$s3_user" "$s3_secret" >"$dir/curl.conf"
     until curl --silent --fail --config "$dir/curl.conf" --aws-sigv4 "aws:amz:$region:s3" \
@@ -135,7 +135,7 @@ selftest() {
     echo "selftest: fixture rows"
     local src_url=postgres://postgres:password@127.0.0.1:$src_port/context9
     DATABASE_URL=$src_url APP_ENV=local "$bin" migrate --force >/dev/null
-    docker exec -i context9-m5-backup-src-pg psql -U postgres -d context9 -q -v ON_ERROR_STOP=1 <<'SQL'
+    docker exec -i context9-drill-backup-src-pg psql -U postgres -d context9 -q -v ON_ERROR_STOP=1 <<'SQL'
 INSERT INTO libraries (id, slug, kind, title, description, repo_url, state, origin, found_via, created_at, updated_at)
 SELECT n, '/acme/lib' || n, 'git', 'lib' || n, 'A fixture library', 'https://github.com/acme/lib' || n,
        'active', 'operator', 'operator', now(), now()
@@ -155,7 +155,7 @@ SELECT d, d, 1, 'info', 'How to get started ' || s, 'Routing, part ' || s,
 FROM generate_series(1, 3) d, generate_series(1, 5 * d) s;
 SQL
     local counts_source
-    counts_source=$(docker exec context9-m5-backup-src-pg psql -U postgres -d context9 -Atc \
+    counts_source=$(docker exec context9-drill-backup-src-pg psql -U postgres -d context9 -Atc \
         "SELECT (SELECT count(*) FROM libraries) || ' ' || (SELECT count(*) FROM library_versions) || ' ' || (SELECT count(*) FROM snippets)")
     echo "selftest: source has $counts_source (libraries versions snippets)"
     [[ ${counts_source##* } -gt 0 ]] || die "the fixture has no snippets"
@@ -163,8 +163,8 @@ SQL
     echo "selftest: backup.sh to the S3 server"
     local out object
     out=$(docker run --rm --network "$net" -v "$here/backup.sh:/backup.sh:ro" \
-        -e DATABASE_URL=postgres://postgres:password@context9-m5-backup-src-pg:5432/context9 \
-        -e BACKUP_S3_ENDPOINT=http://context9-m5-s3:7070 -e BACKUP_S3_BUCKET=backups -e BACKUP_S3_REGION=$region \
+        -e DATABASE_URL=postgres://postgres:password@context9-drill-backup-src-pg:5432/context9 \
+        -e BACKUP_S3_ENDPOINT=http://context9-drill-s3:7070 -e BACKUP_S3_BUCKET=backups -e BACKUP_S3_REGION=$region \
         -e BACKUP_S3_ACCESS_KEY_ID="$s3_user" -e BACKUP_S3_SECRET_ACCESS_KEY="$s3_secret" \
         -e BACKUP_GPG_PUBLIC_KEY="$(cat "$dir/public.asc")" \
         context9:m5-backup-tools sh /backup.sh)
