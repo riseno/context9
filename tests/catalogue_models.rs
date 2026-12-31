@@ -1,4 +1,5 @@
 use app::models::{Candidate, CandidateStatus, Counter, FeedCursor, Library, LibraryPackage, LibraryVersion};
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -83,5 +84,18 @@ async fn models_round_trip(_app: Application) -> laravel::Result<()> {
         0
     );
     assert_eq!(LibraryPackage::query().count().await?, 1);
+    Ok(())
+}
+
+/// Deleting a library, and the refresh's per-library lookup, would read the whole table without it.
+#[laravel::test]
+async fn library_packages_is_indexed_by_library(_app: Application) -> laravel::Result<()> {
+    let indexed = db::query!(
+        "SELECT COUNT(*) FROM pg_indexes
+         WHERE tablename = 'library_packages' AND indexdef LIKE '%(library_id)'"
+    )
+    .scalar::<i64>()
+    .await?;
+    assert_eq!(indexed, Some(1));
     Ok(())
 }

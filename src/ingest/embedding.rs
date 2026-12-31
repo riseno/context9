@@ -27,6 +27,9 @@ static IN_FLIGHT: Semaphore = Semaphore::const_new(1);
 pub struct Embedded {
     pub reused: u64,
     pub embedded: u64,
+    /// The tokens of the embedded snippets, which is what the provider was sent.
+    #[serde(default)]
+    pub tokens: u64,
     /// Stopped at `EMBEDDINGS_SLICE_SECONDS` with snippets left; left out of the run's stats.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
@@ -119,6 +122,7 @@ pub async fn embed_pending(version_id: u64, generation: i32) -> laravel::Result<
         for (mut snippet, vector) in batch.into_iter().zip(vectors) {
             update!(snippet { embedding: vector }).await?;
             counts.embedded += 1;
+            counts.tokens += u64::try_from(snippet.token_count).unwrap_or_default();
         }
         let runs =
             IndexRun::query().filter(IndexRun::library_version_id.eq(version_id) & IndexRun::finished_at.is_null());

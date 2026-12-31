@@ -132,13 +132,17 @@ In `.env` (`deploy/.env.production` for the production stack):
 
 ```shell
 GITHUB_TOKEN=                  # needed for discovery and for the hourly scan of GitHub default branches (each repository read about once a day)
-CATALOGUE_DISCOVER=true        # weekly: find popular libraries you lack and queue them
+CATALOGUE_DISCOVER=true        # weekly, or once the machine wakes: find popular libraries you lack and queue them
 CATALOGUE_WEEKLY_TOKENS=       # embedding tokens per seven days, refreshes included; 0 (the default) queues nothing
 CATALOGUE_DISK_PATH=/var/lib/context9/ingest   # where free space is measured; empty queues nothing
 CATALOGUE_FEEDS=true           # check libraries when their registry reports a release, and scan GitHub hourly
 ```
 
 `CATALOGUE_DISK_PATH` is read with `df` inside the container, so it has to be on the database's disk. The path above is on Docker's disk, where `deploy/compose.prod.yaml` keeps the database. `compose.yaml` keeps it under `CONTEXT9_DATA_DIR` instead: if that is another disk (as with Docker Desktop), mount a directory of that disk into `scheduler` and name it. The other settings (`CATALOGUE_MAX_INFLIGHT`, `CATALOGUE_MAX_PER_WEEK`, `CATALOGUE_MIN_FREE_BYTES` and more) are in [`.env.example`](.env.example).
+
+Discovery runs inside `scheduler` and at the default depth takes about 140 MB of its memory limit.
+
+With `CATALOGUE_FEEDS` on, a library that a feed or the GitHub scan covers is otherwise checked only every `CATALOGUE_SAFETY_NET_DAYS` (30). It counts as covered only while its watcher is running: a feed pull or a scan that worked in the last 48 hours.
 
 The feeds match releases to libraries by package name. Discovery records the names of what it adds; for libraries you already hold that `seed/popular.json` lists, record them once. The release image has no `seed/` directory, so mount it from your clone:
 
@@ -149,7 +153,7 @@ docker compose --profile app run --rm -v "$PWD/seed:/app/seed:ro" server catalog
 
 For the production stack, replace `docker compose --profile app` with `docker compose -p context9-selfhost -f deploy/compose.prod.yaml --env-file deploy/.env.production`.
 
-To look first (both work while the switches are off) and to see what happened:
+To look first (both work while the switches are off; `catalogue:feeds --dry-run` shows events only once a real pull has stored where to read from) and to see what happened:
 
 ```shell
 docker compose --profile app exec server context9-server catalogue:discover --dry-run
@@ -161,7 +165,7 @@ docker compose --profile app exec server context9-server catalogue:report --day 
 
 | Counter | Counts |
 | --- | --- |
-| `remote_check` | checks of a repository or site for changes |
+| `remote_check` | checks of a git repository for changes (sites are not counted) |
 | `github_api`, `github_graphql` | calls to GitHub |
 | `refresh_run` | index runs started by a refresh |
 | `feed_pull`, `feed_event`, `feed_failure` | release feeds read, releases of libraries you hold, and reads that failed |

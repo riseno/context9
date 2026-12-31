@@ -6,7 +6,7 @@ mod ops;
 mod prune;
 mod seed;
 
-use laravel::schedule::{self, Schedule, Weekday};
+use laravel::schedule::{self, Schedule};
 use laravel::time::ToSpan;
 
 use crate::config::catalogue::Catalogue;
@@ -57,7 +57,7 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(discover_catalogue)
         .name("catalogue-discover")
-        .weekly_on(Weekday::Monday, "02:30")
+        .hourly()
         .without_overlapping_for(6.hours())
         .on_one_runner();
     schedule
@@ -103,9 +103,12 @@ async fn requeue_stalled() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Does nothing while `CATALOGUE_DISCOVER` is off, as [`drain_catalogue`] does.
+/// Does nothing while `CATALOGUE_DISCOVER` is off, as [`drain_catalogue`] does, or until a
+/// discovery is due.
 pub async fn discover_catalogue() -> laravel::Result<()> {
-    let report = discover::discover(false).await?;
+    let Some(report) = discover::discover_due().await? else {
+        return Ok(());
+    };
     tracing::info!(
         added = report.added.len(),
         skipped = report.skipped.len(),

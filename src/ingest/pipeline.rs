@@ -25,6 +25,7 @@ use crate::models::{
 use crate::ondemand::status;
 use crate::retrieval::trust;
 use crate::safety::{self, Flag};
+use crate::seed::discover;
 use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -138,8 +139,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
+    let discovered = library.origin == LibraryOrigin::Operator && discover::added(&library).await?;
     if let Some(refusal) = licence_refusal(
         &library,
+        discovered,
         &version,
         fetch.license.as_deref(),
         fresh.license.as_deref(),
@@ -284,27 +287,31 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
     None
 }
 
-/// Why an on-demand git library's default run stops, and whether the library is withdrawn.
+/// Why a gated git library's default run stops, and whether the library is withdrawn.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub reason: String,
     pub withdraw: bool,
 }
 
-/// The licence gate for an on-demand git library's default run: its licence, the checkout's file
-/// else the host's, must be one of the OSI-approved ones [`license::known`] names. A licence named
-/// and not known withdraws the library. None named withdraws it only on a first run the host
-/// answered; otherwise (a failed metadata call, or a served library) the run stops, what is
-/// served stays, and the next run looks again. Libraries an operator added index under any licence
-/// or none.
+/// The licence gate for the default run of a git library no operator vouched for, added on demand
+/// or `discovered`: its licence, the checkout's file else the host's, must be one of the
+/// OSI-approved ones [`license::known`] names. A licence named and not known withdraws the library.
+/// None named withdraws it only on a first run the host answered; otherwise (a failed metadata
+/// call, or a served library) the run stops, what is served stays, and the next run looks again.
+/// Libraries an operator chose index under any licence or none.
 pub fn licence_refusal(
     library: &Library,
+    discovered: bool,
     version: &LibraryVersion,
     detected: Option<&str>,
     host: Option<&str>,
     host_answered: bool,
 ) -> Option<Refusal> {
-    if library.origin != LibraryOrigin::OnDemand || library.kind != LibraryKind::Git || !version.is_default {
+    if !(discovered || library.origin == LibraryOrigin::OnDemand)
+        || library.kind != LibraryKind::Git
+        || !version.is_default
+    {
         return None;
     }
     let (reason, withdraw) = match detected.or(host) {

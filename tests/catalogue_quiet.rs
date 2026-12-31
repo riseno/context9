@@ -45,7 +45,11 @@ fn places(names: &[&str]) -> HashMap<String, f64> {
         .collect()
 }
 
+/// A marking as if the last one were long ago.
 async fn mark(names: &[&str]) -> laravel::Result<discover::QuietRun> {
+    db::query!("DELETE FROM feed_cursors WHERE feed = 'quiet:discover'")
+        .delete()
+        .await?;
     discover::mark_quiet(&places(names), false).await
 }
 
@@ -87,6 +91,22 @@ async fn three_runs_out_make_a_library_quiet(_app: Application) -> laravel::Resu
     assert_eq!(state("absent").await?, (3, true));
     assert_eq!(state("edge").await?, (0, false));
     assert!(mark(&ranking).await?.quieted.is_empty(), "it is quiet once");
+    Ok(())
+}
+
+#[laravel::test(app = discovering)]
+async fn marking_counts_at_most_once_in_six_days(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    library("widget").await?;
+    discover::mark_quiet(&places(&[]), false).await?;
+
+    app.travel(5.days());
+    discover::mark_quiet(&places(&[]), false).await?;
+    assert_eq!(state("widget").await?, (1, false));
+
+    app.travel(2.days());
+    discover::mark_quiet(&places(&[]), false).await?;
+    assert_eq!(state("widget").await?, (2, false));
     Ok(())
 }
 
@@ -260,12 +280,13 @@ async fn a_catalogued_librarys_new_name_ranks_for_it(_app: Application) -> larav
 }
 
 #[laravel::test(app = discovering)]
-async fn a_renamed_repository_ranks_for_its_library(_app: Application) -> laravel::Result<()> {
+async fn a_renamed_repository_ranks_for_its_library(app: Application) -> laravel::Result<()> {
     library("newname").await?;
     let _http = whole(&["moved"]);
 
     // The first run stores the old name's row; the next reads it without asking again.
     for _ in 0..2 {
+        app.travel(7.days());
         discover::discover(false).await?;
         assert_eq!(state("newname").await?, (0, false));
     }

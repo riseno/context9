@@ -2,6 +2,10 @@ use std::process::ExitCode;
 
 use app::config::production;
 
+// mimalloc handles a server's many small, short-lived allocations across threads faster than the system allocator...
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args_os()
         .skip(1)

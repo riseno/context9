@@ -1,6 +1,7 @@
 mod support;
 
 use app::catalogue::counters;
+use app::console;
 use app::ingest::register;
 use app::models::{Candidate, CandidateStatus, FeedCursor, Library, LibraryKind, LibraryState, Takedown};
 use app::seed::discover::{self, Report};
@@ -392,6 +393,35 @@ async fn a_week_old_ranking_is_read_again(app: Application) -> laravel::Result<(
     Ok(())
 }
 
+#[laravel::test(app = shallow)]
+async fn the_scheduled_discovery_resumes_an_interrupted_run_and_then_waits_a_week(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_time();
+    {
+        let _failing = failing_second_page(full_page());
+        console::discover_catalogue().await?;
+    }
+    let http = faked(|_: &Request| "[]".to_owned());
+    app.travel(5.hours());
+    console::discover_catalogue().await?;
+    http.assert_nothing_sent();
+
+    app.travel(2.hours());
+    console::discover_catalogue().await?;
+    http.assert_sent(|request| request.url().contains("rubygems.org"));
+    http.assert_not_sent(first_npm_page);
+
+    let http = faked(|_: &Request| "[]".to_owned());
+    app.travel(6.days());
+    console::discover_catalogue().await?;
+    http.assert_nothing_sent();
+    app.travel(2.days());
+    console::discover_catalogue().await?;
+    http.assert_sent(first_npm_page);
+    Ok(())
+}
+
 /// [`ranking`], with GitHub failing every query that names a repository `broken*`.
 fn broken(names: &[&str]) -> HttpFake {
     let rows: Vec<(String, String)> = names
@@ -554,7 +584,11 @@ async fn week_tokens_sums_stats(app: Application) -> laravel::Result<()> {
     app.workflow(IndexLibraryVersion::new(registered.version.id))
         .await
         .assert_completed();
-    let tokens = db::query!("SELECT (stats->>'tokens')::bigint FROM index_runs")
+    // Every vector of a forced rerun is reused, so nothing more is sent to the provider.
+    app.workflow(IndexLibraryVersion::forced(registered.version.id))
+        .await
+        .assert_completed();
+    let tokens = db::query!("SELECT MAX((stats->>'tokens')::bigint) FROM index_runs")
         .scalar::<i64>()
         .await?
         .expect("the run's tokens");

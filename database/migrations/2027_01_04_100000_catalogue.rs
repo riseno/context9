@@ -12,6 +12,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.string("last_seen_version").nullable();
 
             table.unique(["registry", "name", "library_id"]);
+            table.index(["library_id"]);
         })
         .await?;
     tx.schema()

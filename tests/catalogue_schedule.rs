@@ -62,7 +62,7 @@ async fn the_four_entries_are_scheduled(app: Application) -> laravel::Result<()>
     let source = include_str!("../src/console/mod.rs");
 
     for (name, expression, guard) in [
-        ("catalogue-discover", "30 2 * * 1", "6.hours()"),
+        ("catalogue-discover", "0 * * * *", "6.hours()"),
         ("catalogue-drain", "*/10 * * * *", "30.minutes()"),
         ("feeds-pull", "*/15 * * * *", "2.hours()"),
         ("heads-scan", "0 * * * *", "6.hours()"),

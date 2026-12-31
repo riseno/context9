@@ -95,7 +95,10 @@ async fn embedding_stats(version_id: u64) -> laravel::Result<Value> {
         .order_by(IndexRun::id.desc())
         .first_or_fail()
         .await?;
-    Ok(run.stats.expect("stats")["embedding"].clone())
+    let mut embedding = run.stats.expect("stats")["embedding"].clone();
+    // The tokens sent are the token budget's, tested with it.
+    embedding.as_object_mut().expect("counts").remove("tokens");
+    Ok(embedding)
 }
 
 #[laravel::test]

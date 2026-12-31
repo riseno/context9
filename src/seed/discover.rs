@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::model::update;
 use laravel::process;
 use laravel::task;
-use laravel::time::{Dates, Timestamp, ToSpan};
+use laravel::time::{Dates, Span, Timestamp, ToSpan};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -45,6 +45,10 @@ const RETRY_DAYS: i64 = 30;
 const RESUME_DAYS: i64 = 6;
 const DRY_PAGES: u64 = 3;
 const REPORT: &str = "report:discover";
+/// When a discovery last read every ranking to its end, last began, and last counted for quiet.
+const COMPLETED: &str = "completed:discover";
+const ATTEMPTED: &str = "attempt:discover";
+const QUIET: &str = "quiet:discover";
 /// How a candidate's reason begins when GitHub calls its repository something else now.
 pub(crate) const RENAMED: &str = "renamed to ";
 pub(crate) const REGISTERED: &str = "already registered as ";
@@ -88,6 +92,23 @@ pub async fn discover(dry_run: bool) -> laravel::Result<Report> {
     run(None, dry_run).await
 }
 
+/// The scheduled discovery, asked hourly so that a week the machine slept through is made up: it
+/// runs when the last completed one is over 7 days old and the last attempt over 6 hours, long
+/// before what an interrupted one stored is too old to resume. `None` when it is not yet due.
+pub async fn discover_due() -> laravel::Result<Option<Report>> {
+    if stamped_within(COMPLETED, 7.days()).await? || stamped_within(ATTEMPTED, 6.hours()).await? {
+        return Ok(None);
+    }
+    discover(false).await.map(Some)
+}
+
+/// Whether the `feed_cursors` row `feed` was written less than `span` ago.
+async fn stamped_within(feed: &str, span: Span) -> laravel::Result<bool> {
+    let since = laravel::now().minus(span).timestamp();
+    let row = FeedCursor::first_where(FeedCursor::feed.eq(feed)).await?;
+    Ok(row.is_some_and(|row| row.updated_at > since))
+}
+
 /// [`discover`], of one registry's ranking when `only` names it.
 pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Report> {
     let config = Catalogue::current();
@@ -108,6 +129,12 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
     if !config.discover && !dry_run {
         report.stopped = Some("CATALOGUE_DISCOVER is off".to_owned());
         return Ok(report);
+    }
+
+    // A run of the whole list, which is what the schedule waits on.
+    let full_run = only.is_none() && !dry_run;
+    if full_run {
+        feeds::store_cursor(ATTEMPTED, None, None).await?;
     }
 
     // A dry run reads this many of each registry in all, not of each of its rankings.
@@ -183,6 +210,9 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         feeds::store_cursor(REPORT, Some(&serde_json::to_string(&report)?), None).await?;
         if whole {
             mark_quiet(&places, false).await?;
+        }
+        if full_run && unfinished.is_empty() {
+            feeds::store_cursor(COMPLETED, None, None).await?;
         }
     }
     Ok(report)
@@ -724,11 +754,23 @@ async fn free_bytes(path: &str) -> laravel::Result<Option<u64>> {
         .map(|kilobytes| kilobytes.saturating_mul(1024)))
 }
 
-/// The tokens the index runs of the last seven days staged, refreshes included.
+/// Whether discovery queued the library: it is registered as an operator's, though none chose it.
+pub(crate) async fn added(library: &Library) -> laravel::Result<bool> {
+    // The reverse of `register::parse_repo`'s ID, for a GitHub repository under a reserved owner too.
+    let repo = library.slug.trim_start_matches('/');
+    let repo = repo.trim_start_matches("github.com/").replace('~', "/");
+    Candidate::query()
+        .filter(Candidate::repo.eq(repo) & Candidate::status.eq(CandidateStatus::Queued))
+        .exists()
+        .await
+}
+
+/// The tokens the index runs of the last seven days sent to the embedding provider, refreshes
+/// included; a reused vector costs none.
 pub async fn week_tokens() -> laravel::Result<u64> {
     let since = laravel::now().minus(7.days()).timestamp();
     Ok(db::query!(
-        "SELECT COALESCE(SUM((stats->>'tokens')::bigint), 0)::bigint FROM index_runs WHERE started_at >= {since}"
+        "SELECT COALESCE(SUM((stats->'embedding'->>'tokens')::bigint), 0)::bigint FROM index_runs WHERE started_at >= {since}"
     )
     .scalar::<i64>()
     .await?
@@ -754,7 +796,8 @@ fn inside(config: &Catalogue) -> Option<f64> {
 
 /// Counts, for each GitHub library, the discoveries in a row that did not rank it, and marks it
 /// quiet after `CATALOGUE_QUIET_RUNS` of them. `ranked_repos` is one whole interleaved list, each
-/// repository at its place from 1.
+/// repository at its place from 1. A marking within 6 days of the last one does nothing, so that
+/// runs by hand do not count as weeks.
 pub async fn mark_quiet(ranked_repos: &HashMap<String, f64>, dry_run: bool) -> laravel::Result<QuietRun> {
     let config = Catalogue::current();
     // With no cap there is no target: only a repository that is not listed is outside.
@@ -766,6 +809,16 @@ pub async fn mark_quiet(ranked_repos: &HashMap<String, f64>, dry_run: bool) -> l
     let now = now.timestamp();
 
     db::transaction(async |_| {
+        // Two discoveries at once must not both find the last marking long ago.
+        db::query!("SELECT pg_advisory_xact_lock(hashtextextended('context9.catalogue.quiet', 0))")
+            .statement()
+            .await?;
+        if !dry_run {
+            if stamped_within(QUIET, 6.days()).await? {
+                return Ok(QuietRun::default());
+            }
+            feeds::store_cursor(QUIET, None, None).await?;
+        }
         // No other host's repository, and no other kind of source, can be in the list.
         let rows = db::query!(
             "SELECT l.id, l.slug, l.out_of_list_runs, l.quiet_since IS NOT NULL AS quiet,
