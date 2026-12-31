@@ -1,14 +1,10 @@
 //! The processes the stack starts: a queued index run needs a worker on its queue, the operator's
 //! or the on-demand one, and the refresh needs the scheduler.
 
-use std::fs;
+mod support;
 
 use app::workflows::ONDEMAND_QUEUE;
-
-fn read(path: &str) -> String {
-    fs::read_to_string(format!("{}/{path}", env!("CARGO_MANIFEST_DIR")))
-        .unwrap_or_else(|error| panic!("{path}: {error}"))
-}
+use support::read;
 
 /// The `queue = "…"` of the index workflow's `#[workflow(..)]` attribute.
 fn workflow_queue() -> String {

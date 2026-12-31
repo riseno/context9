@@ -1,4 +1,5 @@
 import { Form, Link, usePage } from '@inertiajs/react';
+import { field } from '../shared';
 
 interface Key {
     id: number;
@@ -38,8 +39,6 @@ const SUBMISSION_STATES: Record<SubmissionState, string> = {
     failed: 'Failed',
     refused: 'Refused',
 };
-
-const input = 'rounded-md border border-muted bg-page px-3 py-2';
 
 function date(timestamp: string): string {
     return new Date(timestamp).toLocaleString();
@@ -106,7 +105,7 @@ export default function Account({ login, keys, submissions, canMakeKeys, mayMake
                             <>
                                 <label className="flex flex-col gap-1">
                                     Name (optional)
-                                    <input name="name" maxLength={100} className={input} />
+                                    <input name="name" maxLength={100} className={field} />
                                 </label>
                                 {errors.name && <p role="alert">{errors.name}</p>}
                                 {errors.key && <p role="alert">{errors.key}</p>}
@@ -183,7 +182,7 @@ export default function Account({ login, keys, submissions, canMakeKeys, mayMake
                                     autoComplete="off"
                                     autoCapitalize="none"
                                     spellCheck={false}
-                                    className={input}
+                                    className={field}
                                 />
                             </label>
                             {errors.login && <p role="alert">{errors.login}</p>}

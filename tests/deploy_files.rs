@@ -3,6 +3,8 @@
 //! written and, where docker is installed, on what `docker compose config` resolves it to. Also
 //! the CI workflow's toolchains and the Node pin.
 
+mod support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::Ipv4Addr;
 use std::ops::RangeInclusive;
@@ -16,6 +18,7 @@ use laravel::config::Env;
 use laravel::testing::prelude::Application;
 use regex::Regex;
 use serde_json::Value;
+use support::read;
 
 const SELF_HOST: &str = "deploy/compose.prod.yaml";
 const SELF_HOST_ENV: &str = "deploy/.env.production.example";
@@ -24,11 +27,6 @@ const CI: &str = ".github/workflows/ci.yml";
 
 /// The services that keep running between requests, on the self-host box: read-only roots.
 const APP_SERVICES: [&str; 4] = ["server", "worker", "worker-ondemand", "scheduler"];
-
-fn read(path: &str) -> String {
-    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
-    std::fs::read_to_string(full).unwrap_or_else(|error| panic!("{path}: {error}"))
-}
 
 /// The YAML file as JSON, its anchors and merge keys applied.
 fn yaml(path: &str) -> Value {
@@ -48,7 +46,7 @@ fn self_host() -> &'static [(&'static str, Value)] {
             .args([
                 "compose",
                 "-p",
-                "context9-m5-check",
+                "context9-deploy-check",
                 "-f",
                 SELF_HOST,
                 "--env-file",

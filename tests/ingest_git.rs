@@ -14,6 +14,7 @@ use app::workflows::IndexLibraryVersion;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::git::Repo;
+use support::remote_only;
 use support::{MIT, fake_embeddings, noise};
 
 fn repo() -> Repo {
@@ -78,12 +79,6 @@ fn the_default_work_dir_is_made_absolute(_app: Application) {
 fn small_caps() -> Application {
     app::testing::configure()
         .with_env("INGEST_MAX_FILE_BYTES", "1000")
-        .create()
-}
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
         .create()
 }
 

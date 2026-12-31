@@ -1,3 +1,5 @@
+import { count } from '../shared';
+
 interface Props {
     /** `funding/ledger.json`. */
     ledger: {
@@ -15,7 +17,6 @@ interface Props {
 }
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-const count = new Intl.NumberFormat('en-US');
 const month = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 function Line({ name, amount, detail }: { name: string; amount: string; detail?: string }) {

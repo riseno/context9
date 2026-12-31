@@ -1,3 +1,5 @@
+mod support;
+
 use app::config::retrieval::Retrieval;
 use app::eval::metrics::Summary;
 use app::eval::question;
@@ -7,27 +9,11 @@ use app::retrieval::{self, ContextOutcome, ContextRequest};
 use context9_core::format_context;
 use context9_parser::count_tokens;
 use laravel::db::Vector;
-use laravel::http::client::{self, HttpFake, Request};
+use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
-
-fn axis(index: usize) -> Vec<f32> {
-    let mut vector = vec![0.0; 768];
-    vector[index] = 1.0;
-    vector
-}
-
-/// Embeds every query as `axis(0)`.
-fn fake_query_embeddings() -> HttpFake {
-    client::fake().with("*/embeddings", |request: &Request| {
-        let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
-        let data: Vec<Value> = (0..inputs)
-            .map(|index| json!({ "index": index, "embedding": axis(0) }))
-            .collect();
-        json!({ "data": data })
-    })
-}
+use support::{axis, fake_query_embeddings};
 
 /// `/acme/demo` serving three sections, the one about salts nearest to every query.
 async fn seed() -> laravel::Result<()> {
@@ -309,7 +295,7 @@ async fn eval_run_scores_a_hit_and_check_finds_a_missing_path(_app: Application)
     Ok(())
 }
 
-/// The review's M1: a query that fails is a miss the report names, not the end of the run, so the
+/// A query that fails is a miss the report names, not the end of the run, so the
 /// full-text fallback can be measured with no embeddings server.
 #[laravel::test]
 async fn a_failed_query_is_scored_as_a_miss(_app: Application) -> laravel::Result<()> {

@@ -8,6 +8,7 @@ use app::ondemand::source::{self, Candidate, Resolved, Source};
 use laravel::http::client::{self, HttpFake};
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use support::remote_only;
 use support::stuck_server;
 
 fn fixture(name: &str) -> String {
@@ -16,12 +17,6 @@ fn fixture(name: &str) -> String {
 
 fn json_fixture(name: &str) -> Value {
     serde_json::from_str(&fixture(name)).unwrap()
-}
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
-        .create()
 }
 
 fn with_token() -> Application {
@@ -345,7 +340,7 @@ async fn registries_that_agree_still_need_the_floor(_app: Application) -> larave
     Ok(())
 }
 
-/// The reviewer's H1 probe: two registries a squatter holds no longer outvote the one that
+/// Two registries a squatter holds no longer outvote the one that
 /// names the real repository, and a tie is no answer rather than npm's.
 #[laravel::test]
 async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> laravel::Result<()> {
@@ -401,7 +396,7 @@ async fn disagreeing_registries_are_settled_by_stars(_app: Application) -> larav
     Ok(())
 }
 
-/// The registries' recorded answers for the 18 names the review probed, 14 of which resolved to
+/// The registries' recorded answers for 18 names, 14 of which resolved to
 /// another ecosystem's package, with the GitHub records of every repository they name.
 fn popular() -> (Value, HttpFake) {
     let fixture = json_fixture("popular.json");
@@ -578,7 +573,7 @@ async fn llms_txt_is_the_docs_fallback(_app: Application) -> laravel::Result<()>
     Ok(())
 }
 
-/// The reviewer's M3 probe: npm knows `widget`, on a host that is not allowed. The search is only
+/// Npm knows `widget`, on a host that is not allowed. The search is only
 /// for names no registry knows, so the first 100-star repository named `widget` is never taken.
 #[laravel::test]
 async fn no_search_for_a_name_a_registry_knows(_app: Application) -> laravel::Result<()> {
@@ -763,7 +758,7 @@ fn a_single_candidate_needs_the_floor() {
     assert_eq!(source::pick(Vec::new(), 100), None);
 }
 
-/// The reviewer's `torch`: a 2-star Ruby gem named like the package no longer beats PyPI's.
+/// `torch`: a 2-star Ruby gem named like the package no longer beats PyPI's.
 #[test]
 fn a_name_match_under_the_floor_is_out() {
     let picked = source::pick(
@@ -777,7 +772,7 @@ fn a_name_match_under_the_floor_is_out() {
     assert_eq!(picked.as_deref(), Some("https://github.com/pytorch/pytorch"));
 }
 
-/// The reviewer's `openai` and `pg`: a name match over the floor still loses to a repository with
+/// `openai` and `pg`: a name match over the floor still loses to a repository with
 /// ten times its stars.
 #[test]
 fn a_name_match_never_beats_ten_times_its_stars() {

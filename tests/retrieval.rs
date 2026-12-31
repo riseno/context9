@@ -1,31 +1,15 @@
+mod support;
+
 use app::models::{Document, Library, LibraryOrigin, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use app::ondemand::Lookup;
 use app::retrieval::{self, ContextAnswer, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET, trust};
 use context9_core::{ContextSnippet, format_context};
 use context9_parser::count_tokens;
 use laravel::db::{self, Vector};
-use laravel::http::client::{self, HttpFake, Request};
+use laravel::http::client;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
-use serde_json::{Value, json};
-
-/// A unit vector along `index`: cosine distance 0 to itself and 1 to every other axis.
-fn axis(index: usize) -> Vec<f32> {
-    let mut vector = vec![0.0; 768];
-    vector[index] = 1.0;
-    vector
-}
-
-/// Embeds every query as `axis(0)`.
-fn fake_query_embeddings() -> HttpFake {
-    client::fake().with("*/embeddings", |request: &Request| {
-        let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
-        let data: Vec<Value> = (0..inputs)
-            .map(|index| json!({ "index": index, "embedding": axis(0) }))
-            .collect();
-        json!({ "data": data })
-    })
-}
+use support::{axis, fake_query_embeddings};
 
 /// An active library whose version `label` serves generation 1.
 async fn served(slug: &str, title: &str, label: &str, is_default: bool) -> laravel::Result<(LibraryVersion, Document)> {
@@ -125,7 +109,7 @@ async fn resolve_ranks_by_trust_before_an_owner_title(_app: Application) -> lara
     Ok(())
 }
 
-/// The review's M2: an operator library's title is its owner's text, so one titled "React" is
+/// An operator library's title is its owner's text, so one titled "React" is
 /// listed after the library whose ID is react, whatever their stars and origins.
 #[laravel::test]
 async fn an_owner_title_never_outranks_the_library_its_id_names(_app: Application) -> laravel::Result<()> {
@@ -967,7 +951,7 @@ async fn resolve_labels_fallback_libraries(_app: Application) -> laravel::Result
     Ok(())
 }
 
-/// Item 207: a query embedding that timed out behind indexing made query-docs a 500. Full text
+/// A query embedding that timed out behind indexing made query-docs a 500. Full text
 /// still answers; with nothing matching it either, the embedding's error stands.
 #[laravel::test]
 async fn a_failed_query_embedding_ranks_by_full_text(_app: Application) -> laravel::Result<()> {
@@ -984,7 +968,7 @@ async fn a_failed_query_embedding_ranks_by_full_text(_app: Application) -> larav
     Ok(())
 }
 
-/// The review's M1: the fallback needed every word of the question in one snippet, so an agent's
+/// The fallback needed every word of the question in one snippet, so an agent's
 /// question answered nothing. Any word now matches, the snippets with more of them first.
 #[laravel::test]
 async fn the_full_text_fallback_needs_any_word_of_the_question(_app: Application) -> laravel::Result<()> {

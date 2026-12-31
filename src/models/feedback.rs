@@ -112,7 +112,7 @@ pub fn network_hash(network: &str) -> String {
     hex::encode(mac.finalize().into_bytes())
 }
 
-/// Replaces each network stored as it was (before milestone 5) by its [`network_hash`], so it
+/// Replaces each network stored as it was (from before networks were hashed) by its [`network_hash`], so it
 /// groups with the client's ratings since. A hash is 64 hex digits, which no address is.
 pub async fn hash_stored_networks(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let plain = tx

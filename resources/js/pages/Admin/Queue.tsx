@@ -1,4 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
+import { field, moment } from '../../shared';
 
 interface Pending {
     id: number;
@@ -64,9 +65,6 @@ const STATES: Record<State, string> = {
     disallowed: 'Disallowed',
     redirect: 'Moved',
 };
-
-const field = 'rounded-md border border-muted bg-page px-3 py-2';
-const moment = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 function when(timestamp: string): string {
     return moment.format(new Date(timestamp));

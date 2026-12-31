@@ -227,3 +227,48 @@ pub fn slow_embeddings() -> &'static SlowEmbeddings {
         }
     })
 }
+
+/// An app that refuses loopback and private hosts, as production does.
+pub fn remote_only() -> Application {
+    app::testing::configure()
+        .with_env("INGEST_ALLOW_LOCAL", "false")
+        .create()
+}
+
+/// An app whose queue is the `jobs` table, so a test can read what was queued.
+pub fn database_queue() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .create()
+}
+
+/// The queue of each row in `jobs`, oldest first.
+pub async fn queued_on() -> laravel::Result<Vec<String>> {
+    laravel::db::query!("SELECT queue FROM jobs ORDER BY id")
+        .select_as::<String>()
+        .await
+}
+
+/// A unit vector along `index`: cosine distance 0 to itself and 1 to every other axis.
+pub fn axis(index: usize) -> Vec<f32> {
+    let mut vector = vec![0.0; 768];
+    vector[index] = 1.0;
+    vector
+}
+
+/// Embeds every query as `axis(0)`.
+pub fn fake_query_embeddings() -> HttpFake {
+    client::fake().with("*/embeddings", |request: &Request| {
+        let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
+        let data: Vec<Value> = (0..inputs)
+            .map(|index| json!({ "index": index, "embedding": axis(0) }))
+            .collect();
+        json!({ "data": data })
+    })
+}
+
+/// A file of the repository, by its path from the root.
+pub fn read(path: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+        .unwrap_or_else(|error| panic!("{path}: {error}"))
+}

@@ -292,7 +292,7 @@ async fn a_lowercase_licence_file_is_checked_out_and_read(app: Application) -> l
     Ok(())
 }
 
-/// The reviewer's H3 probe: a served on-demand library whose licence file is `LICENSE-MIT`.
+/// A served on-demand library whose licence file is `LICENSE-MIT`.
 #[laravel::test]
 async fn a_served_library_with_a_licence_mit_file_is_refreshed(app: Application) -> laravel::Result<()> {
     let _http = fake_embeddings();

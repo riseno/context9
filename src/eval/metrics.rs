@@ -4,7 +4,7 @@ use context9_core::ContextSnippet;
 use serde::{Deserialize, Serialize};
 
 use crate::eval::question::{Kind, Question};
-use crate::retrieval::rank;
+use crate::ingest::select;
 
 /// How far down an answer recall looks.
 const RECALL_DEPTH: usize = 5;
@@ -30,7 +30,7 @@ pub struct Judged {
     pub relevant_tokens: i64,
     /// Tokens of snippets whose section (`source_file`, title) came earlier in the answer.
     pub duplicate_tokens: i64,
-    /// Tokens of release-history snippets ([`rank::is_history`]).
+    /// Tokens of release-history snippets ([`select::is_history`]).
     pub history_tokens: i64,
     /// The question asks about versions, so history is what it wants.
     pub asks_version: bool,
@@ -77,7 +77,7 @@ pub fn judge(question: &Question, answer: &[ContextSnippet], latency_ms: u64) ->
         if !sections.insert((snippet.source_file.as_str(), snippet.title.as_str())) {
             judged.duplicate_tokens += snippet.token_count;
         }
-        if rank::is_history(&snippet.source_file) {
+        if select::is_history(&snippet.source_file) {
             judged.history_tokens += snippet.token_count;
         }
     }

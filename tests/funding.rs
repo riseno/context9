@@ -1,6 +1,8 @@
 //! The funding files: `.github/FUNDING.yml`, `funding.json` (<https://fundingjson.org>),
 //! `funding/ledger.json` and `funding/sponsors.json`, and the rule that sponsorship buys nothing.
 
+mod support;
+
 use std::path::{Path, PathBuf};
 
 use app::funding::{self, Ledger};
@@ -10,10 +12,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use serde_json::Value;
-
-fn read(path: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
-}
+use support::read;
 
 fn json(path: &str) -> Value {
     serde_json::from_str(&read(path)).unwrap()

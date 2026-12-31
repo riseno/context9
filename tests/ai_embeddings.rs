@@ -146,7 +146,7 @@ async fn sends_the_api_key_as_a_bearer_token(_app: Application) -> laravel::Resu
     Ok(())
 }
 
-/// Item 207: on the one embeddings server a query waited behind an index run's batches, past the
+/// On the one embeddings server a query waited behind an index run's batches, past the
 /// request's 30 seconds. With `EMBEDDINGS_QUERY_URL` set, queries go there and documents do not.
 #[laravel::test(app = query_server)]
 async fn queries_have_a_server_of_their_own(_app: Application) -> laravel::Result<()> {

@@ -174,7 +174,7 @@ async fn limits(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The review's M4: twenty /64s of one IPv6 /48 rated a library sixty times, as twenty networks.
+/// Twenty /64s of one IPv6 /48 rated a library sixty times, as twenty networks.
 /// A /48, one site's, is limited and counted as one network, and so is each of its /64s.
 #[laravel::test(app = enabled)]
 async fn an_ipv6_48_is_one_network(app: Application) -> laravel::Result<()> {
@@ -389,7 +389,7 @@ async fn feedback_list_prints_newest_first(app: Application) -> laravel::Result<
     Ok(())
 }
 
-/// Rows written before M5 hold the client's network as it was; the upgrade hashes them, so one
+/// Rows that hold the client's network as it was are hashed by the upgrade; the upgrade hashes them, so one
 /// client's old and new ratings count as one network and the table names none.
 #[laravel::test]
 async fn stored_client_networks_are_hashed_by_the_upgrade(_app: Application) -> laravel::Result<()> {

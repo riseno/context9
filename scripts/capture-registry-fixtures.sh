@@ -30,7 +30,7 @@ get 'https://search.maven.org/solrsearch/select?q=a:junit&rows=20&wt=json' |
 get https://repo1.maven.org/maven2/junit/junit/maven-metadata.xml | sed -n '1,/<\/release>/p' > "$out/maven_metadata.xml"
 get https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.pom | sed -n '1,/<\/scm>/p' > "$out/maven_pom.xml"
 
-# popular.json: the review's 18 popular names, each also known by registries other than its own.
+# popular.json: 18 popular names, each also known by registries other than its own.
 # Every registry's answer for each, the POM of a Maven match, and the GitHub record of every
 # repository they name: 49 GitHub API requests, most of the 60 an hour allowed without a token.
 # Answers already in $POPULAR_DIR (a scratch directory kept between runs) are not asked again.

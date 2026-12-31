@@ -5,25 +5,22 @@ use std::time::Duration;
 use app::config::refresh::Refresh;
 use app::ingest::refresh::{self, Checked, Tier};
 use app::ingest::{pipeline, register, versions};
-use app::models::{IndexRun, Library, LibraryKind, LibraryState, LibraryVersion, Snippet, VersionSource, VersionState};
+use app::models::{
+    IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Snippet, VersionSource, VersionState,
+};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
-use app::workflows::IndexLibraryVersion;
+use app::workflows::{self, IndexLibraryVersion};
 use laravel::db;
 use laravel::http::client::{self, FakeResponse, HttpFake};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow;
+use support::database_queue;
 use support::git::Repo;
 use support::{fake_embeddings, seed_demo};
 
 const HOUR: Duration = Duration::from_secs(3600);
-
-fn database_queue() -> Application {
-    app::testing::configure()
-        .with_env("QUEUE_CONNECTION", "database")
-        .create()
-}
 
 fn batch_of_two() -> Application {
     app::testing::configure().with_env("REFRESH_BATCH", "2").create()
@@ -652,4 +649,23 @@ async fn schedule_registers_refresh_due(app: Application) {
         .assert_successful()
         .assert_output_contains("refresh-due")
         .assert_output_contains("*/15 * * * *");
+}
+
+/// `workflow:recover` runs only once both index queues are idle, as it gives a run whose
+/// wake-up is still queued a second advance (the framework's recover wakes every overdue run, and
+/// has no per-queue option). When this second advance is gone after an upgrade, the gate can go.
+#[laravel::test(app = database_queue)]
+async fn recover_waits_for_idle_queues_as_it_doubles_a_queued_wake_up(app: Application) -> laravel::Result<()> {
+    let library = create!(Library::factory() { origin: LibraryOrigin::OnDemand }).await?;
+    let version = create!(LibraryVersion::factory() { library: &library, state: VersionState::Queued }).await?;
+    IndexLibraryVersion::new(version.id)
+        .start_once(LibraryOrigin::OnDemand)
+        .await?;
+    app.travel(10.minutes());
+    assert!(!workflows::indexing_queue_idle().await?, "the gate holds recover back");
+
+    app.command("workflow:recover").await.assert_successful();
+
+    app.assert_database_count("jobs", 2).await;
+    Ok(())
 }

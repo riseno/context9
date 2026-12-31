@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use app::eval::question::{self, Kind};
-use app::retrieval::rank::is_history;
+use app::ingest::select::is_history;
 use serde_json::Value;
 
 /// The slugs of `eval/libraries.json`.

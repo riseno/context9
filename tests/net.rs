@@ -7,12 +7,7 @@ use app::ingest::{files, net};
 use laravel::http::client::{self, FakeResponse};
 use laravel::testing::prelude::*;
 use support::noise;
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
-        .create()
-}
+use support::remote_only;
 
 fn redirect(location: &str) -> FakeResponse {
     client::response().status(302).header("location", location)

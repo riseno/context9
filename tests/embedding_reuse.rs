@@ -326,7 +326,7 @@ fn slow_server() -> Application {
         .create()
 }
 
-/// Item 207: two runs shared one CPU server, and an embed call of two batches, waiting behind the
+/// Two runs shared one CPU server, and an embed call of two batches, waiting behind the
 /// other run's, outlasted its timeout. A call is one batch, and one batch is in flight at a time.
 #[laravel::test(app = slow_server)]
 async fn a_slow_server_times_out_no_batch(_app: Application) -> laravel::Result<()> {
@@ -349,7 +349,7 @@ async fn a_slow_server_times_out_no_batch(_app: Application) -> laravel::Result<
     Ok(())
 }
 
-/// Item 207: a busy server failed the embed step's three tries within minutes, and the run for
+/// A busy server failed the embed step's three tries within minutes, and the run for
 /// good. The step now waits a busy server out for hours.
 #[laravel::test]
 async fn a_busy_server_does_not_fail_the_run(app: Application) -> laravel::Result<()> {
@@ -383,7 +383,7 @@ fn batches_of_four() -> Application {
         .create()
 }
 
-/// Item 207: a CPU server took over two minutes for one batch of long snippets, so every try of
+/// A CPU server took over two minutes for one batch of long snippets, so every try of
 /// the step timed out on the same batch. A batch the server cannot finish is sent again in halves.
 #[laravel::test(app = batches_of_four)]
 async fn a_batch_the_server_cannot_finish_is_sent_in_halves(_app: Application) -> laravel::Result<()> {
@@ -410,7 +410,7 @@ fn one_batch_slices() -> Application {
         .create()
 }
 
-/// Item 207: one embed step of 3774 snippets held a worker for hours, past the queue's hour per
+/// One embed step of 3774 snippets held a worker for hours, past the queue's hour per
 /// job, while other runs waited. A big library embeds in slices, each a job of its own.
 #[laravel::test(app = one_batch_slices)]
 async fn a_big_library_embeds_in_slices(app: Application) -> laravel::Result<()> {

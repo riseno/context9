@@ -1,10 +1,12 @@
 mod support;
 
 use app::models::{FoundVia, Library, LibraryState, LibraryVersion, VersionState};
+use app::observability::ops;
 use app::retrieval::trust::{self, Inputs};
 use app::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 use app::workflows::IndexLibraryVersion;
 use context9_core::{format_search_results, reputation};
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use support::git::Repo;
@@ -109,7 +111,7 @@ fn score_properties() {
     assert!(score(rated(50)) < score(unknown()));
 }
 
-/// The review's M3: bought stars, a flood of short sections, fresh pushes and the owner's own
+/// Bought stars, a flood of short sections, fresh pushes and the owner's own
 /// ratings no longer outscore an older, more starred library.
 #[test]
 fn what_an_owner_can_set_does_not_outscore_what_they_cannot() {
@@ -307,5 +309,37 @@ async fn search_results_carry_a_class(_app: Application) -> laravel::Result<()> 
 
     update!(library { benchmark_score: 0.81 }).await?;
     assert!(text().await?.contains("- Benchmark Score: 0.81"));
+    Ok(())
+}
+
+/// One library removed mid-run left every later one unscored until the next day.
+#[laravel::test]
+async fn recompute_all_continues_past_a_failing_library(_app: Application) -> laravel::Result<()> {
+    for slug in ["/acme/first", "/acme/middle", "/acme/last"] {
+        create!(Library::factory() { slug, stars: 500 }).await?;
+    }
+    db::query!(
+        "CREATE FUNCTION delete_middle() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN DELETE FROM libraries WHERE slug = '/acme/middle'; RETURN NULL; END $$"
+    )
+    .statement()
+    .await?;
+    db::query!(
+        "CREATE TRIGGER delete_middle AFTER UPDATE ON libraries FOR EACH ROW
+         WHEN (NEW.slug = '/acme/first') EXECUTE FUNCTION delete_middle()"
+    )
+    .statement()
+    .await?;
+
+    assert_eq!(trust::recompute_all().await?, 2);
+    for slug in ["/acme/first", "/acme/last"] {
+        let library = Library::first_where(Library::slug.eq(slug)).await?.expect(slug);
+        assert!(library.trust_score.is_some(), "{slug} is scored");
+    }
+    assert_eq!(
+        ops::snapshot().await?.trust_failures,
+        1,
+        "the operator sees the one it skipped"
+    );
     Ok(())
 }

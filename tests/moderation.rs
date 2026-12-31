@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use support::git::Repo;
 use support::logs::Logs;
+use support::queued_on;
 use support::{MIT, fake_embeddings, seed_demo};
 
 const OPERATOR: i64 = 4242;
@@ -120,12 +121,6 @@ async fn approve(app: &Application, operator: &User, slug: &str) -> laravel::Res
     let id = pending(slug).await?.id;
     let path = format!("/admin/submissions/{id}/approval");
     Ok(act(app, operator, &path, json!({ "reason": "real docs" })).await)
-}
-
-async fn queued_on() -> laravel::Result<Vec<String>> {
-    db::query!("SELECT queue FROM jobs ORDER BY id")
-        .select_as::<String>()
-        .await
 }
 
 fn moderated_and_full() -> Application {

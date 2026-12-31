@@ -1,31 +1,15 @@
+mod support;
+
 use app::config::retrieval::Retrieval;
+use app::ingest::select::is_history;
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use app::retrieval::rank::{self, Ranked};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
 use context9_core::ContextSnippet;
 use laravel::db::{self, Vector};
-use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::create;
 use laravel::testing::prelude::*;
-use serde_json::{Value, json};
-
-/// A unit vector along `index`: cosine distance 0 to itself and 1 to every other axis.
-fn axis(index: usize) -> Vec<f32> {
-    let mut vector = vec![0.0; 768];
-    vector[index] = 1.0;
-    vector
-}
-
-/// Embeds every query as `axis(0)`.
-fn fake_query_embeddings() -> HttpFake {
-    client::fake().with("*/embeddings", |request: &Request| {
-        let inputs = request.data()["input"].as_array().map_or(0, Vec::len);
-        let data: Vec<Value> = (0..inputs)
-            .map(|index| json!({ "index": index, "embedding": axis(0) }))
-            .collect();
-        json!({ "data": data })
-    })
-}
+use support::{axis, fake_query_embeddings};
 
 /// `/acme/demo` serving `snippets`, each a title, content, language and embedding, in this order.
 async fn seed(snippets: Vec<(&str, &str, Option<&str>, Vec<f32>)>) -> laravel::Result<()> {
@@ -183,7 +167,7 @@ fn out_of_range() -> Application {
         .create()
 }
 
-/// The review's L6: `RETRIEVAL_CANDIDATES=0` broke every query and `RETRIEVAL_RRF_K=-1` divided a
+/// `RETRIEVAL_CANDIDATES=0` broke every query and `RETRIEVAL_RRF_K=-1` divided a
 /// first place by zero.
 #[laravel::test(app = out_of_range)]
 async fn settings_out_of_range_are_taken_at_their_bounds(_app: Application) -> laravel::Result<()> {
@@ -274,7 +258,7 @@ fn coded(document_id: u64, title: &str, score: f64) -> Ranked {
     entry
 }
 
-/// The review's H2: a section whose prose ranks first keeps its best code block too.
+/// A section whose prose ranks first keeps its best code block too.
 #[test]
 fn a_section_keeps_its_best_prose_and_its_best_code() {
     let ranked = vec![
@@ -362,7 +346,7 @@ fn history_paths() {
         "docs/whatsnew/3.12.rst",
         "RELEASE-NOTES.md",
     ] {
-        assert!(rank::is_history(path), "{path}");
+        assert!(is_history(path), "{path}");
     }
     for path in [
         "docs/changes-to-the-api-guide.md",
@@ -370,7 +354,7 @@ fn history_paths() {
         "docs/serializer.rst",
         "docs/releasing.md",
     ] {
-        assert!(!rank::is_history(path), "{path}");
+        assert!(!is_history(path), "{path}");
     }
 }
 
@@ -501,6 +485,54 @@ async fn zero_boost_changes_nothing(_app: Application) -> laravel::Result<()> {
     assert_eq!(
         ordered(tied(), "sign a value with a salt", &with(&[("title_boost", "0")])),
         ["Tokens", "The Salt"]
+    );
+    Ok(())
+}
+
+fn ranked(title: &str, language: Option<&str>, score: f64) -> Ranked {
+    Ranked {
+        snippet: ContextSnippet {
+            kind: "code".to_owned(),
+            title: title.to_owned(),
+            description: String::new(),
+            language: language.map(str::to_owned),
+            code: Some(String::new()),
+            content: String::new(),
+            source_url: String::new(),
+            token_count: 10,
+            page_title: None,
+            source_file: "docs/guide.md".to_owned(),
+        },
+        document_id: 1,
+        score,
+    }
+}
+
+/// An additive 0.02 put a requested-language snippet ranked 100th above a first place.
+#[laravel::test]
+async fn a_rank_one_snippet_beats_a_rank_hundred_snippet_in_the_asked_language(
+    _app: Application,
+) -> laravel::Result<()> {
+    let first = |rows| -> String {
+        rank::order(rows, "routes", Some("Python"), &Retrieval::current())
+            .remove(0)
+            .snippet
+            .title
+    };
+
+    assert_eq!(
+        first(vec![
+            ranked("rank 1", Some("rust"), 1.0 / 61.0),
+            ranked("rank 100", Some("python"), 1.0 / 160.0),
+        ]),
+        "rank 1"
+    );
+    assert_eq!(
+        first(vec![
+            ranked("rank 1", Some("rust"), 1.0 / 61.0),
+            ranked("close behind", Some("python"), 0.91 / 61.0),
+        ]),
+        "close behind"
     );
     Ok(())
 }

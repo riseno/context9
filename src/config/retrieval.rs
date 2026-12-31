@@ -1,7 +1,6 @@
 use laravel::config::Section;
 
-/// The weights snippets are ranked by. The defaults are M3's ranking; `eval:run --set` tries
-/// others on a clone.
+/// The weights snippets are ranked by; `eval:run --set` tries others on a clone.
 #[derive(Debug, Clone, Section)]
 pub struct Retrieval {
     /// Reciprocal rank fusion's constant: a place `r` in a ranking adds `weight / (rrf_k + r)`.
@@ -14,8 +13,7 @@ pub struct Retrieval {
     /// The snippets each ranking, vector and full-text, contributes.
     #[env("RETRIEVAL_CANDIDATES", default = 100)]
     pub candidates: i64,
-    /// Multiplies the score of a snippet in the requested language; 1 or less is off, so the 0.02
-    /// that was added to the score before milestone 5 does not sink those snippets.
+    /// Multiplies the score of a snippet in the requested language; 1 or less is off.
     #[env("RETRIEVAL_LANGUAGE_BOOST", default = 1.15)]
     pub language_boost: f64,
     /// Added, times the share of a snippet's title words the query holds, to its score.
@@ -24,7 +22,7 @@ pub struct Retrieval {
     /// Multiplies the score of a release-history snippet ([`is_history`]) unless the query asks
     /// about versions.
     ///
-    /// [`is_history`]: crate::retrieval::rank::is_history
+    /// [`is_history`]: crate::ingest::select::is_history
     #[env("RETRIEVAL_HISTORY_WEIGHT", default = 0.3)]
     pub history_weight: f64,
     /// The code snippets, and as many prose ones, one section (a document's snippets of one title)
