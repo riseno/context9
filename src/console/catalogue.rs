@@ -1,6 +1,6 @@
 //! `catalogue:report`: what keeping the catalogue current cost on a day. `catalogue:packages`: maps
 //! the seed list's packages to the libraries that ship them. `catalogue:discover`: finds the popular
-//! libraries the catalogue lacks.
+//! libraries the catalogue lacks. `catalogue:drain`: queues them.
 
 use std::collections::BTreeMap;
 
@@ -106,6 +106,26 @@ pub async fn catalogue_discover(
         report.tokens_budget
     ));
     if let Some(reason) = report.stopped {
+        console.line(format!("Not queueing: {reason}"));
+    }
+    Ok(())
+}
+
+/// Queue found libraries while there is room in flight and every guard passes.
+#[command("catalogue:drain")]
+pub async fn catalogue_drain(
+    /// Print what would be queued and change nothing.
+    #[arg(long = "dry-run")]
+    dry_run: bool,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let run = discover::drain(dry_run).await?;
+    let verb = if dry_run { "would queue" } else { "queued" };
+    for repo in &run.queued {
+        console.line(format!("{verb} {repo}"));
+    }
+    console.line(format!("{} {verb}, {} waiting.", run.queued.len(), run.waiting));
+    if let Some(reason) = run.stopped {
         console.line(format!("Not queueing: {reason}"));
     }
     Ok(())

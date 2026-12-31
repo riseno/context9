@@ -1,11 +1,12 @@
 //! Weekly discovery: the popular repositories the catalogue lacks become `catalogue_candidates`,
-//! which the drain queues while every [`guard`] passes. The filters are those of
+//! which [`drain`] queues while every [`guard`] passes. The filters are those of
 //! `scripts/seed-candidates.py --top`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use laravel::db;
+use laravel::model::update;
 use laravel::process;
 use laravel::task;
 use laravel::time::{Dates, ToSpan};
@@ -13,15 +14,18 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::catalogue::packages;
 use crate::config::catalogue::Catalogue;
 use crate::config::limits::Limits;
 use crate::config::seed::Seed;
 use crate::feeds::{self, heads};
 use crate::ingest::{self, host, license, register};
-use crate::models::{Candidate, CandidateStatus, FeedCursor, Library, Takedown, takedown};
-use crate::seed::list::EXCLUDED_NAMES;
+use crate::models::{
+    Candidate, CandidateStatus, FeedCursor, Library, LibraryVersion, Takedown, VersionState, takedown,
+};
+use crate::seed::list::{EXCLUDED_NAMES, Entry};
 use crate::seed::queue;
-use crate::seed::rankings::{self, PageCursor, Ranked, Rows, WEIGHTS};
+use crate::seed::rankings::{self, PageCursor, Ranked, RegistryRank, Rows, WEIGHTS};
 
 /// Repositories asked about in one GraphQL call.
 const BATCH: usize = 40;
@@ -521,4 +525,162 @@ pub async fn week_tokens() -> laravel::Result<u64> {
     .await?
     .unwrap_or(0)
     .unsigned_abs())
+}
+
+/// What one tick of the drain did.
+#[derive(Debug, Default)]
+pub struct DrainRun {
+    /// The repositories queued; in a dry run, those that would be.
+    pub queued: Vec<String>,
+    /// Candidates still found.
+    pub waiting: u64,
+    /// The guard that stopped the queueing, or that discovery is off.
+    pub stopped: Option<String>,
+}
+
+/// Queues the best found candidates while fewer than `CATALOGUE_MAX_INFLIGHT` of the queued ones
+/// are being indexed and every [`guard`] passes. A dry run writes nothing.
+pub async fn drain(dry_run: bool) -> laravel::Result<DrainRun> {
+    let config = Catalogue::current();
+    let mut run = DrainRun::default();
+    if !config.discover && !dry_run {
+        run.stopped = Some("CATALOGUE_DISCOVER is off".to_owned());
+        return Ok(run);
+    }
+    if !dry_run {
+        start_orphans().await?;
+    }
+    let mut seen = Vec::new();
+    loop {
+        // One transaction a candidate, so that a later failure undoes none of the earlier ones.
+        let more = db::transaction(async |_| take(&config, dry_run, &mut seen, &mut run).await).await?;
+        if !more {
+            break;
+        }
+    }
+    let found = Candidate::query()
+        .filter(Candidate::status.eq(CandidateStatus::Found))
+        .count()
+        .await?;
+    // A dry run leaves what it would queue as it found it.
+    run.waiting = found - if dry_run { run.queued.len() as u64 } else { 0 };
+    Ok(run)
+}
+
+/// The default versions of queued candidates' libraries that are queued or indexing.
+async fn in_flight() -> laravel::Result<Vec<LibraryVersion>> {
+    let repos = Candidate::query()
+        .filter(Candidate::status.eq(CandidateStatus::Queued))
+        .get()
+        .await?;
+    let slugs: Vec<String> = repos.iter().filter_map(|candidate| slug(&candidate.repo)).collect();
+    let libraries = Library::query().filter(Library::slug.is_in(slugs)).get().await?;
+    let ids: Vec<u64> = libraries.iter().map(|library| library.id).collect();
+    LibraryVersion::query()
+        .filter(
+            LibraryVersion::library_id.is_in(ids)
+                & LibraryVersion::is_default.eq(true)
+                & LibraryVersion::state.is_in([VersionState::Queued, VersionState::Indexing]),
+        )
+        .get()
+        .await
+}
+
+/// A run is started after the commit that queued its candidate, so a process that stops between
+/// the two leaves a version that would hold its in-flight place for ever. Starting again is a
+/// no-op while the run is there.
+async fn start_orphans() -> laravel::Result<()> {
+    for version in in_flight().await? {
+        if version.state == VersionState::Queued && version.generation == 0 {
+            queue::queue(version.id).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Decides the best found candidate not in `seen`; `false` when nothing more may be queued.
+async fn take(config: &Catalogue, dry_run: bool, seen: &mut Vec<String>, run: &mut DrainRun) -> laravel::Result<bool> {
+    // A manual drain beside the scheduled one waits here, so that both count the same places.
+    db::query!("SELECT pg_advisory_xact_lock(hashtextextended('context9.catalogue.drain', 0))")
+        .statement()
+        .await?;
+    // What a dry run would queue holds places too, though no row says so.
+    let would = if dry_run { run.queued.len() as u64 } else { 0 };
+    if in_flight().await?.len() as u64 + would >= config.max_inflight {
+        return Ok(false);
+    }
+    let next = Candidate::query()
+        .filter(Candidate::status.eq(CandidateStatus::Found) & Candidate::repo.is_not_in(seen.clone()))
+        .order_by(Candidate::sort_key.asc())
+        .lock_for_update()
+        .skip_locked()
+        .first()
+        .await?;
+    let Some(mut candidate) = next else {
+        return Ok(false);
+    };
+    if let Some(reason) = guard(would + 1).await? {
+        run.stopped = Some(reason);
+        return Ok(false);
+    }
+    seen.push(candidate.repo.clone());
+
+    let repo = register::parse_repo(&candidate.repo).map_err(|error| laravel::Error::msg(error.to_string()))?;
+    let reason = match queue::held(&repo).await? {
+        queue::Held::Withdrawn => Some(takedown::REASON.to_owned()),
+        // ponytail: a host that errors for one repository alone (not a 404) holds the queue at it;
+        // skip it after some ticks if one ever does.
+        queue::Held::Waiting => queue::refusal(&repo.url).await?,
+        _ => Some(format!("already registered as {}", repo.slug)),
+    };
+    let reason = match reason {
+        None if !dry_run => db::transaction(async |_| add(&candidate, &repo.slug).await)
+            .await
+            .err()
+            .map(|error| error.to_string()),
+        reason => reason,
+    };
+    if reason.is_none() {
+        run.queued.push(candidate.repo.clone());
+    }
+    if !dry_run {
+        // An error's text can be longer than the column.
+        let reason = reason.map(|reason| reason.chars().take(register::MAX_COLUMN_CHARS).collect::<String>());
+        let now = laravel::now();
+        let status = match reason {
+            Some(_) => CandidateStatus::Skipped,
+            None => CandidateStatus::Queued,
+        };
+        let retry_after = reason.as_ref().map(|_| now.clone().plus(RETRY_DAYS.days()).timestamp());
+        update!(candidate {
+            status: status,
+            reason: reason,
+            decided_at: now.timestamp(),
+            retry_after: retry_after,
+        })
+        .await?;
+    }
+    Ok(true)
+}
+
+/// Registers the candidate, starts its first run and records the packages it was found by.
+async fn add(candidate: &Candidate, slug: &str) -> laravel::Result<()> {
+    let entry = Entry {
+        repo: candidate.repo.clone(),
+        title: None,
+        registries: Vec::new(),
+        docs_url: None,
+        license: candidate.license.clone(),
+        stars: candidate.stars,
+        note: None,
+    };
+    queue::add(&entry)
+        .await
+        .map_err(|error| laravel::Error::msg(error.to_string()))?;
+    let library = Library::query().filter(Library::slug.eq(slug)).first_or_fail().await?;
+    let ranks: Vec<RegistryRank> = serde_json::from_value(candidate.registries.clone())?;
+    for rank in ranks {
+        packages::record(library.id, &rank.registry, &rank.name).await?;
+    }
+    Ok(())
 }
