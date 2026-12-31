@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 
 import StatusPill, { type Status } from '../../components/StatusPill';
 import TrustBadge, { type Reputation } from '../../components/TrustBadge';
+import { count, day, moment } from '../../shared';
 
 interface Library {
     id: string;
@@ -59,10 +60,6 @@ const RUN_STATES: Record<RunState, string> = {
     finalized: 'Finished',
     failed: 'Failed',
 };
-
-const count = new Intl.NumberFormat('en');
-const day = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
-const moment = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function Show({ library, versions, run, help }: Props) {
     return (

@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import { count } from '../../shared';
 
 interface Snapshot {
     /** Jobs waiting, by queue. */
@@ -26,8 +27,6 @@ interface Snapshot {
     /** `/ready`'s checks degraded or failing, the embedder's aside. */
     degradedChecks: string[];
 }
-
-const count = new Intl.NumberFormat('en');
 
 function age(seconds: number): string {
     if (seconds < 60) {

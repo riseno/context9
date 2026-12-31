@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import InstallSnippet from '../components/InstallSnippet';
 import Search from '../components/Search';
+import { count } from '../shared';
 
 interface Client {
     name: string;
@@ -16,8 +17,6 @@ interface Props {
     stats: { libraries: number; snippets: number };
     clients: Client[];
 }
-
-const count = new Intl.NumberFormat('en');
 
 export default function Home({ stats, clients }: Props) {
     const [withKey, setWithKey] = useState(false);

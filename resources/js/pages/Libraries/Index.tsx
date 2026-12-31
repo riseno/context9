@@ -3,6 +3,7 @@ import { Link } from '@inertiajs/react';
 import Search from '../../components/Search';
 import StatusPill, { type Status } from '../../components/StatusPill';
 import TrustBadge, { type Reputation } from '../../components/TrustBadge';
+import { count, day } from '../../shared';
 
 interface Result {
     id: string;
@@ -21,9 +22,6 @@ interface Props {
     /** In the order `resolve-library-id` lists them, at most 50. */
     results: Result[];
 }
-
-const count = new Intl.NumberFormat('en');
-const day = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 export default function Index({ q, results }: Props) {
     return (

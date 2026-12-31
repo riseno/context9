@@ -1,4 +1,5 @@
 import { Form, Link } from '@inertiajs/react';
+import { field } from '../shared';
 
 interface Props {
     /** The library's ID. */
@@ -12,8 +13,6 @@ const REASONS = [
     ['injection', 'It tells coding agents to do something'],
     ['other', 'Something else'],
 ] as const;
-
-const field = 'rounded-md border border-muted bg-page px-3 py-2';
 
 export default function Report({ library }: Props) {
     return (
