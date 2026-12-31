@@ -146,6 +146,11 @@ pub fn registries() -> Vec<&'static str> {
     registered().iter().map(|feed| feed.name()).collect()
 }
 
+/// The feed of the registry `name`.
+pub fn named(name: &str) -> Option<Box<dyn Feed>> {
+    registered().into_iter().find(|feed| feed.name() == name)
+}
+
 /// Pulls `feed` from its stored place, checks the default version of each library that released,
 /// and only then stores the new place, so a pull that fails is read again. A failure keeps the
 /// place and is counted for [`run_each`]'s backoff. A dry run pulls and matches, and writes nothing.

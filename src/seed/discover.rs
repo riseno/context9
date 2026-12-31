@@ -9,7 +9,7 @@ use laravel::db;
 use laravel::model::update;
 use laravel::process;
 use laravel::task;
-use laravel::time::{Dates, ToSpan};
+use laravel::time::{Dates, Timestamp, ToSpan};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -186,6 +186,15 @@ pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Re
         }
     }
     Ok(report)
+}
+
+/// The report of the last discovery that wrote one, and when.
+pub async fn last_report() -> laravel::Result<Option<(Timestamp, Report)>> {
+    let Some(row) = FeedCursor::first_where(FeedCursor::feed.eq(REPORT)).await? else {
+        return Ok(None);
+    };
+    let report = serde_json::from_str(row.cursor.as_deref().unwrap_or_default())?;
+    Ok(Some((row.updated_at, report)))
 }
 
 /// The ranking a run of this week stored, to go on from.

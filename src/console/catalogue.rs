@@ -1,6 +1,7 @@
 //! `catalogue:report`: what keeping the catalogue current cost on a day. `catalogue:packages`: maps
 //! the seed list's packages to the libraries that ship them. `catalogue:discover`: finds the popular
-//! libraries the catalogue lacks. `catalogue:drain`: queues them.
+//! libraries the catalogue lacks. `catalogue:drain`: queues them. `catalogue:feeds`: pulls the
+//! registries' release feeds.
 
 use std::collections::BTreeMap;
 
@@ -9,11 +10,14 @@ use laravel::time::civil::Date;
 
 use super::seed::{list_file, load};
 use crate::catalogue::{packages, report};
+use crate::config::catalogue::Catalogue;
+use crate::feeds;
 use crate::ingest::register;
 use crate::models::Library;
 use crate::seed::discover;
 
-/// Show a day's counts of remote checks, API calls, refresh runs and feed pulls.
+/// Show a day's counts of remote checks, API calls, refresh runs and feed pulls, and what the last
+/// discovery did.
 #[command("catalogue:report")]
 pub async fn catalogue_report(
     /// The day, as YYYY-MM-DD.
@@ -32,6 +36,10 @@ pub async fn catalogue_report(
             ["counter", &day],
             rows.into_iter().map(|[name, count, ..]| [name, count]),
         ),
+    }
+    if let Some((at, last)) = discover::last_report().await? {
+        console.line(format!("Last discovery, {at}:"));
+        print_discovery(console, &last, false);
     }
     Ok(())
 }
@@ -81,6 +89,11 @@ pub async fn catalogue_discover(
     console: &mut Console,
 ) -> laravel::Result<()> {
     let report = discover::run(registry.as_deref(), dry_run).await?;
+    print_discovery(console, &report, dry_run);
+    Ok(())
+}
+
+fn print_discovery(console: &mut Console, report: &discover::Report, dry_run: bool) {
     let verb = if dry_run { "would add" } else { "added" };
     for repo in &report.added {
         console.line(format!("{verb} {repo}"));
@@ -105,17 +118,16 @@ pub async fn catalogue_discover(
         report.tokens_week,
         report.tokens_budget
     ));
-    if let Some(reason) = report.stopped {
+    if let Some(reason) = &report.stopped {
         console.line(format!("Not queueing: {reason}"));
     }
     if !report.short_rankings.is_empty() {
         let short = report.short_rankings.join(", ");
         console.line(format!("Short ranking, so nothing marked quiet: {short}"));
     }
-    if let Some(reason) = report.unmarked {
+    if let Some(reason) = &report.unmarked {
         console.line(format!("Nothing marked quiet: {reason}"));
     }
-    Ok(())
 }
 
 /// Queue found libraries while there is room in flight and every guard passes.
@@ -136,4 +148,48 @@ pub async fn catalogue_drain(
         console.line(format!("Not queueing: {reason}"));
     }
     Ok(())
+}
+
+/// Pull the registries' release feeds and check the libraries that released.
+#[command("catalogue:feeds")]
+pub async fn catalogue_feeds(
+    /// Pull and match, and change nothing; works while `CATALOGUE_FEEDS` is off.
+    #[arg(long = "dry-run")]
+    dry_run: bool,
+    /// Only this registry's feed.
+    #[arg(long)]
+    feed: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let outcomes = match &feed {
+        Some(name) => {
+            let only = feeds::named(name).ok_or_else(|| laravel::Error::msg(format!("no feed `{name}`")))?;
+            feeds::run_each(&[only], dry_run).await?
+        }
+        None => feeds::run_all(dry_run).await?,
+    };
+    if outcomes.is_empty() {
+        console.line(match Catalogue::current().feeds || dry_run {
+            true => "Nothing pulled: waiting after a failure.",
+            false => "CATALOGUE_FEEDS is off; --dry-run shows what would match.",
+        });
+        return Ok(());
+    }
+    let mut rows = Vec::new();
+    let mut failed = Vec::new();
+    for (name, outcome) in outcomes {
+        match outcome {
+            Ok(run) => {
+                let counts = [run.events, run.matched, run.checked, run.started];
+                let [events, matched, checked, started] = counts.map(|count| count.to_string());
+                rows.push([name, events, matched, checked, started]);
+            }
+            Err(error) => failed.push(format!("{name}: {error}")),
+        }
+    }
+    console.table(["feed", "events", "matched", "checked", "started"], rows);
+    match failed.is_empty() {
+        true => Ok(()),
+        false => Err(laravel::Error::msg(failed.join("; "))),
+    }
 }

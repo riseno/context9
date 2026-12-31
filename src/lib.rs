@@ -2,7 +2,7 @@ pub mod ai;
 mod app;
 pub mod catalogue;
 pub mod config;
-mod console;
+pub mod console;
 pub mod eval;
 pub mod feeds;
 pub mod funding;
