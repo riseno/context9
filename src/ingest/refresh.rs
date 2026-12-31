@@ -87,6 +87,14 @@ pub fn is_due(checked_at: Option<Timestamp>, now: Timestamp, interval: Duration)
     checked_at.is_none_or(|at| now.duration_since(at) >= interval)
 }
 
+/// Whether the documentation may differ from what the version serves, given its repository's head
+/// and the head's [`git::docs_digest`] (or docs folder tree). An id unknown on either side counts
+/// as moved, unless the head is the indexed commit.
+pub fn docs_moved(version: &LibraryVersion, head_sha: &str, docs_oid: Option<&str>) -> bool {
+    version.commit_sha.as_deref() != Some(head_sha)
+        && (version.docs_oid.is_none() || version.docs_oid.as_deref() != docs_oid)
+}
+
 /// Starts a run when the source may have changed: for git, when the version's ref names a commit
 /// other than the served one (`ls-remote`); for other sources, always (the run ends early when
 /// the content digest is the same). `force` always starts a forced run. Records the check, and

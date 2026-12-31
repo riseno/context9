@@ -33,6 +33,9 @@ pub struct Staged {
     pub generation: i32,
     /// Written to the version on finalize, so a failed run leaves the served commit's SHA.
     pub commit_sha: String,
+    /// The documentation tree's id at `commit_sha`, written to the version with it.
+    #[serde(default)]
+    pub docs_oid: Option<String>,
     pub documents: u64,
     pub snippets: u64,
     pub tokens: u64,
@@ -248,6 +251,7 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
     Staged {
         generation: version.generation,
         commit_sha: fetch.checkout.commit_sha.clone(),
+        docs_oid: fetch.checkout.docs_oid.clone(),
         warnings: fetch.warnings,
         skipped_formats: fetch.checkout.skipped_formats.clone(),
         unchanged: true,
@@ -325,6 +329,7 @@ pub(crate) async fn withdraw(library: &mut Library, config: Option<serde_json::V
     update!(versions {
         generation: 0,
         commit_sha: None::<String>,
+        docs_oid: None::<String>,
         state: VersionState::Queued,
     })
     .await?;
@@ -432,6 +437,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         let mut staged = Staged {
             generation,
             commit_sha: sha.clone(),
+            docs_oid: fetch.checkout.docs_oid.clone(),
             warnings: fetch.warnings.clone(),
             skipped_formats: fetch.checkout.skipped_formats.clone(),
             fallback: fetch.checkout.fallback,
@@ -687,6 +693,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         refuse_withdrawn(&library).await?;
         if staged.unchanged {
             update!(version {
+                docs_oid: staged.docs_oid.clone(),
                 state: VersionState::Finalized,
                 error: None::<String>,
                 check_failures: 0,
@@ -697,6 +704,7 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
             update!(version {
                 generation: staged.generation,
                 commit_sha: staged.commit_sha.as_str(),
+                docs_oid: staged.docs_oid.clone(),
                 state: VersionState::Finalized,
                 error: None::<String>,
                 total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),
