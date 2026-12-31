@@ -1,0 +1,269 @@
+<?xml version='1.0'?>
+<methodResponse>
+<params>
+<param>
+<value><array><data>
+<value><array><data>
+<value><string>cardog</string></value>
+<value><string>5.4.0</string></value>
+<value><int>1798655932</int></value>
+<value><string>add py3 file cardog-5.4.0-py3-none-any.whl</string></value>
+<value><int>45995006</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>cardog</string></value>
+<value><string>5.4.0</string></value>
+<value><int>1798655933</int></value>
+<value><string>add source file cardog-5.4.0.tar.gz</string></value>
+<value><int>45995007</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>liquidmetal-physion</string></value>
+<value><string>0.1.733</string></value>
+<value><int>1798655935</int></value>
+<value><string>new release</string></value>
+<value><int>45995008</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>liquidmetal-physion</string></value>
+<value><string>0.1.733</string></value>
+<value><int>1798655935</int></value>
+<value><string>add cp312 file liquidmetal_physion-0.1.733-cp312-abi3-macosx_15_0_arm64.whl</string></value>
+<value><int>45995009</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>liquidmetal-physion</string></value>
+<value><string>0.1.733</string></value>
+<value><int>1798655937</int></value>
+<value><string>add cp312 file liquidmetal_physion-0.1.733-cp312-abi3-manylinux_2_34_aarch64.whl</string></value>
+<value><int>45995010</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>liquidmetal-physion</string></value>
+<value><string>0.1.733</string></value>
+<value><int>1798655939</int></value>
+<value><string>add cp312 file liquidmetal_physion-0.1.733-cp312-abi3-manylinux_2_34_x86_64.whl</string></value>
+<value><int>45995011</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>liquidmetal-physion</string></value>
+<value><string>0.1.733</string></value>
+<value><int>1798655941</int></value>
+<value><string>add py3 file liquidmetal_physion-0.1.733-py3-none-any.whl</string></value>
+<value><int>45995012</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>fsga</string></value>
+<value><string>1.2.1</string></value>
+<value><int>1798655943</int></value>
+<value><string>new release</string></value>
+<value><int>45995013</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>fsga</string></value>
+<value><string>1.2.1</string></value>
+<value><int>1798655943</int></value>
+<value><string>add py3 file fsga-1.2.1-py3-none-any.whl</string></value>
+<value><int>45995014</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>fsga</string></value>
+<value><string>1.2.1</string></value>
+<value><int>1798655944</int></value>
+<value><string>add source file fsga-1.2.1.tar.gz</string></value>
+<value><int>45995015</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>deadline-cloud-for-unreal-engine</string></value>
+<value><string>1.3.0</string></value>
+<value><int>1798655948</int></value>
+<value><string>new release</string></value>
+<value><int>45995016</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>deadline-cloud-for-unreal-engine</string></value>
+<value><string>1.3.0</string></value>
+<value><int>1798655948</int></value>
+<value><string>add py3 file deadline_cloud_for_unreal_engine-1.3.0-py3-none-any.whl</string></value>
+<value><int>45995017</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655949</int></value>
+<value><string>new release</string></value>
+<value><int>45995018</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655949</int></value>
+<value><string>add py3 file runview-0.1.1-py3-none-macosx_10_13_x86_64.whl</string></value>
+<value><int>45995019</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>deadline-cloud-for-unreal-engine</string></value>
+<value><string>1.3.0</string></value>
+<value><int>1798655949</int></value>
+<value><string>add source file deadline_cloud_for_unreal_engine-1.3.0.tar.gz</string></value>
+<value><int>45995020</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655950</int></value>
+<value><string>add py3 file runview-0.1.1-py3-none-macosx_11_0_arm64.whl</string></value>
+<value><int>45995021</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655952</int></value>
+<value><string>add py3 file runview-0.1.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl</string></value>
+<value><int>45995022</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655953</int></value>
+<value><string>add py3 file runview-0.1.1-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl</string></value>
+<value><int>45995023</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>runview</string></value>
+<value><string>0.1.1</string></value>
+<value><int>1798655954</int></value>
+<value><string>add py3 file runview-0.1.1-py3-none-win_amd64.whl</string></value>
+<value><int>45995024</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>mcp-json-yaml-toml</string></value>
+<value><string>3.1.1</string></value>
+<value><int>1798655960</int></value>
+<value><string>new release</string></value>
+<value><int>45995025</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>mcp-json-yaml-toml</string></value>
+<value><string>3.1.1</string></value>
+<value><int>1798655960</int></value>
+<value><string>add py3 file mcp_json_yaml_toml-3.1.1-py3-none-any.whl</string></value>
+<value><int>45995026</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>mcp-json-yaml-toml</string></value>
+<value><string>3.1.1</string></value>
+<value><int>1798655961</int></value>
+<value><string>add source file mcp_json_yaml_toml-3.1.1.tar.gz</string></value>
+<value><int>45995027</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>ryan-spatial</string></value>
+<value><string>26.12.31.4</string></value>
+<value><int>1798655974</int></value>
+<value><string>new release</string></value>
+<value><int>45995028</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>ryan-spatial</string></value>
+<value><string>26.12.31.4</string></value>
+<value><int>1798655974</int></value>
+<value><string>add py3 file ryan_spatial-26.12.31.4-py3-none-any.whl</string></value>
+<value><int>45995029</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>langchain-wayfern</string></value>
+<value><nil/></value><value><int>1798655977</int></value>
+<value><string>create</string></value>
+<value><int>45995030</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>langchain-wayfern</string></value>
+<value><string>0.1.0</string></value>
+<value><int>1798655977</int></value>
+<value><string>new release</string></value>
+<value><int>45995032</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>langchain-wayfern</string></value>
+<value><string>0.1.0</string></value>
+<value><int>1798655977</int></value>
+<value><string>add py3 file langchain_wayfern-0.1.0-py3-none-any.whl</string></value>
+<value><int>45995033</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>langchain-wayfern</string></value>
+<value><string>0.1.0</string></value>
+<value><int>1798655978</int></value>
+<value><string>add source file langchain_wayfern-0.1.0.tar.gz</string></value>
+<value><int>45995034</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>mygit-cli</string></value>
+<value><string>2.6.1</string></value>
+<value><int>1798655979</int></value>
+<value><string>new release</string></value>
+<value><int>45995035</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>mygit-cli</string></value>
+<value><string>2.6.1</string></value>
+<value><int>1798655979</int></value>
+<value><string>add py3 file mygit_cli-2.6.1-py3-none-any.whl</string></value>
+<value><int>45995036</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>scrapy-wayfern</string></value>
+<value><nil/></value><value><int>1798656069</int></value>
+<value><string>create</string></value>
+<value><int>45995081</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>rl-language-lsp-wasm</string></value>
+<value><nil/></value><value><int>1798656241</int></value>
+<value><string>create</string></value>
+<value><int>45995180</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>pytest-strata</string></value>
+<value><nil/></value><value><int>1798656302</int></value>
+<value><string>create</string></value>
+<value><int>45995221</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>cec-playback</string></value>
+<value><nil/></value><value><int>1798656483</int></value>
+<value><string>create</string></value>
+<value><int>45995333</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>probe-research-cli</string></value>
+<value><string>0.1031.0</string></value>
+<value><int>1798656799</int></value>
+<value><string>remove release</string></value>
+<value><int>45995623</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>probe-research</string></value>
+<value><string>0.547.0</string></value>
+<value><int>1798656802</int></value>
+<value><string>remove release</string></value>
+<value><int>45995628</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>ishanx-helper</string></value>
+<value><nil/></value><value><int>1798657028</int></value>
+<value><string>remove project</string></value>
+<value><int>45995745</int></value>
+</data></array></value>
+<value><array><data>
+<value><string>unopy</string></value>
+<value><string>0.2.1</string></value>
+<value><int>1798657183</int></value>
+<value><string>remove release</string></value>
+<value><int>45995851</int></value>
+</data></array></value>
+</data></array></value>
+</param>
+</params>
+</methodResponse>

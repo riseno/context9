@@ -25,6 +25,7 @@ use crate::models::{
 use crate::ondemand::status;
 use crate::retrieval::trust;
 use crate::safety::{self, Flag};
+use crate::seed::discover;
 use crate::workflows::IndexLibraryVersion;
 
 /// What "fetch and parse" staged; persisted as the workflow step's result.
@@ -33,6 +34,9 @@ pub struct Staged {
     pub generation: i32,
     /// Written to the version on finalize, so a failed run leaves the served commit's SHA.
     pub commit_sha: String,
+    /// The documentation tree's id at `commit_sha`, written to the version with it.
+    #[serde(default)]
+    pub docs_oid: Option<String>,
     pub documents: u64,
     pub snippets: u64,
     pub tokens: u64,
@@ -135,8 +139,10 @@ pub async fn fetch_and_stage(version_id: u64, run_id: &str, force: bool) -> lara
         _ => None,
     };
     let mut fetch = source::fetch(&fresh, &version).await?;
+    let discovered = library.origin == LibraryOrigin::Operator && discover::added(&library).await?;
     if let Some(refusal) = licence_refusal(
         &library,
+        discovered,
         &version,
         fetch.license.as_deref(),
         fresh.license.as_deref(),
@@ -248,6 +254,7 @@ fn unchanged_run(version: &LibraryVersion, fetch: Fetch) -> Staged {
     Staged {
         generation: version.generation,
         commit_sha: fetch.checkout.commit_sha.clone(),
+        docs_oid: fetch.checkout.docs_oid.clone(),
         warnings: fetch.warnings,
         skipped_formats: fetch.checkout.skipped_formats.clone(),
         unchanged: true,
@@ -280,27 +287,31 @@ pub fn apply_metadata(library: &mut Library, metadata: laravel::Result<RepoMeta>
     None
 }
 
-/// Why an on-demand git library's default run stops, and whether the library is withdrawn.
+/// Why a gated git library's default run stops, and whether the library is withdrawn.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refusal {
     pub reason: String,
     pub withdraw: bool,
 }
 
-/// The licence gate for an on-demand git library's default run: its licence, the checkout's file
-/// else the host's, must be one of the OSI-approved ones [`license::known`] names. A licence named
-/// and not known withdraws the library. None named withdraws it only on a first run the host
-/// answered; otherwise (a failed metadata call, or a served library) the run stops, what is
-/// served stays, and the next run looks again. Libraries an operator added index under any licence
-/// or none.
+/// The licence gate for the default run of a git library no operator vouched for, added on demand
+/// or `discovered`: its licence, the checkout's file else the host's, must be one of the
+/// OSI-approved ones [`license::known`] names. A licence named and not known withdraws the library.
+/// None named withdraws it only on a first run the host answered; otherwise (a failed metadata
+/// call, or a served library) the run stops, what is served stays, and the next run looks again.
+/// Libraries an operator chose index under any licence or none.
 pub fn licence_refusal(
     library: &Library,
+    discovered: bool,
     version: &LibraryVersion,
     detected: Option<&str>,
     host: Option<&str>,
     host_answered: bool,
 ) -> Option<Refusal> {
-    if library.origin != LibraryOrigin::OnDemand || library.kind != LibraryKind::Git || !version.is_default {
+    if !(discovered || library.origin == LibraryOrigin::OnDemand)
+        || library.kind != LibraryKind::Git
+        || !version.is_default
+    {
         return None;
     }
     let (reason, withdraw) = match detected.or(host) {
@@ -325,6 +336,7 @@ pub(crate) async fn withdraw(library: &mut Library, config: Option<serde_json::V
     update!(versions {
         generation: 0,
         commit_sha: None::<String>,
+        docs_oid: None::<String>,
         state: VersionState::Queued,
     })
     .await?;
@@ -432,6 +444,7 @@ pub async fn stage(library: &Library, version_id: u64, fetch: &Fetch, generation
         let mut staged = Staged {
             generation,
             commit_sha: sha.clone(),
+            docs_oid: fetch.checkout.docs_oid.clone(),
             warnings: fetch.warnings.clone(),
             skipped_formats: fetch.checkout.skipped_formats.clone(),
             fallback: fetch.checkout.fallback,
@@ -687,16 +700,19 @@ pub async fn finalize(version_id: u64, staged: &Staged) -> laravel::Result<()> {
         refuse_withdrawn(&library).await?;
         if staged.unchanged {
             update!(version {
+                docs_oid: staged.docs_oid.clone(),
                 state: VersionState::Finalized,
                 error: None::<String>,
                 check_failures: 0,
-                checked_at: laravel::now(),
+                // A version made due while the run was live stays so.
+                checked_at: version.checked_at.map(|_| laravel::now().timestamp()),
             })
             .await?;
         } else {
             update!(version {
                 generation: staged.generation,
                 commit_sha: staged.commit_sha.as_str(),
+                docs_oid: staged.docs_oid.clone(),
                 state: VersionState::Finalized,
                 error: None::<String>,
                 total_snippets: i64::try_from(staged.snippets).unwrap_or(i64::MAX),

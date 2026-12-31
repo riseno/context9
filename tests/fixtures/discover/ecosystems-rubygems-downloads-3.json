@@ -1,0 +1,52 @@
+[
+  {
+    "name": "formatador",
+    "repository_url": "https://github.com/geemus/formatador",
+    "homepage": "https://github.com/geemus/formatador"
+  },
+  {
+    "name": "aws-sdk-ssm",
+    "repository_url": "https://github.com/aws/aws-sdk-ruby",
+    "homepage": "https://github.com/aws/aws-sdk-ruby"
+  },
+  {
+    "name": "google-cloud-errors",
+    "repository_url": "https://github.com/googleapis/google-cloud-ruby",
+    "homepage": "https://github.com/googleapis/google-cloud-ruby/tree/master/google-cloud-errors"
+  },
+  {
+    "name": "shoulda-matchers",
+    "repository_url": "https://github.com/thoughtbot/shoulda-matchers",
+    "homepage": "https://matchers.shoulda.io"
+  },
+  {
+    "name": "securerandom",
+    "repository_url": "https://github.com/ruby/securerandom",
+    "homepage": "https://github.com/ruby/securerandom"
+  },
+  {
+    "name": "rspec_junit_formatter",
+    "repository_url": "https://github.com/sj26/rspec_junit_formatter",
+    "homepage": "https://github.com/sj26/rspec_junit_formatter"
+  },
+  {
+    "name": "kaminari",
+    "repository_url": "https://github.com/kaminari/kaminari",
+    "homepage": "https://github.com/kaminari/kaminari"
+  },
+  {
+    "name": "http-accept",
+    "repository_url": "https://github.com/ioquatix/http-accept",
+    "homepage": "https://github.com/ioquatix/http-accept"
+  },
+  {
+    "name": "simplecov_json_formatter",
+    "repository_url": "https://github.com/fede-moya/simplecov_json_formatter",
+    "homepage": "https://github.com/fede-moya/simplecov_json_formatter"
+  },
+  {
+    "name": "timecop",
+    "repository_url": "https://github.com/travisjeffery/timecop",
+    "homepage": "https://github.com/travisjeffery/timecop"
+  }
+]

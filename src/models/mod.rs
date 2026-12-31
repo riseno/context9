@@ -1,4 +1,5 @@
 pub mod api_key;
+mod catalogue;
 mod document;
 pub mod feedback;
 mod index_run;
@@ -11,6 +12,7 @@ pub mod takedown;
 mod user;
 
 pub use api_key::{ApiKey, KeyError};
+pub use catalogue::{Candidate, CandidateStatus, Counter, FeedCursor, LibraryPackage};
 pub use document::{Document, DocumentFactory};
 pub use feedback::Feedback;
 pub use index_run::IndexRun;

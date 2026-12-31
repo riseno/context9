@@ -1,0 +1,52 @@
+[
+  {
+    "name": "typescript",
+    "repository_url": "https://github.com/microsoft/TypeScript",
+    "homepage": "https://www.typescriptlang.org/"
+  },
+  {
+    "name": "@types/node",
+    "repository_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node"
+  },
+  {
+    "name": "eslint",
+    "repository_url": "https://github.com/eslint/eslint",
+    "homepage": "https://eslint.org"
+  },
+  {
+    "name": "react",
+    "repository_url": "https://github.com/react/react",
+    "homepage": "https://react.dev/"
+  },
+  {
+    "name": "react-dom",
+    "repository_url": "https://github.com/react/react",
+    "homepage": "https://react.dev/"
+  },
+  {
+    "name": "@types/react",
+    "repository_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react"
+  },
+  {
+    "name": "prettier",
+    "repository_url": "https://github.com/prettier/prettier",
+    "homepage": "https://prettier.io"
+  },
+  {
+    "name": "jest",
+    "repository_url": "https://github.com/jestjs/jest",
+    "homepage": "https://jestjs.io/"
+  },
+  {
+    "name": "@types/react-dom",
+    "repository_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom"
+  },
+  {
+    "name": "mocha",
+    "repository_url": "https://github.com/mochajs/mocha",
+    "homepage": "https://mochajs.org/"
+  }
+]

@@ -1,8 +1,91 @@
 #!/bin/sh
 # Records trimmed package registry answers into tests/fixtures/registry/, as context9bot asks for
 # them. Values stay real; each answer is cut to the fields context9 reads.
+# With --feeds it records the release feeds into tests/fixtures/feeds/ and the ecosyste.ms ranking
+# pages into tests/fixtures/discover/ instead.
 set -eu
 cd "$(dirname "$0")/.."
+
+# One answer of each release feed, cut to whole records under 20 KB, with the header lines the
+# adapters read beside those that have them.
+feeds() {
+    out=tests/fixtures/feeds
+    tmp=$(mktemp -d)
+    mkdir -p "$out" tests/fixtures/discover
+    get() { curl -sS -m 90 -A context9bot/0.1 "$@"; }
+    headers() { tr -d '\r' <"$1" | grep -iE '^(HTTP/|etag:|content-range:|content-length:)'; }
+    xmlrpc() {
+        get https://pypi.org/pypi -H 'Content-Type: text/xml' \
+            --data "<?xml version=\"1.0\"?><methodCall><methodName>$1</methodName><params>$2</params></methodCall>"
+    }
+
+    # Without `since` the answer is a 400 that still carries the timestamp to start from.
+    get https://packagist.org/metadata/changes.json >"$out/packagist-first.json"
+    since=$(($(jq .timestamp "$out/packagist-first.json") - 3000000))
+    get --fail "https://packagist.org/metadata/changes.json?since=$since" |
+        jq -c '.actions |= .[:40]' >"$out/packagist-changes.json"
+
+    xmlrpc changelog_last_serial '' >"$out/pypi-last-serial.xml"
+    serial=$(sed -n 's/.*<int>\([0-9]*\)<\/int>.*/\1/p' "$out/pypi-last-serial.xml")
+    xmlrpc changelog_since_serial "<param><value><int>$((serial - 3000))</int></value></param>" >"$tmp/pypi.xml"
+    # The first rows and a few without a version or of a yank or removal; role rows name people.
+    python3 -I - "$tmp/pypi.xml" >"$out/pypi-changelog.xml" <<'PY'
+import re, sys
+body = open(sys.argv[1]).read()
+rows = list(re.finditer(r"<value><array><data>\n<value><string>.*?</data></array></value>\n", body, re.S))
+named = [r.group() for r in rows if not re.search("Owner|Maintainer|invite|role", r.group())]
+odd = [r for r in named[30:] if "<nil/>" in r][:4] + [r for r in named[30:] if re.search(">(yank|remove)", r)][:4]
+keep = set(named[:30] + odd)
+print(body[: rows[0].start()] + "".join(r for r in named if r in keep) + body[rows[-1].end() :], end="")
+PY
+
+    get --fail "https://index.golang.org/index?since=$(jq -nr 'now - 3600 | todate')&limit=50" >"$out/go-index.jsonl"
+
+    gems=https://rubygems.org/versions
+    get --fail -I "$gems" >"$tmp/h"
+    headers "$tmp/h" >"$out/rubygems-versions-head.headers"
+    length=$(sed -n 's/^[Cc]ontent-[Ll]ength: //p' "$out/rubygems-versions-head.headers")
+    start=$((length - 3000))
+    get --fail -r "$start-" "$gems" >"$tmp/tail"
+    # From the first whole line to the middle of the last, asked for again so that the headers match.
+    start=$((start + $(head -n 1 "$tmp/tail" | wc -c)))
+    get --fail -D "$tmp/h" -r "$start-$((length - 12))" "$gems" >"$out/rubygems-versions-tail.txt"
+    headers "$tmp/h" >"$out/rubygems-versions-tail.headers"
+
+    # The first run's cursor is the database's update_seq, not an answer of _changes.
+    get --fail https://replicate.npmjs.com/registry/ >"$out/npm-root.json"
+    seq=$(($(jq .update_seq "$out/npm-root.json") - 1000))
+    get --fail "https://replicate.npmjs.com/registry/_changes?since=$seq&limit=40" >"$out/npm-changes.json"
+
+    get --fail -D "$tmp/h" https://index.crates.io/se/rd/serde >"$tmp/serde"
+    headers "$tmp/h" >"$out/crates-sparse-serde.headers"
+    tail -c 19000 "$tmp/serde" | sed 1d >"$out/crates-sparse-serde"
+
+    get --fail -D "$tmp/h" https://repo1.maven.org/maven2/junit/junit/maven-metadata.xml >"$out/maven-metadata.xml"
+    headers "$tmp/h" >"$out/maven-metadata.headers"
+
+    # The pages seed-candidates.py --top reads, each cut to its first rows and the fields it reads.
+    for registry in npm:npmjs.org pypi:pypi.org crates:crates.io packagist:packagist.org \
+        maven:repo1.maven.org go:proxy.golang.org rubygems:rubygems.org; do
+        sorts="dependent_packages_count downloads"
+        case $registry in maven:* | go:*) sorts=dependent_packages_count ;; esac
+        for sort in $sorts; do
+            for page in 1 2 3; do
+                sleep 1
+                url="https://packages.ecosyste.ms/api/v1/registries/${registry#*:}/packages"
+                get --fail --compressed "$url?sort=$sort&order=desc&per_page=100&page=$page" >"$tmp/page"
+                jq '.[:10] | map({name, repository_url, homepage})' "$tmp/page" \
+                    >"tests/fixtures/discover/ecosystems-${registry%:*}-$sort-$page.json"
+            done
+        done
+    done
+    rm -r "$tmp"
+}
+if [ "${1:-}" = --feeds ]; then
+    feeds
+    exit
+fi
+
 out=tests/fixtures/registry
 mkdir -p "$out"
 

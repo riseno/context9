@@ -1,0 +1,52 @@
+[
+  {
+    "name": "rake",
+    "repository_url": "https://github.com/ruby/rake",
+    "homepage": "https://github.com/ruby/rake"
+  },
+  {
+    "name": "bundler",
+    "repository_url": "https://github.com/ruby/rubygems",
+    "homepage": "https://bundler.io/"
+  },
+  {
+    "name": "rspec",
+    "repository_url": "https://github.com/rspec/rspec",
+    "homepage": "https://rspec.info"
+  },
+  {
+    "name": "pry",
+    "repository_url": "https://github.com/pry/pry",
+    "homepage": "http://pry.github.io"
+  },
+  {
+    "name": "rails",
+    "repository_url": "https://github.com/rails/rails",
+    "homepage": "https://rubyonrails.org"
+  },
+  {
+    "name": "minitest",
+    "repository_url": "https://github.com/minitest/minitest",
+    "homepage": "https://minite.st/"
+  },
+  {
+    "name": "activesupport",
+    "repository_url": "https://github.com/rails/rails",
+    "homepage": "https://rubyonrails.org"
+  },
+  {
+    "name": "simplecov",
+    "repository_url": "https://github.com/simplecov-ruby/simplecov",
+    "homepage": "https://github.com/simplecov-ruby/simplecov"
+  },
+  {
+    "name": "rubocop",
+    "repository_url": "https://github.com/rubocop/rubocop",
+    "homepage": "https://rubocop.org/"
+  },
+  {
+    "name": "http_crawler",
+    "repository_url": "https://github.com/superjagger/http_crawler",
+    "homepage": "https://github.com/superjagger/http_crawler"
+  }
+]

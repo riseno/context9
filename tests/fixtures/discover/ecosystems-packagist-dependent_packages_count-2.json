@@ -1,0 +1,52 @@
+[
+  {
+    "name": "league/flysystem",
+    "repository_url": "https://github.com/thephpleague/flysystem",
+    "homepage": ""
+  },
+  {
+    "name": "nikic/php-parser",
+    "repository_url": "https://github.com/nikic/PHP-Parser",
+    "homepage": ""
+  },
+  {
+    "name": "dealerdirect/phpcodesniffer-composer-installer",
+    "repository_url": "https://github.com/PHPCSStandards/composer-installer",
+    "homepage": ""
+  },
+  {
+    "name": "laravel/tinker",
+    "repository_url": "https://github.com/laravel/tinker",
+    "homepage": ""
+  },
+  {
+    "name": "aws/aws-sdk-php",
+    "repository_url": "https://github.com/aws/aws-sdk-php",
+    "homepage": ""
+  },
+  {
+    "name": "flarum/core",
+    "repository_url": "https://github.com/flarum/flarum-core",
+    "homepage": "https://flarum.org/"
+  },
+  {
+    "name": "contao/core-bundle",
+    "repository_url": "https://github.com/contao/core-bundle",
+    "homepage": "https://contao.org"
+  },
+  {
+    "name": "symfony/security-bundle",
+    "repository_url": "https://github.com/symfony/security-bundle",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "illuminate/cache",
+    "repository_url": "https://github.com/illuminate/cache",
+    "homepage": "https://laravel.com"
+  },
+  {
+    "name": "sebastian/phpcpd",
+    "repository_url": "https://github.com/sebastianbergmann/phpcpd",
+    "homepage": "https://github.com/sebastianbergmann/phpcpd"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "github.com/PuerkitoBio/purell",
+    "repository_url": "https://github.com/PuerkitoBio/purell",
+    "homepage": "https://github.com/PuerkitoBio/purell"
+  },
+  {
+    "name": "github.com/aws/aws-sdk-go-v2/internal/configsources",
+    "repository_url": "https://github.com/aws/aws-sdk-go-v2",
+    "homepage": "https://github.com/aws/aws-sdk-go-v2"
+  },
+  {
+    "name": "github.com/aws/aws-sdk-go-v2/internal/endpoints/v2",
+    "repository_url": "https://github.com/aws/aws-sdk-go-v2",
+    "homepage": "https://github.com/aws/aws-sdk-go-v2"
+  },
+  {
+    "name": "github.com/muesli/termenv",
+    "repository_url": "https://github.com/muesli/termenv",
+    "homepage": "https://github.com/muesli/termenv"
+  },
+  {
+    "name": "github.com/aws/aws-sdk-go-v2/service/internal/presigned-url",
+    "repository_url": "https://github.com/aws/aws-sdk-go-v2",
+    "homepage": "https://github.com/aws/aws-sdk-go-v2"
+  },
+  {
+    "name": "github.com/shirou/gopsutil",
+    "repository_url": "https://github.com/shirou/gopsutil",
+    "homepage": "https://github.com/shirou/gopsutil"
+  },
+  {
+    "name": "github.com/golang-jwt/jwt/v4",
+    "repository_url": "https://github.com/golang-jwt/jwt",
+    "homepage": "https://github.com/golang-jwt/jwt"
+  },
+  {
+    "name": "github.com/kevinburke/ssh_config",
+    "repository_url": "https://github.com/kevinburke/ssh_config",
+    "homepage": "https://github.com/kevinburke/ssh_config"
+  },
+  {
+    "name": "github.com/aws/aws-sdk-go-v2/config",
+    "repository_url": "https://github.com/aws/aws-sdk-go-v2",
+    "homepage": "https://github.com/aws/aws-sdk-go-v2"
+  },
+  {
+    "name": "github.com/armon/go-metrics",
+    "repository_url": "https://github.com/armon/go-metrics",
+    "homepage": "https://github.com/armon/go-metrics"
+  }
+]

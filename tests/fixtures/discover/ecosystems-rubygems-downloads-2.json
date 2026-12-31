@@ -1,0 +1,52 @@
+[
+  {
+    "name": "unf",
+    "repository_url": "https://github.com/knu/ruby-unf",
+    "homepage": "https://github.com/knu/ruby-unf"
+  },
+  {
+    "name": "hashie",
+    "repository_url": "https://github.com/hashie/hashie",
+    "homepage": "https://github.com/hashie/hashie"
+  },
+  {
+    "name": "ruby2_keywords",
+    "repository_url": "https://github.com/ruby/ruby2_keywords",
+    "homepage": "https://github.com/ruby/ruby2_keywords"
+  },
+  {
+    "name": "simplecov-html",
+    "repository_url": "https://github.com/simplecov-ruby/simplecov-html",
+    "homepage": "https://github.com/simplecov-ruby/simplecov-html"
+  },
+  {
+    "name": "rb-inotify",
+    "repository_url": "https://github.com/guard/rb-inotify",
+    "homepage": "https://github.com/guard/rb-inotify"
+  },
+  {
+    "name": "webrick",
+    "repository_url": "https://github.com/ruby/webrick",
+    "homepage": "https://github.com/ruby/webrick"
+  },
+  {
+    "name": "httparty",
+    "repository_url": "https://github.com/jnunemaker/httparty",
+    "homepage": "https://github.com/jnunemaker/httparty"
+  },
+  {
+    "name": "pg",
+    "repository_url": "https://github.com/ged/ruby-pg",
+    "homepage": "https://github.com/ged/ruby-pg"
+  },
+  {
+    "name": "logger",
+    "repository_url": "https://github.com/ruby/logger",
+    "homepage": "https://github.com/ruby/logger"
+  },
+  {
+    "name": "byebug",
+    "repository_url": "https://github.com/deivid-rodriguez/byebug",
+    "homepage": "https://github.com/deivid-rodriguez/byebug"
+  }
+]

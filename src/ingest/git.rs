@@ -12,6 +12,7 @@ use laravel::process::{OutputKind, Process, ProcessFailed};
 use laravel::stream::StreamExt;
 use laravel::task;
 use laravel::time::ToSpan;
+use sha2::{Digest, Sha256};
 
 use crate::config::ingest::Ingest;
 use crate::ingest::doc_folders::VersionedFolder;
@@ -26,6 +27,8 @@ use crate::models::{Library, LibraryVersion};
 pub struct Checkout {
     pub dir: PathBuf,
     pub commit_sha: String,
+    /// [`docs_oid`] of a repository's version; `None` for other sources.
+    pub docs_oid: Option<String>,
     pub ref_name: String,
     /// The owner config files the checkout left out: symlinks, or over the size cap.
     pub left_out_config: Vec<String>,
@@ -72,6 +75,8 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         .and_then(|stored| serde_json::from_value(stored).ok())
         .unwrap_or_default();
     let mut checkout = clone_docs(&library.repo_url, version.git_ref.as_deref(), &last_good).await?;
+    // A docs folder removed upstream has no id, and reads as a checkout without documentation.
+    checkout.docs_oid = docs_oid(&checkout.dir, version.docs_folder.as_deref()).await.ok();
     let (loaded, config_warnings) = repo_config::load(&checkout.dir, &checkout.left_out_config);
     let config = loaded.unwrap_or(last_good);
     let (mut filter, filter_warnings) = DocFilter::new(&config);
@@ -115,6 +120,63 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         warnings,
         attached,
     })
+}
+
+pub(crate) const DOC_DIRECTORIES: [&str; 7] = ["docs", "doc", "documentation", "website", "site", "guide", "guides"];
+
+/// The documentation tree's id, from the root tree's id and its `(name, type, oid)` entries, as
+/// `git ls-tree` and GitHub's GraphQL list them. Without a documentation directory the docs may
+/// sit anywhere, so it is the root tree's id; with one, a digest of the documentation entries, the
+/// licence and the repository configuration, so a commit to the code alone leaves it unchanged.
+pub fn docs_digest<'a>(root_oid: &str, entries: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>) -> String {
+    let (mut docs, mut has_directory) = (Vec::new(), false);
+    for (name, kind, oid) in entries {
+        let is_doc = match kind {
+            "tree" => {
+                let directory = DOC_DIRECTORIES.iter().any(|known| name.eq_ignore_ascii_case(known));
+                has_directory |= directory;
+                directory
+            }
+            "blob" => {
+                // Any `.txt` may be reStructuredText, bar those that never are documentation.
+                Format::from_path_in(name, &[String::new()]).is_some()
+                    || is_root_readme(name)
+                    || repo_config::FILES.contains(&name)
+                    || license::is_file(name)
+            }
+            _ => false,
+        };
+        if is_doc {
+            docs.push(format!("{name}\0{kind}\0{oid}\n"));
+        }
+    }
+    if !has_directory {
+        return root_oid.to_owned();
+    }
+    docs.sort_unstable();
+    hex::encode(Sha256::digest(docs.concat()))
+}
+
+/// The id of the checkout's documentation: `docs_folder`'s tree, else [`docs_digest`] of the root.
+pub async fn docs_oid(checkout: &Path, docs_folder: Option<&str>) -> laravel::Result<String> {
+    let config = Ingest::current();
+    let dir = checkout.to_string_lossy();
+    let object = match docs_folder {
+        Some(folder) => format!("HEAD:{folder}"),
+        None => "HEAD^{tree}".to_owned(),
+    };
+    let oid = run_git(&config, vec!["-C", &dir, "rev-parse", &object]).await?;
+    let oid = oid.trim();
+    if docs_folder.is_some() {
+        return Ok(oid.to_owned());
+    }
+    let tree = run_git(&config, vec!["-C", &dir, "ls-tree", "-z", "HEAD"]).await?;
+    let entries = tree.split('\0').filter_map(|entry| {
+        let (meta, name) = entry.split_once('\t')?;
+        let mut meta = meta.split(' ').skip(1);
+        Some((name, meta.next()?, meta.next()?))
+    });
+    Ok(docs_digest(oid, entries))
 }
 
 /// The commit `git_ref` names exactly (a branch, else a tag; `None` for the default branch) and
@@ -216,6 +278,7 @@ async fn clone_docs(url: &str, git_ref: Option<&str>, last_good: &RepoConfig) ->
     let mut checkout = Checkout {
         dir,
         commit_sha: String::new(),
+        docs_oid: None,
         ref_name: String::new(),
         left_out_config: Vec::new(),
         fallback: false,

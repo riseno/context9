@@ -44,6 +44,19 @@ impl Registry {
         Registry::Maven,
     ];
 
+    /// The name lists and `library_packages` write it by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Registry::Npm => "npm",
+            Registry::PyPi => "pypi",
+            Registry::Crates => "crates",
+            Registry::Packagist => "packagist",
+            Registry::RubyGems => "rubygems",
+            Registry::Go => "go",
+            Registry::Maven => "maven",
+        }
+    }
+
     /// The most of an answer read. PyPI, crates.io and Packagist answer with every release (numpy
     /// on PyPI 3.8 MB, aws/aws-sdk-php on Packagist 1.7 MB, a popular crate 0.5 MB); npm's
     /// `/latest`, RubyGems and the Go proxy with one version, of a few KB.

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "untrusted",
+    "repository_url": "https://github.com/briansmith/untrusted",
+    "homepage": null
+  },
+  {
+    "name": "uuid",
+    "repository_url": "https://github.com/uuid-rs/uuid",
+    "homepage": null
+  },
+  {
+    "name": "rustls-webpki",
+    "repository_url": "https://github.com/rustls/webpki",
+    "homepage": null
+  },
+  {
+    "name": "tempfile",
+    "repository_url": "https://github.com/Stebalien/tempfile",
+    "homepage": "https://stebalien.com/projects/tempfile-rs/"
+  },
+  {
+    "name": "serde_core",
+    "repository_url": "https://github.com/serde-rs/serde",
+    "homepage": "https://serde.rs"
+  },
+  {
+    "name": "tokio-macros",
+    "repository_url": "https://github.com/tokio-rs/tokio",
+    "homepage": "https://tokio.rs"
+  },
+  {
+    "name": "nix",
+    "repository_url": "https://github.com/nix-rust/nix",
+    "homepage": null
+  },
+  {
+    "name": "rustversion",
+    "repository_url": "https://github.com/dtolnay/rustversion",
+    "homepage": null
+  },
+  {
+    "name": "chrono",
+    "repository_url": "https://github.com/chronotope/chrono",
+    "homepage": "https://github.com/chronotope/chrono"
+  },
+  {
+    "name": "pkg-config",
+    "repository_url": "https://github.com/rust-lang/pkg-config-rs",
+    "homepage": null
+  }
+]

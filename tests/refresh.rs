@@ -16,9 +16,8 @@ use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use laravel::time::{Dates, Timestamp, ToSpan};
 use laravel::workflow;
-use support::database_queue;
 use support::git::Repo;
-use support::{fake_embeddings, seed_demo};
+use support::{database_queue, fake_embeddings, reload, seed_demo};
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -46,10 +45,6 @@ async fn indexed(app: &Application, repo: &Repo) -> laravel::Result<(Library, Li
         .assert_completed();
     let version = LibraryVersion::find_or_fail(registered.version.id).await?;
     Ok((Library::find_or_fail(version.library_id).await?, version))
-}
-
-async fn reload(version: &LibraryVersion) -> laravel::Result<LibraryVersion> {
-    LibraryVersion::find_or_fail(version.id).await
 }
 
 async fn ask(slug: &str, version: Option<&str>) -> laravel::Result<ContextOutcome> {
@@ -191,7 +186,7 @@ async fn checking_twice_before_the_run_starts_one_run(app: Application) -> larav
     );
     assert_eq!(
         refresh::check(&version, &registered.library, false).await?,
-        Checked::Started
+        Checked::Running
     );
 
     app.assert_database_count("jobs", 1).await;
@@ -605,6 +600,25 @@ async fn non_git_source_with_the_same_digest_ends_without_a_new_generation(app: 
     let _http = site("# Alpha\n\nAlpha pages now explain how a changed page swaps the generation.\n");
     assert_eq!(refresh::check(&version, &library, false).await?, Checked::Started);
     assert_eq!(reload(&version).await?.generation, 2);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unchanged_run_leaves_a_version_made_due_still_due(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = repo();
+    let (_, version) = indexed(&app, &repo).await?;
+    // A release that arrived while the run was live.
+    db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+        .update()
+        .await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_completed();
+
+    let after = reload(&version).await?;
+    assert_eq!((after.generation, after.checked_at), (1, None));
     Ok(())
 }
 

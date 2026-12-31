@@ -1,0 +1,52 @@
+[
+  {
+    "name": "hashbrown",
+    "repository_url": "https://github.com/rust-lang/hashbrown",
+    "homepage": null
+  },
+  {
+    "name": "syn",
+    "repository_url": "https://github.com/dtolnay/syn",
+    "homepage": null
+  },
+  {
+    "name": "getrandom",
+    "repository_url": "https://github.com/rust-random/getrandom",
+    "homepage": null
+  },
+  {
+    "name": "bitflags",
+    "repository_url": "https://github.com/bitflags/bitflags",
+    "homepage": "https://github.com/bitflags/bitflags"
+  },
+  {
+    "name": "rand_core",
+    "repository_url": "https://github.com/rust-lang-nursery/rand",
+    "homepage": "https://crates.io/crates/rand_core"
+  },
+  {
+    "name": "rand",
+    "repository_url": "https://github.com/rust-random/rand",
+    "homepage": "https://rust-random.github.io/book"
+  },
+  {
+    "name": "base64",
+    "repository_url": "https://github.com/marshallpierce/rust-base64",
+    "homepage": null
+  },
+  {
+    "name": "quote",
+    "repository_url": "https://github.com/dtolnay/quote",
+    "homepage": null
+  },
+  {
+    "name": "libc",
+    "repository_url": "https://github.com/rust-lang/libc",
+    "homepage": null
+  },
+  {
+    "name": "proc-macro2",
+    "repository_url": "https://github.com/dtolnay/proc-macro2",
+    "homepage": null
+  }
+]

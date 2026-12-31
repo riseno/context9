@@ -1,0 +1,52 @@
+[
+  {
+    "name": "phpunit/phpunit",
+    "repository_url": "https://github.com/sebastianbergmann/phpunit",
+    "homepage": "https://phpunit.de/"
+  },
+  {
+    "name": "illuminate/support",
+    "repository_url": "https://github.com/illuminate/support",
+    "homepage": "https://laravel.com"
+  },
+  {
+    "name": "orchestra/testbench",
+    "repository_url": "https://github.com/orchestral/testbench",
+    "homepage": "https://packages.tools/testbench/"
+  },
+  {
+    "name": "phpstan/phpstan",
+    "repository_url": "",
+    "homepage": ""
+  },
+  {
+    "name": "guzzlehttp/guzzle",
+    "repository_url": "https://github.com/guzzle/guzzle",
+    "homepage": ""
+  },
+  {
+    "name": "squizlabs/php_codesniffer",
+    "repository_url": "https://github.com/PHPCSStandards/PHP_CodeSniffer",
+    "homepage": "https://github.com/PHPCSStandards/PHP_CodeSniffer"
+  },
+  {
+    "name": "friendsofphp/php-cs-fixer",
+    "repository_url": "https://github.com/PHP-CS-Fixer/PHP-CS-Fixer",
+    "homepage": ""
+  },
+  {
+    "name": "mockery/mockery",
+    "repository_url": "https://github.com/mockery/mockery",
+    "homepage": "https://github.com/mockery/mockery"
+  },
+  {
+    "name": "pestphp/pest",
+    "repository_url": "https://github.com/pestphp/pest",
+    "homepage": ""
+  },
+  {
+    "name": "laravel/framework",
+    "repository_url": "https://github.com/laravel/framework",
+    "homepage": "https://laravel.com"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "paste",
+    "repository_url": "https://github.com/dtolnay/paste",
+    "homepage": null
+  },
+  {
+    "name": "wiremock",
+    "repository_url": "https://github.com/LukeMathWalker/wiremock-rs",
+    "homepage": null
+  },
+  {
+    "name": "percent-encoding",
+    "repository_url": "https://github.com/servo/rust-url",
+    "homepage": null
+  },
+  {
+    "name": "notify",
+    "repository_url": "https://github.com/notify-rs/notify",
+    "homepage": "https://github.com/notify-rs/notify"
+  },
+  {
+    "name": "trybuild",
+    "repository_url": "https://github.com/dtolnay/trybuild",
+    "homepage": null
+  },
+  {
+    "name": "directories",
+    "repository_url": "https://github.com/soc/directories-rs",
+    "homepage": null
+  },
+  {
+    "name": "bindgen",
+    "repository_url": "https://github.com/rust-lang/rust-bindgen",
+    "homepage": "https://rust-lang.github.io/rust-bindgen/"
+  },
+  {
+    "name": "serde_with",
+    "repository_url": "https://github.com/jonasbb/serde_with",
+    "homepage": null
+  },
+  {
+    "name": "ndarray",
+    "repository_url": "https://github.com/rust-ndarray/ndarray",
+    "homepage": null
+  },
+  {
+    "name": "tokio-rustls",
+    "repository_url": "https://github.com/rustls/tokio-rustls",
+    "homepage": "https://github.com/rustls/tokio-rustls"
+  }
+]

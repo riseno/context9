@@ -1,0 +1,52 @@
+[
+  {
+    "name": "phpspec/prophecy",
+    "repository_url": "https://github.com/phpspec/prophecy",
+    "homepage": "https://github.com/phpspec/prophecy"
+  },
+  {
+    "name": "laravel/tinker",
+    "repository_url": "https://github.com/laravel/tinker",
+    "homepage": ""
+  },
+  {
+    "name": "league/commonmark",
+    "repository_url": "https://github.com/thephpleague/commonmark",
+    "homepage": "https://commonmark.thephpleague.com"
+  },
+  {
+    "name": "voku/portable-ascii",
+    "repository_url": "https://github.com/voku/portable-ascii",
+    "homepage": "https://github.com/voku/portable-ascii"
+  },
+  {
+    "name": "phpseclib/phpseclib",
+    "repository_url": "https://github.com/phpseclib/phpseclib",
+    "homepage": "https://phpseclib.com/"
+  },
+  {
+    "name": "nette/utils",
+    "repository_url": "https://github.com/nette/utils",
+    "homepage": "https://doc.nette.org/utils"
+  },
+  {
+    "name": "symfony/mailer",
+    "repository_url": "https://github.com/symfony/mailer",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "symfony/config",
+    "repository_url": "https://github.com/symfony/config",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "graham-campbell/result-type",
+    "repository_url": "https://github.com/GrahamCampbell/Result-Type",
+    "homepage": ""
+  },
+  {
+    "name": "symfony/polyfill-php81",
+    "repository_url": "https://github.com/symfony/polyfill-php81",
+    "homepage": "https://symfony.com"
+  }
+]

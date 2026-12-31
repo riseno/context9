@@ -1,0 +1,52 @@
+[
+  {
+    "name": "org.jetbrains.kotlin:kotlin-stdlib",
+    "repository_url": "https://github.com/JetBrains/kotlin",
+    "homepage": "https://kotlinlang.org/"
+  },
+  {
+    "name": "junit:junit",
+    "repository_url": "https://github.com/junit-team/junit4",
+    "homepage": "http://junit.org"
+  },
+  {
+    "name": "org.scala-lang:scala-library",
+    "repository_url": "https://github.com/scala/scala3",
+    "homepage": "https://scala-lang.org/"
+  },
+  {
+    "name": "org.slf4j:slf4j-api",
+    "repository_url": "https://github.com/qos-ch/slf4j",
+    "homepage": "http://www.slf4j.org"
+  },
+  {
+    "name": "org.mockito:mockito-core",
+    "repository_url": "https://github.com/mockito/mockito",
+    "homepage": "https://github.com/mockito/mockito"
+  },
+  {
+    "name": "com.google.guava:guava",
+    "repository_url": "https://github.com/google/guava",
+    "homepage": "https://github.com/google/guava"
+  },
+  {
+    "name": "com.fasterxml.jackson.core:jackson-databind",
+    "repository_url": "https://github.com/FasterXML/jackson-databind",
+    "homepage": "https://github.com/FasterXML/jackson"
+  },
+  {
+    "name": "ch.qos.logback:logback-classic",
+    "repository_url": "https://github.com/qos-ch/logback",
+    "homepage": "http://logback.qos.ch"
+  },
+  {
+    "name": "org.projectlombok:lombok",
+    "repository_url": "https://github.com/projectlombok/lombok",
+    "homepage": "https://projectlombok.org"
+  },
+  {
+    "name": "org.apache.commons:commons-lang3",
+    "repository_url": "https://gitbox.apache.org/repos/asf/commons-lang.git",
+    "homepage": "https://commons.apache.org/proper/commons-lang/"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "pytest",
+    "repository_url": "https://github.com/pytest-dev/pytest",
+    "homepage": "https://docs.pytest.org/en/latest/"
+  },
+  {
+    "name": "numpy",
+    "repository_url": "https://github.com/numpy/numpy",
+    "homepage": null
+  },
+  {
+    "name": "requests",
+    "repository_url": "https://github.com/psf/requests",
+    "homepage": null
+  },
+  {
+    "name": "pydantic",
+    "repository_url": "https://github.com/pydantic/pydantic",
+    "homepage": "https://github.com/pydantic/pydantic"
+  },
+  {
+    "name": "pandas",
+    "repository_url": "https://github.com/pandas-dev/pandas",
+    "homepage": null
+  },
+  {
+    "name": "pytest-cov",
+    "repository_url": "https://github.com/pytest-dev/pytest-cov",
+    "homepage": null
+  },
+  {
+    "name": "ruff",
+    "repository_url": "https://github.com/astral-sh/ruff",
+    "homepage": "https://docs.astral.sh/ruff"
+  },
+  {
+    "name": "httpx",
+    "repository_url": "https://github.com/encode/httpx",
+    "homepage": "https://github.com/encode/httpx"
+  },
+  {
+    "name": "pyyaml",
+    "repository_url": "https://github.com/yaml/pyyaml",
+    "homepage": "https://pyyaml.org/"
+  },
+  {
+    "name": "mypy",
+    "repository_url": "https://github.com/python/mypy",
+    "homepage": "https://www.mypy-lang.org/"
+  }
+]

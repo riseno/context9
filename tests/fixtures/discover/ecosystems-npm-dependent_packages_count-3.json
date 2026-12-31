@@ -1,0 +1,52 @@
+[
+  {
+    "name": "tea_fahmisugeng13",
+    "repository_url": "https://github.com/fahmisugeng/tea_fahmisugeng13",
+    "homepage": "https://github.com/fahmisugeng/tea_fahmisugeng13#readme"
+  },
+  {
+    "name": "desateatertinggal45",
+    "repository_url": "https://github.com/desatertinggal45/desateatertinggal45",
+    "homepage": "https://github.com/desatertinggal45/desateatertinggal45#readme"
+  },
+  {
+    "name": "teabrutu",
+    "repository_url": "https://github.com/brutukanibal/teabrutu",
+    "homepage": "https://github.com/brutukanibal/teabrutu#readme"
+  },
+  {
+    "name": "beypremtea1",
+    "repository_url": "https://github.com/abbeey/beypremtea1",
+    "homepage": "https://github.com/abbeey/beypremtea1#readme"
+  },
+  {
+    "name": "@vue/cli-plugin-eslint",
+    "repository_url": "https://github.com/vuejs/vue-cli",
+    "homepage": "https://github.com/vuejs/vue-cli/tree/dev/packages/@vue/cli-plugin-eslint#readme"
+  },
+  {
+    "name": "grunt",
+    "repository_url": "https://github.com/gruntjs/grunt",
+    "homepage": "https://gruntjs.com/"
+  },
+  {
+    "name": "yaml",
+    "repository_url": "https://github.com/eemeli/yaml",
+    "homepage": "https://eemeli.org/yaml/"
+  },
+  {
+    "name": "minimist",
+    "repository_url": "https://github.com/minimistjs/minimist",
+    "homepage": "https://github.com/minimistjs/minimist"
+  },
+  {
+    "name": "tape",
+    "repository_url": "https://github.com/tape-testing/tape",
+    "homepage": "https://github.com/tape-testing/tape"
+  },
+  {
+    "name": "shelljs",
+    "repository_url": "https://github.com/shelljs/shelljs",
+    "homepage": "http://github.com/shelljs/shelljs"
+  }
+]

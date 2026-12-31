@@ -160,7 +160,7 @@ impl Drop for Repo {
     }
 }
 
-fn rev_parse(dir: &Path, name: &str) -> String {
+pub fn rev_parse(dir: &Path, name: &str) -> String {
     let output = isolated::command("git")
         .args(["rev-parse", name])
         .current_dir(dir)

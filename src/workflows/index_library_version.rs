@@ -75,6 +75,7 @@ impl IndexLibraryVersion {
                 staged.embedding = Embedded {
                     reused: staged.embedding.reused + next.reused,
                     embedded: staged.embedding.embedded + next.embedded,
+                    tokens: staged.embedding.tokens + next.tokens,
                     more: next.more,
                 };
             }

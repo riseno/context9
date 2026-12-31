@@ -6,6 +6,7 @@ use app::models::{Document, Library, LibraryKind, LibraryOrigin, LibraryState, L
 use app::ondemand::status::{self, Status};
 use app::retrieval::{self, DEFAULT_SEARCH_LIMIT};
 use app::workflows::IndexLibraryVersion;
+use laravel::db;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::git::Repo;
@@ -107,6 +108,27 @@ async fn on_demand_repo_without_a_licence_is_disallowed(app: Application) -> lar
     Ok(())
 }
 
+/// A library discovery added is registered as an operator's, yet no operator vouched for its licence.
+#[laravel::test]
+async fn a_discovered_library_is_held_to_the_licence_gate(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = Repo::new(&[DOCS]);
+    let (library, version) = library(&repo, LibraryOrigin::Operator).await?;
+    db::query!(
+        "INSERT INTO catalogue_candidates (repo, registries, license, stars, sort_key, status, decided_at)
+         VALUES ('acme/widget', '[]', 'MIT', 100, 1, 'queued', now())"
+    )
+    .insert()
+    .await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id))
+        .await
+        .assert_failed_with("licence none is not an OSI-approved licence we index");
+
+    assert_eq!(Library::find_or_fail(library.id).await?.state, LibraryState::Disallowed);
+    Ok(())
+}
+
 /// Another version's run answers the licence too, as the library's lookups do.
 #[laravel::test]
 async fn another_version_of_a_withdrawn_library_fails_with_its_reason(app: Application) -> laravel::Result<()> {
@@ -169,51 +191,62 @@ async fn host_licence_is_used_when_the_file_is_missing(_app: Application) -> lar
         })
     };
     assert_eq!(
-        pipeline::licence_refusal(&git, &first, None, Some("MIT"), true),
+        pipeline::licence_refusal(&git, false, &first, None, Some("MIT"), true),
         None,
         "the host's licence counts"
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, &first, Some("Apache-2.0"), None, true),
+        pipeline::licence_refusal(&git, false, &first, Some("Apache-2.0"), None, true),
         None
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, &first, None, Some("BUSL-1.1"), true),
+        pipeline::licence_refusal(&git, false, &first, None, Some("BUSL-1.1"), true),
         refusal("licence BUSL-1.1 is not an OSI-approved licence we index", true)
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, &first, None, None, true),
+        pipeline::licence_refusal(&git, false, &first, None, None, true),
         refusal("licence none is not an OSI-approved licence we index", true),
         "nothing names a licence and the host answered"
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, &first, None, None, false),
+        pipeline::licence_refusal(&git, false, &first, None, None, false),
         refusal("the licence could not be confirmed", false),
         "a failed metadata call refuses nothing for good"
     );
 
     let served = create!(LibraryVersion::factory() { library: &git, label: "served", generation: 1 }).await?;
     assert_eq!(
-        pipeline::licence_refusal(&git, &served, None, None, true),
+        pipeline::licence_refusal(&git, false, &served, None, None, true),
         refusal("the licence could not be confirmed", false),
         "a licence not found again never withdraws what is served"
     );
     assert_eq!(
-        pipeline::licence_refusal(&git, &served, None, Some("BUSL-1.1"), true),
+        pipeline::licence_refusal(&git, false, &served, None, Some("BUSL-1.1"), true),
         refusal("licence BUSL-1.1 is not an OSI-approved licence we index", true),
         "a licence the host names as not indexable does"
     );
 
     let other = create!(LibraryVersion::factory() { library: &git, label: "v1", is_default: false }).await?;
     assert_eq!(
-        pipeline::licence_refusal(&git, &other, None, None, true),
+        pipeline::licence_refusal(&git, false, &other, None, None, true),
         None,
         "the default run decides"
     );
     let llms_txt = create!(Library::factory() { origin: LibraryOrigin::OnDemand, kind: LibraryKind::Llmstxt }).await?;
-    assert_eq!(pipeline::licence_refusal(&llms_txt, &first, None, None, true), None);
+    assert_eq!(
+        pipeline::licence_refusal(&llms_txt, false, &first, None, None, true),
+        None
+    );
     let operator = Library::factory().create().await?;
-    assert_eq!(pipeline::licence_refusal(&operator, &first, None, None, true), None);
+    assert_eq!(
+        pipeline::licence_refusal(&operator, false, &first, None, None, true),
+        None
+    );
+    assert_eq!(
+        pipeline::licence_refusal(&operator, true, &first, None, None, true),
+        refusal("licence none is not an OSI-approved licence we index", true),
+        "discovery added it, no operator did"
+    );
     Ok(())
 }
 

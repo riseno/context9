@@ -110,6 +110,11 @@ pub struct Library {
     pub last_indexed_at: Option<Timestamp>,
     /// When its repository was created on its host; `None` until an index run read it.
     pub repo_created_at: Option<Timestamp>,
+    /// Since when discovery has found it no longer popular enough to keep as current.
+    pub quiet_since: Option<Timestamp>,
+    /// Discoveries in a row that ranked it outside the list.
+    #[default]
+    pub out_of_list_runs: i32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

@@ -1,0 +1,52 @@
+[
+  {
+    "name": "league/commonmark",
+    "repository_url": "https://github.com/thephpleague/commonmark",
+    "homepage": "https://commonmark.thephpleague.com"
+  },
+  {
+    "name": "silex/silex",
+    "repository_url": "https://github.com/silexphp/Silex",
+    "homepage": "https://silex.symfony.com"
+  },
+  {
+    "name": "lcobucci/jwt",
+    "repository_url": "https://github.com/lcobucci/jwt",
+    "homepage": ""
+  },
+  {
+    "name": "orchestra/database",
+    "repository_url": "https://github.com/orchestral/database",
+    "homepage": ""
+  },
+  {
+    "name": "nette/application",
+    "repository_url": "https://github.com/nette/application",
+    "homepage": "https://doc.nette.org/application"
+  },
+  {
+    "name": "symfony/stopwatch",
+    "repository_url": "https://github.com/symfony/stopwatch",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "elasticsearch/elasticsearch",
+    "repository_url": "https://github.com/elastic/elasticsearch-php",
+    "homepage": ""
+  },
+  {
+    "name": "symfony/string",
+    "repository_url": "https://github.com/symfony/string",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "symfony/property-info",
+    "repository_url": "https://github.com/symfony/property-info",
+    "homepage": "https://symfony.com"
+  },
+  {
+    "name": "szepeviktor/phpstan-wordpress",
+    "repository_url": "https://github.com/szepeviktor/phpstan-wordpress",
+    "homepage": ""
+  }
+]

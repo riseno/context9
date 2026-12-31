@@ -67,6 +67,7 @@ impl PageStore {
             checkout: Checkout {
                 dir,
                 commit_sha: String::new(),
+                docs_oid: None,
                 ref_name: String::new(),
                 left_out_config: Vec::new(),
                 fallback: false,

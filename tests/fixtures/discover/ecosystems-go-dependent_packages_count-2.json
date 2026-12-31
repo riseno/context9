@@ -1,0 +1,52 @@
+[
+  {
+    "name": "go.yaml.in/yaml/v3",
+    "repository_url": "https://github.com/yaml/go-yaml",
+    "homepage": "https://github.com/yaml/go-yaml"
+  },
+  {
+    "name": "golang.org/x/xerrors",
+    "repository_url": "https://cs.opensource.google/go/x/xerrors",
+    "homepage": "https://cs.opensource.google/go/x/xerrors"
+  },
+  {
+    "name": "github.com/felixge/httpsnoop",
+    "repository_url": "https://github.com/felixge/httpsnoop",
+    "homepage": "https://github.com/felixge/httpsnoop"
+  },
+  {
+    "name": "cloud.google.com/go",
+    "repository_url": "https://github.com/googleapis/google-cloud-go",
+    "homepage": "https://github.com/googleapis/google-cloud-go"
+  },
+  {
+    "name": "go.opentelemetry.io/otel/sdk",
+    "repository_url": "https://github.com/open-telemetry/opentelemetry-go",
+    "homepage": "https://github.com/open-telemetry/opentelemetry-go"
+  },
+  {
+    "name": "github.com/hashicorp/golang-lru",
+    "repository_url": "https://github.com/hashicorp/golang-lru",
+    "homepage": "https://github.com/hashicorp/golang-lru"
+  },
+  {
+    "name": "github.com/matttproud/golang_protobuf_extensions",
+    "repository_url": "https://github.com/matttproud/golang_protobuf_extensions",
+    "homepage": "https://github.com/matttproud/golang_protobuf_extensions"
+  },
+  {
+    "name": "github.com/josharian/intern",
+    "repository_url": "https://github.com/josharian/intern",
+    "homepage": "https://github.com/josharian/intern"
+  },
+  {
+    "name": "github.com/google/gofuzz",
+    "repository_url": "https://github.com/google/gofuzz",
+    "homepage": "https://github.com/google/gofuzz"
+  },
+  {
+    "name": "go.opentelemetry.io/auto/sdk",
+    "repository_url": null,
+    "homepage": "https://github.com/open-telemetry/opentelemetry-go-instrumentation"
+  }
+]

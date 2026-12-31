@@ -1,0 +1,52 @@
+[
+  {
+    "name": "io.micrometer:micrometer-core",
+    "repository_url": "https://github.com/micrometer-metrics/micrometer",
+    "homepage": "https://github.com/micrometer-metrics/micrometer"
+  },
+  {
+    "name": "com.fasterxml.jackson.dataformat:jackson-dataformat-xml",
+    "repository_url": "https://github.com/FasterXML/jackson-dataformat-xml",
+    "homepage": "https://github.com/FasterXML/jackson-dataformat-xml"
+  },
+  {
+    "name": "org.spockframework:spock-core",
+    "repository_url": "https://github.com/spockframework/spock",
+    "homepage": "https://spockframework.org"
+  },
+  {
+    "name": "org.bouncycastle:bcpkix-jdk15on",
+    "repository_url": "https://github.com/bcgit/bc-java",
+    "homepage": "https://www.bouncycastle.org/java.html"
+  },
+  {
+    "name": "redis.clients:jedis",
+    "repository_url": "https://github.com/redis/jedis",
+    "homepage": "https://github.com/redis/jedis"
+  },
+  {
+    "name": "com.fasterxml.jackson.jaxrs:jackson-jaxrs-json-provider",
+    "repository_url": "https://github.com/FasterXML/jackson-jaxrs-providers",
+    "homepage": "https://github.com/FasterXML/jackson-jaxrs-providers"
+  },
+  {
+    "name": "io.reactivex.rxjava2:rxjava",
+    "repository_url": "https://github.com/ReactiveX/RxJava",
+    "homepage": "https://github.com/ReactiveX/RxJava"
+  },
+  {
+    "name": "org.apache.httpcomponents.client5:httpclient5",
+    "repository_url": "https://gitbox.apache.org/repos/asf/httpcomponents-client.git",
+    "homepage": "https://hc.apache.org/httpcomponents-client-5.7.x/5.7/"
+  },
+  {
+    "name": "commons-fileupload:commons-fileupload",
+    "repository_url": "https://gitbox.apache.org/repos/asf/commons-fileupload.git",
+    "homepage": "https://commons.apache.org/proper/commons-fileupload/"
+  },
+  {
+    "name": "org.hibernate:hibernate-entitymanager",
+    "repository_url": "https://github.com/hibernate/hibernate-orm",
+    "homepage": "http://hibernate.org/orm"
+  }
+]

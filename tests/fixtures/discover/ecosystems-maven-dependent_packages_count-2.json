@@ -1,0 +1,52 @@
+[
+  {
+    "name": "org.hamcrest:hamcrest",
+    "repository_url": "https://github.com/hamcrest/JavaHamcrest",
+    "homepage": "http://hamcrest.org/JavaHamcrest/"
+  },
+  {
+    "name": "org.apache.commons:commons-text",
+    "repository_url": "https://gitbox.apache.org/repos/asf/commons-text.git",
+    "homepage": "https://commons.apache.org/proper/commons-text"
+  },
+  {
+    "name": "org.json:json",
+    "repository_url": "https://github.com/douglascrockford/JSON-java",
+    "homepage": "https://github.com/douglascrockford/JSON-java"
+  },
+  {
+    "name": "org.powermock:powermock-module-junit4",
+    "repository_url": "https://github.com/powermock/powermock",
+    "homepage": "http://www.powermock.org"
+  },
+  {
+    "name": "commons-cli:commons-cli",
+    "repository_url": "https://gitbox.apache.org/repos/asf/commons-cli.git",
+    "homepage": "https://commons.apache.org/proper/commons-cli/"
+  },
+  {
+    "name": "org.jetbrains.kotlinx:kotlinx-serialization-json",
+    "repository_url": "https://github.com/Kotlin/kotlinx.serialization",
+    "homepage": "https://github.com/Kotlin/kotlinx.serialization"
+  },
+  {
+    "name": "org.scala-js:scalajs-library_2.12",
+    "repository_url": "https://github.com/scala-js/scala-js",
+    "homepage": "https://www.scala-js.org/"
+  },
+  {
+    "name": "org.eclipse.jetty:jetty-server",
+    "repository_url": "https://github.com/jetty/jetty.project",
+    "homepage": "https://jetty.org"
+  },
+  {
+    "name": "org.springframework.boot:spring-boot-starter-actuator",
+    "repository_url": "https://github.com/spring-projects/spring-boot",
+    "homepage": "https://spring.io/projects/spring-boot"
+  },
+  {
+    "name": "org.reflections:reflections",
+    "repository_url": "https://github.com/ronmamo/reflections",
+    "homepage": "http://github.com/ronmamo/reflections"
+  }
+]

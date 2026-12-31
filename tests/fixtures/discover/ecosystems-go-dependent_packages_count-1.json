@@ -1,0 +1,52 @@
+[
+  {
+    "name": "golang.org/x/sys",
+    "repository_url": "https://cs.opensource.google/go/x/sys",
+    "homepage": "https://cs.opensource.google/go/x/sys"
+  },
+  {
+    "name": "golang.org/x/net",
+    "repository_url": "https://cs.opensource.google/go/x/net",
+    "homepage": "https://cs.opensource.google/go/x/net"
+  },
+  {
+    "name": "golang.org/x/text",
+    "repository_url": "https://cs.opensource.google/go/x/text",
+    "homepage": "https://cs.opensource.google/go/x/text"
+  },
+  {
+    "name": "github.com/stretchr/testify",
+    "repository_url": "https://github.com/stretchr/testify",
+    "homepage": "https://github.com/stretchr/testify"
+  },
+  {
+    "name": "golang.org/x/crypto",
+    "repository_url": "https://cs.opensource.google/go/x/crypto",
+    "homepage": "https://cs.opensource.google/go/x/crypto"
+  },
+  {
+    "name": "gopkg.in/yaml.v3",
+    "repository_url": "https://github.com/go-yaml/yaml",
+    "homepage": "https://github.com/go-yaml/yaml"
+  },
+  {
+    "name": "google.golang.org/protobuf",
+    "repository_url": "https://github.com/protocolbuffers/protobuf-go",
+    "homepage": "https://github.com/protocolbuffers/protobuf-go"
+  },
+  {
+    "name": "github.com/davecgh/go-spew",
+    "repository_url": "https://github.com/davecgh/go-spew",
+    "homepage": "https://github.com/davecgh/go-spew"
+  },
+  {
+    "name": "github.com/google/uuid",
+    "repository_url": "https://github.com/google/uuid",
+    "homepage": "https://github.com/google/uuid"
+  },
+  {
+    "name": "github.com/mattn/go-isatty",
+    "repository_url": "https://github.com/mattn/go-isatty",
+    "homepage": "https://github.com/mattn/go-isatty"
+  }
+]

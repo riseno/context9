@@ -31,6 +31,8 @@ laravel-crawler = { path = "crates/laravel-crawler" }
 laravel-mcp = { path = "crates/laravel-mcp" }
 laravel-rust = { version = "0.5", features = ["database-postgres", "ai"] }
 mimalloc = "0.1"
+# Gzip bodies from ecosyste.ms; std already links it, for backtraces.
+miniz_oxide = "0.9"
 regex = "1"
 # Error reports to Sentry, only in a build with `--features sentry` (src/app.rs).
 sentry = { version = "0.49", default-features = false, features = [

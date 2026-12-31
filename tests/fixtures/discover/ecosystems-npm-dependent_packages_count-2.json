@@ -1,0 +1,52 @@
+[
+  {
+    "name": "rxjs",
+    "repository_url": "https://github.com/reactivex/rxjs",
+    "homepage": "https://rxjs.dev"
+  },
+  {
+    "name": "eslint-plugin-vue",
+    "repository_url": "https://github.com/vuejs/eslint-plugin-vue",
+    "homepage": "https://eslint.vuejs.org"
+  },
+  {
+    "name": "file-loader",
+    "repository_url": "https://github.com/webpack-contrib/file-loader",
+    "homepage": "https://github.com/webpack-contrib/file-loader"
+  },
+  {
+    "name": "@vitest/coverage-v8",
+    "repository_url": "https://github.com/vitest-dev/vitest",
+    "homepage": "https://vitest.dev/guide/coverage"
+  },
+  {
+    "name": "@commitlint/config-conventional",
+    "repository_url": "https://github.com/conventional-changelog/commitlint",
+    "homepage": "https://commitlint.js.org/"
+  },
+  {
+    "name": "@types/lodash",
+    "repository_url": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/lodash"
+  },
+  {
+    "name": "@rollup/plugin-typescript",
+    "repository_url": "https://github.com/rollup/plugins",
+    "homepage": "https://github.com/rollup/plugins/tree/master/packages/typescript/#readme"
+  },
+  {
+    "name": "semver",
+    "repository_url": "https://github.com/npm/node-semver",
+    "homepage": "https://github.com/npm/node-semver#readme"
+  },
+  {
+    "name": "@vitejs/plugin-react",
+    "repository_url": "https://github.com/vitejs/vite-plugin-react",
+    "homepage": "https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#readme"
+  },
+  {
+    "name": "@storybook/react",
+    "repository_url": "https://github.com/storybookjs/storybook",
+    "homepage": "https://github.com/storybookjs/storybook/tree/next/code/renderers/react"
+  }
+]

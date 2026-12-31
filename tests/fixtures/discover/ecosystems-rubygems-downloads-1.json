@@ -1,0 +1,52 @@
+[
+  {
+    "name": "bundler",
+    "repository_url": "https://github.com/ruby/rubygems",
+    "homepage": "https://bundler.io/"
+  },
+  {
+    "name": "aws-sdk-core",
+    "repository_url": "https://github.com/aws/aws-sdk-ruby",
+    "homepage": "https://github.com/aws/aws-sdk-ruby"
+  },
+  {
+    "name": "aws-sigv4",
+    "repository_url": "https://github.com/aws/aws-sdk-ruby",
+    "homepage": "https://github.com/aws/aws-sdk-ruby"
+  },
+  {
+    "name": "aws-partitions",
+    "repository_url": "https://github.com/aws/aws-sdk-ruby",
+    "homepage": "https://github.com/aws/aws-sdk-ruby"
+  },
+  {
+    "name": "i18n",
+    "repository_url": "https://github.com/ruby-i18n/i18n",
+    "homepage": "https://github.com/ruby-i18n/i18n"
+  },
+  {
+    "name": "activesupport",
+    "repository_url": "https://github.com/rails/rails",
+    "homepage": "https://rubyonrails.org"
+  },
+  {
+    "name": "rake",
+    "repository_url": "https://github.com/ruby/rake",
+    "homepage": "https://github.com/ruby/rake"
+  },
+  {
+    "name": "jmespath",
+    "repository_url": "https://github.com/trevorrowe/jmespath.rb",
+    "homepage": "http://github.com/trevorrowe/jmespath.rb"
+  },
+  {
+    "name": "json",
+    "repository_url": "https://github.com/ruby/json",
+    "homepage": "https://github.com/ruby/json"
+  },
+  {
+    "name": "concurrent-ruby",
+    "repository_url": "https://github.com/ruby-concurrency/concurrent-ruby",
+    "homepage": "http://www.concurrent-ruby.com"
+  }
+]
