@@ -8,11 +8,6 @@ use context9_core::ContextSnippet;
 use crate::config::retrieval::Retrieval;
 use crate::ingest::select;
 
-/// Whether `path` is release history, as [`select::is_history`] defines it.
-pub fn is_history(path: &str) -> bool {
-    select::is_history(path)
-}
-
 /// Words that, read from a word's start, make a query a version question.
 const VERSION_WORDS: [&str; 11] = [
     "changelog",
@@ -96,7 +91,7 @@ pub fn language_weight(language_matches: bool, boost: f64) -> f64 {
 pub fn order(mut rows: Vec<Ranked>, query: &str, language: Option<&str>, tuning: &Retrieval) -> Vec<Ranked> {
     let asks_version = is_version_query(query);
     for row in &mut rows {
-        if !asks_version && is_history(&row.snippet.source_file) {
+        if !asks_version && select::is_history(&row.snippet.source_file) {
             row.score *= tuning.history_weight;
         }
         let in_language = language

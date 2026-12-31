@@ -1,6 +1,7 @@
 mod support;
 
 use app::config::retrieval::Retrieval;
+use app::ingest::select::is_history;
 use app::models::{Document, Library, LibraryState, LibraryVersion, Snippet, SnippetKind, VersionState};
 use app::retrieval::rank::{self, Ranked};
 use app::retrieval::{self, ContextOutcome, ContextRequest, DEFAULT_TOKEN_BUDGET};
@@ -345,7 +346,7 @@ fn history_paths() {
         "docs/whatsnew/3.12.rst",
         "RELEASE-NOTES.md",
     ] {
-        assert!(rank::is_history(path), "{path}");
+        assert!(is_history(path), "{path}");
     }
     for path in [
         "docs/changes-to-the-api-guide.md",
@@ -353,7 +354,7 @@ fn history_paths() {
         "docs/serializer.rst",
         "docs/releasing.md",
     ] {
-        assert!(!rank::is_history(path), "{path}");
+        assert!(!is_history(path), "{path}");
     }
 }
 

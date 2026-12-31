@@ -22,7 +22,7 @@ pub struct Retrieval {
     /// Multiplies the score of a release-history snippet ([`is_history`]) unless the query asks
     /// about versions.
     ///
-    /// [`is_history`]: crate::retrieval::rank::is_history
+    /// [`is_history`]: crate::ingest::select::is_history
     #[env("RETRIEVAL_HISTORY_WEIGHT", default = 0.3)]
     pub history_weight: f64,
     /// The code snippets, and as many prose ones, one section (a document's snippets of one title)
