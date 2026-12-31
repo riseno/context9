@@ -505,3 +505,40 @@ fn gen_secrets_writes_a_private_file_once() {
     assert!(!again.status.success(), "a second run overwrote the file");
     assert_eq!(std::fs::read_to_string(&out).unwrap(), written);
 }
+
+/// Every `CATALOGUE_*` setting is in `.env.example`, and the README says how to turn the catalogue
+/// on.
+#[test]
+fn catalogue_settings_are_documented() {
+    let names = |text: &str| -> BTreeSet<String> {
+        Regex::new("CATALOGUE_[A-Z_]+")
+            .unwrap()
+            .find_iter(text)
+            .map(|name| name.as_str().to_owned())
+            .collect()
+    };
+    let settings = names(&read("src/config/catalogue.rs"));
+    let example: BTreeSet<String> = assignments(&read(".env.example")).into_keys().collect();
+    let undocumented: Vec<&String> = settings.difference(&example).collect();
+    assert_eq!(undocumented, Vec::<&String>::new(), "missing from .env.example");
+
+    let readme = read("README.md");
+    let section = readme
+        .split_once("\n## Keeping the catalogue current\n")
+        .and_then(|(_, rest)| rest.split("\n## ").next())
+        .expect("README.md has a `Keeping the catalogue current` section");
+    for needed in [
+        "CATALOGUE_DISCOVER",
+        "CATALOGUE_FEEDS",
+        "CATALOGUE_WEEKLY_TOKENS",
+        "CATALOGUE_DISK_PATH",
+        "GITHUB_TOKEN",
+        "catalogue:packages --file seed/popular.json",
+        "catalogue:discover --dry-run",
+        "catalogue:report --day",
+    ] {
+        assert!(section.contains(needed), "the README section does not say `{needed}`");
+    }
+    let unknown: Vec<String> = names(section).difference(&settings).cloned().collect();
+    assert_eq!(unknown, Vec::<String>::new(), "no such setting");
+}
