@@ -122,7 +122,7 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
     })
 }
 
-const DOC_DIRECTORIES: [&str; 7] = ["docs", "doc", "documentation", "website", "site", "guide", "guides"];
+pub(crate) const DOC_DIRECTORIES: [&str; 7] = ["docs", "doc", "documentation", "website", "site", "guide", "guides"];
 
 /// The documentation tree's id, from the root tree's id and its `(name, type, oid)` entries, as
 /// `git ls-tree` and GitHub's GraphQL list them. Without a documentation directory the docs may

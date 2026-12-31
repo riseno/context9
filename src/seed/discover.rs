@@ -1,0 +1,524 @@
+//! Weekly discovery: the popular repositories the catalogue lacks become `catalogue_candidates`,
+//! which the drain queues while every [`guard`] passes. The filters are those of
+//! `scripts/seed-candidates.py --top`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+use laravel::db;
+use laravel::process;
+use laravel::task;
+use laravel::time::{Dates, ToSpan};
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::config::catalogue::Catalogue;
+use crate::config::limits::Limits;
+use crate::config::seed::Seed;
+use crate::feeds::{self, heads};
+use crate::ingest::{self, host, license, register};
+use crate::models::{Candidate, CandidateStatus, FeedCursor, Library, Takedown, takedown};
+use crate::seed::list::EXCLUDED_NAMES;
+use crate::seed::queue;
+use crate::seed::rankings::{self, PageCursor, Ranked, Rows, WEIGHTS};
+
+/// Repositories asked about in one GraphQL call.
+const BATCH: usize = 40;
+const MIN_STARS: i64 = 100;
+const MIN_README_BYTES: i64 = 1500;
+const RETRY_DAYS: i64 = 30;
+/// A stored ranking older than this belongs to an earlier week's run.
+const RESUME_DAYS: i64 = 6;
+const DRY_PAGES: u64 = 3;
+const REPORT: &str = "report:discover";
+/// The long list's hand table, built in: the image need not ship the file.
+const EXCLUDED: &str = include_str!("../../seed/EXCLUDED.md");
+/// Type stubs for other projects' packages, and applications the registries also carry.
+const NOT_A_REPO: [&str; 7] = [
+    "definitelytyped/definitelytyped",
+    "alacritty/alacritty",
+    "niri-wm/niri",
+    "spyder-ide/spyder",
+    "sxyazi/yazi",
+    "thonny/thonny",
+    "wahdalo/tiktok-facebook-reuploader",
+];
+const FIELDS: &str = "nameWithOwner stargazerCount isArchived isFork isPrivate isDisabled description \
+    licenseInfo { spdxId } repositoryTopics(first: 20) { nodes { topic { name } } } \
+    root: object(expression: \"HEAD:\") { ... on Tree { entries { name type } } }";
+
+/// What one discovery did.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Report {
+    /// The repositories that became candidates; in a dry run, those that would.
+    pub added: Vec<String>,
+    /// `(repository, why it is no candidate)`.
+    pub skipped: Vec<(String, String)>,
+    pub tokens_week: u64,
+    pub tokens_budget: u64,
+    /// Why the drain would queue nothing now, or why nothing was looked for.
+    pub stopped: Option<String>,
+}
+
+/// Fills `catalogue_candidates` from every registry's ranking. A run that fails keeps what it
+/// read, so the next goes on from there. A dry run reads the first pages and writes no row.
+pub async fn discover(dry_run: bool) -> laravel::Result<Report> {
+    run(None, dry_run).await
+}
+
+/// [`discover`], of one registry's ranking when `only` names it.
+pub(crate) async fn run(only: Option<&str>, dry_run: bool) -> laravel::Result<Report> {
+    let config = Catalogue::current();
+    let registries: Vec<(&str, u32)> = WEIGHTS
+        .into_iter()
+        .filter(|(registry, _)| only.is_none_or(|only| only == *registry))
+        .collect();
+    if registries.is_empty() {
+        return Err(laravel::Error::msg(format!(
+            "no ranking for registry `{}`",
+            only.unwrap_or_default()
+        )));
+    }
+    let mut report = Report {
+        tokens_budget: config.weekly_tokens,
+        ..Report::default()
+    };
+    if !config.discover && !dry_run {
+        report.stopped = Some("CATALOGUE_DISCOVER is off".to_owned());
+        return Ok(report);
+    }
+
+    let pages = match dry_run {
+        true => config.depth_pages.min(DRY_PAGES),
+        false => config.depth_pages,
+    };
+    let pages = u32::try_from(pages).unwrap_or(u32::MAX);
+    let excluded = hand_exclusions();
+    let mut per_registry: Vec<(&str, Rows)> = Vec::new();
+    for &(registry, _) in &registries {
+        let feed = format!("discover:{registry}");
+        let mut cursor = match dry_run {
+            true => PageCursor::default(),
+            false => resume(&feed).await?,
+        };
+        while cursor.read_page(registry, pages).await? {
+            if !dry_run {
+                feeds::store_cursor(&feed, Some(&serde_json::to_string(&cursor)?), None).await?;
+            }
+        }
+        let mut rows = cursor.ranked(registry);
+        rows.retain(|(_, package, _)| !excluded.contains(&(registry.to_owned(), package.to_lowercase())));
+        per_registry.push((registry, rows));
+    }
+
+    // One registry's places, spread as far apart as its weight puts them in the full list.
+    let spread = only.map_or(1.0, |_| 100.0 / f64::from(registries[0].1));
+    let ranked = rankings::interleave(per_registry);
+    judge(ranked, spread, only.is_some(), dry_run, &mut report).await?;
+
+    report.tokens_week = week_tokens().await?;
+    report.stopped = guard(1).await?;
+    if !dry_run {
+        for (registry, _) in registries {
+            let feed = format!("discover:{registry}");
+            db::query!("DELETE FROM feed_cursors WHERE feed = {feed}")
+                .delete()
+                .await?;
+        }
+        feeds::store_cursor(REPORT, Some(&serde_json::to_string(&report)?), None).await?;
+    }
+    Ok(report)
+}
+
+/// The ranking a run of this week stored, to go on from.
+async fn resume(feed: &str) -> laravel::Result<PageCursor> {
+    let since = laravel::now().minus(RESUME_DAYS.days()).timestamp();
+    let row = FeedCursor::first_where(FeedCursor::feed.eq(feed)).await?;
+    Ok(row
+        .filter(|row| row.updated_at > since)
+        .and_then(|row| serde_json::from_str(&row.cursor?).ok())
+        .unwrap_or_default())
+}
+
+/// `(registry, package)` of each row of EXCLUDED.md's hand-written table.
+fn hand_exclusions() -> HashSet<(String, String)> {
+    static ROW: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^\| `([^`]+)` \| (\w+) \|").expect("a valid pattern"));
+    let hand = EXCLUDED.split("## Removed by the filters").next().unwrap_or_default();
+    ROW.captures_iter(hand)
+        .map(|row| (row[2].to_owned(), row[1].to_lowercase()))
+        .collect()
+}
+
+/// A repository still to be asked about, and its place in the list.
+struct Unknown {
+    ranked: Ranked,
+    place: f64,
+}
+
+/// Asks GitHub about the repositories that are neither libraries nor decided candidates, and
+/// stores each batch's verdicts before the next. A found candidate takes its new place, unless
+/// the list is `partial`: one registry's says less than the whole.
+async fn judge(
+    ranked: Vec<Ranked>,
+    spread: f64,
+    partial: bool,
+    dry_run: bool,
+    report: &mut Report,
+) -> laravel::Result<()> {
+    let slugs: HashSet<String> = db::query!("SELECT slug FROM libraries")
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get("slug"))
+        .collect::<Result<_, _>>()?;
+    let now = laravel::now().timestamp();
+    // Whether each candidate is found; the value is absent for one that may be asked about again.
+    let mut decided: HashMap<String, bool> = Candidate::query()
+        .get()
+        .await?
+        .into_iter()
+        .filter(|candidate| {
+            candidate.status != CandidateStatus::Skipped || candidate.retry_after.is_some_and(|after| after > now)
+        })
+        .map(|candidate| (candidate.repo, candidate.status == CandidateStatus::Found))
+        .collect();
+
+    let mut unknown = Vec::new();
+    for (position, ranked) in (1u32..).zip(ranked) {
+        let place = f64::from(position) * spread;
+        match decided.get(&ranked.repo) {
+            Some(true) if !partial && !dry_run => {
+                let registries = serde_json::to_value(&ranked.registries)?;
+                db::query!(
+                    "UPDATE catalogue_candidates SET sort_key = {place}, registries = {registries}
+                     WHERE repo = {ranked.repo} AND status = 'found'"
+                )
+                .update()
+                .await?;
+            }
+            Some(_) => {}
+            None if slug(&ranked.repo).is_some_and(|slug| !slugs.contains(&slug)) => {
+                unknown.push(Unknown { ranked, place });
+            }
+            None => {}
+        }
+    }
+
+    for (number, batch) in unknown.chunks(BATCH).enumerate() {
+        if number > 0 {
+            task::sleep(host::SURVEY_PAUSE).await;
+        }
+        let answers = ask(batch).await?;
+        for (Unknown { ranked, place }, answer) in batch.iter().zip(answers) {
+            // What GitHub could not read is asked about again by the next run.
+            let Some((meta, verdict)) = answer else {
+                continue;
+            };
+            let mut repo = ranked.repo.clone();
+            let mut verdict = verdict.map(str::to_owned);
+            // A takedown may name the repository as it was called before.
+            let mut taken_down = withdrawn(&repo).await?;
+            if let Some(name) = meta["nameWithOwner"].as_str().map(str::to_lowercase)
+                && name != repo
+            {
+                let registered = slug(&name).filter(|slug| slugs.contains(slug));
+                let renamed = match &registered {
+                    Some(slug) => format!("already registered as {slug}"),
+                    None => format!("renamed to {name}"),
+                };
+                store(&repo, ranked, &meta, *place, Some(&renamed), dry_run, report).await?;
+                decided.insert(repo, false);
+                if registered.is_some() || decided.contains_key(&name) {
+                    continue;
+                }
+                repo = name;
+            }
+            if decided.contains_key(&repo) {
+                continue;
+            }
+            taken_down |= withdrawn(&repo).await?;
+            if taken_down {
+                verdict = Some(takedown::REASON.to_owned());
+            }
+            store(&repo, ranked, &meta, *place, verdict.as_deref(), dry_run, report).await?;
+            decided.insert(repo, false);
+        }
+    }
+    Ok(())
+}
+
+/// The library ID the repository would have; `None` for a name none can have.
+fn slug(repo: &str) -> Option<String> {
+    register::parse_repo(repo).ok().map(|repo| repo.slug)
+}
+
+async fn withdrawn(repo: &str) -> laravel::Result<bool> {
+    match slug(repo) {
+        Some(slug) => Takedown::covers(&slug, &format!("https://github.com/{repo}")).await,
+        None => Ok(false),
+    }
+}
+
+/// Records one verdict: found without a `reason`, else skipped and asked about again in
+/// [`RETRY_DAYS`].
+async fn store(
+    repo: &str,
+    ranked: &Ranked,
+    meta: &Value,
+    place: f64,
+    reason: Option<&str>,
+    dry_run: bool,
+    report: &mut Report,
+) -> laravel::Result<()> {
+    match reason {
+        Some(reason) => report.skipped.push((repo.to_owned(), reason.to_owned())),
+        None => report.added.push(repo.to_owned()),
+    }
+    if dry_run {
+        return Ok(());
+    }
+    let registries = serde_json::to_value(&ranked.registries)?;
+    let license = meta["licenseInfo"]["spdxId"]
+        .as_str()
+        .and_then(license::known)
+        .unwrap_or_default();
+    let stars = meta["stargazerCount"].as_i64().unwrap_or_default();
+    let status = match reason {
+        Some(_) => "skipped",
+        None => "found",
+    };
+    let now = laravel::now();
+    let retry_after = reason.map(|_| now.clone().plus(RETRY_DAYS.days()).timestamp());
+    let now = now.timestamp();
+    db::query!(
+        "INSERT INTO catalogue_candidates
+             (repo, registries, license, stars, sort_key, status, reason, decided_at, retry_after)
+         VALUES ({repo}, {registries}, {license}, {stars}, {place}, {status}, {reason}, {now}, {retry_after})
+         ON CONFLICT (repo) DO UPDATE SET registries = excluded.registries, license = excluded.license,
+             stars = excluded.stars, sort_key = excluded.sort_key, status = excluded.status,
+             reason = excluded.reason, decided_at = excluded.decided_at, retry_after = excluded.retry_after"
+    )
+    .insert()
+    .await?;
+    Ok(())
+}
+
+/// Each repository's metadata and why it is left out; `None` where GitHub gave no answer. A
+/// repository with no documentation folder is asked for its README's size in a second call.
+// ponytail: a batch GitHub cannot answer in time fails the run, and the next asks it again. Ask in
+// halves, as the generator does, if one ever sticks.
+async fn ask(batch: &[Unknown]) -> laravel::Result<Vec<Option<(Value, Option<&'static str>)>>> {
+    let selections: Vec<String> = batch
+        .iter()
+        .enumerate()
+        .map(|(index, unknown)| selection(index, &unknown.ranked.repo, FIELDS))
+        .collect();
+    let answer = heads::ask(&selections).await?;
+    let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
+
+    let mut answers = Vec::with_capacity(batch.len());
+    let mut readmes = Vec::new();
+    for (index, unknown) in batch.iter().enumerate() {
+        let alias = format!("r{index}");
+        let meta = answer["data"][&alias].clone();
+        let error = errors.iter().find(|error| error["path"][0] == alias.as_str());
+        answers.push(match error {
+            Some(error) if error["type"] == "NOT_FOUND" => Some((Value::Null, Some("repository not found"))),
+            Some(_) => None,
+            None if meta.is_null() => None,
+            None => {
+                let verdict = unlisted(&meta);
+                let entries = meta["root"]["entries"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                if verdict.is_some() || has_docs_folder(entries) {
+                    Some((meta, verdict))
+                } else {
+                    let files = readme_sizes(entries);
+                    if !files.is_empty() {
+                        readmes.push((index, selection(readmes.len(), &unknown.ranked.repo, &files)));
+                    }
+                    Some((meta, Some("no docs")))
+                }
+            }
+        });
+    }
+
+    if !readmes.is_empty() {
+        task::sleep(host::SURVEY_PAUSE).await;
+        let selections: Vec<String> = readmes.iter().map(|(_, selection)| selection.clone()).collect();
+        let sizes = heads::ask(&selections).await?;
+        for (place, (index, _)) in readmes.iter().enumerate() {
+            let long = sizes["data"][format!("r{place}")].as_object().is_some_and(|files| {
+                files
+                    .values()
+                    .any(|file| file["byteSize"].as_i64().unwrap_or_default() >= MIN_README_BYTES)
+            });
+            if long && let Some((_, verdict)) = &mut answers[*index] {
+                *verdict = None;
+            }
+        }
+    }
+    Ok(answers)
+}
+
+fn lowercase_name(entry: &Value) -> String {
+    entry["name"].as_str().unwrap_or_default().to_lowercase()
+}
+
+fn has_docs_folder(entries: &[Value]) -> bool {
+    entries
+        .iter()
+        .any(|entry| entry["type"] == "tree" && ingest::git::DOC_DIRECTORIES.contains(&lowercase_name(entry).as_str()))
+}
+
+/// The fields that ask for the size of each README in a root folder; empty without one.
+fn readme_sizes(entries: &[Value]) -> String {
+    let fields: Vec<String> = entries
+        .iter()
+        .filter(|entry| entry["type"] == "blob" && lowercase_name(entry).starts_with("readme"))
+        .enumerate()
+        .map(|(place, entry)| {
+            let path = Value::from(format!("HEAD:{}", entry["name"].as_str().unwrap_or_default()));
+            format!("m{place}: object(expression: {path}) {{ ... on Blob {{ byteSize }} }}")
+        })
+        .collect();
+    fields.join(" ")
+}
+
+/// One repository's part of a query, under the alias `r{index}`.
+fn selection(index: usize, repo: &str, fields: &str) -> String {
+    let (owner, name) = repo.split_once('/').unwrap_or_default();
+    format!(
+        "r{index}: repository(owner: {}, name: {}) {{ {fields} }}",
+        Value::from(owner),
+        Value::from(name),
+    )
+}
+
+/// Why the metadata rules a repository out, its documentation aside.
+fn unlisted(meta: &Value) -> Option<&'static str> {
+    static NOT_A_LIBRARY: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(^|-)(awesome|tutorials?|course|interview|roadmap|cheatsheet|boilerplate)($|-)")
+            .expect("a valid pattern")
+    });
+    static A_LIST: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b(awesome|curated) list\b").expect("a valid pattern"));
+    let is = |field: &str| meta[field].as_bool().unwrap_or(false);
+    let full_name = meta["nameWithOwner"].as_str().unwrap_or_default().to_lowercase();
+    let name = full_name.split_once('/').map_or("", |(_, name)| name);
+    let topics = meta["repositoryTopics"]["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|node| node["topic"]["name"].as_str());
+    let excluded = EXCLUDED_NAMES.iter().any(|pattern| match pattern.strip_prefix('*') {
+        Some(suffix) => name.ends_with(suffix),
+        None => name.starts_with(pattern.trim_end_matches('*')),
+    });
+    let description = meta["description"].as_str().unwrap_or_default().to_lowercase();
+
+    if is("isPrivate") || is("isArchived") || is("isDisabled") {
+        Some("archived or private")
+    } else if is("isFork") {
+        Some("a fork")
+    } else if meta["stargazerCount"].as_i64().unwrap_or_default() < MIN_STARS {
+        Some("too few stars")
+    } else if meta["licenseInfo"]["spdxId"]
+        .as_str()
+        .and_then(license::known)
+        .is_none()
+    {
+        Some("licence not indexed")
+    } else if NOT_A_REPO.contains(&full_name.as_str())
+        || excluded
+        || std::iter::once(name)
+            .chain(topics)
+            .any(|word| NOT_A_LIBRARY.is_match(word))
+        || A_LIST.is_match(&description)
+    {
+        Some("not a library")
+    } else {
+        None
+    }
+}
+
+/// Why `would_add` more libraries may not be queued: the first guard that fails.
+pub async fn guard(would_add: u64) -> laravel::Result<Option<String>> {
+    let config = Catalogue::current();
+    let seed = Seed::current();
+
+    let cap = Limits::current().library_cap;
+    if cap > 0 {
+        let places = cap.saturating_sub(seed.reserve);
+        let held = Library::counted().await?;
+        if held.saturating_add(would_add) > places {
+            return Ok(Some(format!("LIBRARY_CAP: {held} of {places} places are held")));
+        }
+    }
+    if seed.max_db_bytes > 0 {
+        let held = queue::db_bytes().await?;
+        if held >= seed.max_db_bytes {
+            let limit = seed.max_db_bytes;
+            return Ok(Some(format!(
+                "SEED_MAX_DB_BYTES: the database holds {held} of {limit} bytes"
+            )));
+        }
+    }
+    let (tokens, budget) = (week_tokens().await?, config.weekly_tokens);
+    if tokens >= budget {
+        return Ok(Some(format!(
+            "CATALOGUE_WEEKLY_TOKENS: {tokens} of {budget} tokens used in seven days"
+        )));
+    }
+    if config.disk_path.is_empty() {
+        return Ok(Some("CATALOGUE_DISK_PATH is not set".to_owned()));
+    }
+    let Some(free) = free_bytes(&config.disk_path).await? else {
+        let path = &config.disk_path;
+        return Ok(Some(format!("CATALOGUE_DISK_PATH: `df` cannot read {path}")));
+    };
+    if free < config.min_free_bytes {
+        let floor = config.min_free_bytes;
+        return Ok(Some(format!(
+            "CATALOGUE_MIN_FREE_BYTES: {free} bytes free, {floor} wanted"
+        )));
+    }
+    let since = laravel::now().minus(7.days()).timestamp();
+    let queued = Candidate::query()
+        .filter(Candidate::status.eq(CandidateStatus::Queued) & Candidate::decided_at.ge(since))
+        .count()
+        .await?;
+    let limit = config.max_per_week;
+    if queued.saturating_add(would_add) > limit {
+        return Ok(Some(format!(
+            "CATALOGUE_MAX_PER_WEEK: {queued} of {limit} were queued in seven days"
+        )));
+    }
+    Ok(None)
+}
+
+/// The free bytes of the disk that holds `path`, as `df` counts them.
+async fn free_bytes(path: &str) -> laravel::Result<Option<u64>> {
+    let result = process::run(["df", "-Pk", path]).await?;
+    let row = result.output().lines().nth(1).map(str::to_owned);
+    Ok(row
+        .filter(|_| result.successful())
+        .and_then(|row| row.split_whitespace().nth(3)?.parse::<u64>().ok())
+        .map(|kilobytes| kilobytes.saturating_mul(1024)))
+}
+
+/// The tokens the index runs of the last seven days staged, refreshes included.
+pub async fn week_tokens() -> laravel::Result<u64> {
+    let since = laravel::now().minus(7.days()).timestamp();
+    Ok(db::query!(
+        "SELECT COALESCE(SUM((stats->>'tokens')::bigint), 0)::bigint FROM index_runs WHERE started_at >= {since}"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0)
+    .unsigned_abs())
+}

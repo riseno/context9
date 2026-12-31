@@ -167,7 +167,7 @@ fn root_digest(commit: &Value) -> Option<String> {
     Some(git::docs_digest(tree["oid"].as_str()?, entries))
 }
 
-async fn ask(selections: &[String]) -> laravel::Result<Value> {
+pub(crate) async fn ask(selections: &[String]) -> laravel::Result<Value> {
     let answer = host::github_graphql(&format!("query {{ {} }}", selections.join(" "))).await?;
     let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
     let message = errors.first().and_then(|error| error["message"].as_str());

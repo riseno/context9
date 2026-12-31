@@ -7,7 +7,6 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use laravel::console::{Console, command};
-use laravel::db;
 use laravel::model::update;
 use laravel::prelude::Inject;
 use laravel::task;
@@ -18,13 +17,11 @@ use crate::config::ondemand::OnDemand;
 use crate::config::seed::Seed;
 use crate::ingest::host::{self, RepoMeta};
 use crate::ingest::license;
-use crate::ingest::register::{self, Named, RegisterError, Repo};
-use crate::models::{
-    IndexRun, Library, LibraryKind, LibraryOrigin, LibraryState, LibraryVersion, Takedown, VersionState,
-};
+use crate::ingest::register::RegisterError;
+use crate::models::{IndexRun, Library, LibraryOrigin, LibraryVersion, VersionState};
 use crate::seed::Throttle;
 use crate::seed::list::{self, Entry, Expect, MIN_STARS, Problem};
-use crate::workflows::IndexLibraryVersion;
+use crate::seed::queue::{Held, add, db_bytes, held, queue, refusal, repo};
 
 /// Fewer snippets than this is a thin library in `--report`.
 const THIN_SNIPPETS: i64 = 10;
@@ -35,23 +32,6 @@ const COMMITTED: &[u8] = include_bytes!("../../seed/libraries.json");
 const WAITS_PER_NOTICE: usize = 4;
 /// After the time limit, how long the runs in flight are still waited for.
 const DRAIN_SECONDS: u64 = 3 * 60;
-
-/// What the database holds for a list entry.
-enum Held {
-    Waiting,
-    Withdrawn,
-    Queued,
-    Indexing,
-    Served {
-        version: u64,
-        snippets: i64,
-        fallback: bool,
-    },
-    Failed {
-        reason: String,
-        retry: Option<u64>,
-    },
-}
 
 /// What ends a seeding run before the list does.
 struct Bounds {
@@ -78,11 +58,7 @@ impl Bounds {
             return Ok(Some(Stop::Time));
         }
         if let Some(limit) = self.max_db_bytes {
-            let held = db::query!("SELECT pg_database_size(current_database())")
-                .scalar::<i64>()
-                .await?
-                .unwrap_or(0)
-                .unsigned_abs();
+            let held = db_bytes().await?;
             if held >= limit {
                 return Ok(Some(Stop::Size { held, limit }));
             }
@@ -438,80 +414,6 @@ fn spread(entries: Vec<Entry>, count: Option<usize>) -> Vec<Entry> {
         .filter(|(place, _)| wanted.contains(place))
         .map(|(_, entry)| entry)
         .collect()
-}
-
-fn repo(entry: &Entry) -> laravel::Result<Repo> {
-    register::parse_repo(&entry.repo).map_err(|error| laravel::Error::msg(error.to_string()))
-}
-
-async fn held(repo: &Repo) -> laravel::Result<Held> {
-    if Takedown::covers(&repo.slug, &repo.url).await? {
-        return Ok(Held::Withdrawn);
-    }
-    let Some(library) = Library::first_where(Library::slug.eq(&repo.slug)).await? else {
-        return Ok(Held::Waiting);
-    };
-    let failed = |reason: String| Held::Failed { reason, retry: None };
-    match library.state {
-        LibraryState::Disallowed => return Ok(Held::Withdrawn),
-        LibraryState::Redirect => {
-            let target = library.redirect_to.as_deref().unwrap_or("another library");
-            return Ok(failed(format!("moved by its owner to {target}")));
-        }
-        LibraryState::Queued | LibraryState::Active => {}
-    }
-    let Some(version) =
-        LibraryVersion::first_where(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
-            .await?
-    else {
-        return Ok(failed("it has no default version".to_owned()));
-    };
-    Ok(match version.state {
-        _ if version.generation > 0 => Held::Served {
-            version: version.id,
-            snippets: version.total_snippets,
-            fallback: version.fallback,
-        },
-        VersionState::Error => Held::Failed {
-            reason: version.error.as_deref().unwrap_or("unknown error").replace('\n', " "),
-            retry: (library.origin == LibraryOrigin::Operator).then_some(version.id),
-        },
-        VersionState::Queued => Held::Queued,
-        VersionState::Indexing | VersionState::Finalized => Held::Indexing,
-    })
-}
-
-/// Why the repository is not added, as its host describes it; an error when the host did not
-/// answer, so the next run asks again.
-async fn refusal(url: &str) -> laravel::Result<Option<String>> {
-    let Some(meta) = host::find(url).await? else {
-        return Ok(Some("repository not found".to_owned()));
-    };
-    Ok(if meta.private {
-        Some("repository is not public".to_owned())
-    } else if meta.archived {
-        Some("repository is archived".to_owned())
-    } else if meta.license.as_deref().and_then(license::known).is_none() {
-        Some(license::not_indexed(meta.license.as_deref()))
-    } else {
-        None
-    })
-}
-
-async fn add(entry: &Entry) -> Result<(), RegisterError> {
-    let named = Named {
-        title: entry.title.clone(),
-        docs_url: entry.docs_url.clone(),
-    };
-    let registered = register::register_named(LibraryKind::Git, &entry.repo, None, None, named).await?;
-    Ok(queue(registered.version.id).await?)
-}
-
-async fn queue(version_id: u64) -> laravel::Result<()> {
-    IndexLibraryVersion::new(version_id)
-        .pending_start(LibraryOrigin::Operator)
-        .await?;
-    Ok(())
 }
 
 /// Queued first, so that the run it counts as in flight is never written over.

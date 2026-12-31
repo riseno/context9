@@ -61,7 +61,7 @@ pub struct Ranked {
     pub registries: Vec<RegistryRank>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryRank {
     pub registry: String,
     pub name: String,

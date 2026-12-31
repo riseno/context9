@@ -1,5 +1,8 @@
 //! `catalogue:report`: what keeping the catalogue current cost on a day. `catalogue:packages`: maps
-//! the seed list's packages to the libraries that ship them.
+//! the seed list's packages to the libraries that ship them. `catalogue:discover`: finds the popular
+//! libraries the catalogue lacks.
+
+use std::collections::BTreeMap;
 
 use laravel::console::{Console, command};
 use laravel::time::civil::Date;
@@ -8,6 +11,7 @@ use super::seed::{list_file, load};
 use crate::catalogue::{packages, report};
 use crate::ingest::register;
 use crate::models::Library;
+use crate::seed::discover;
 
 /// Show a day's counts of remote checks, API calls, refresh runs and feed pulls.
 #[command("catalogue:report")]
@@ -62,5 +66,47 @@ pub async fn catalogue_packages(
     }
     let verb = if dry_run { "would be added" } else { "added" };
     console.line(format!("{added} {verb}."));
+    Ok(())
+}
+
+/// Find popular libraries the catalogue lacks, for `catalogue:drain` to queue.
+#[command("catalogue:discover")]
+pub async fn catalogue_discover(
+    /// Read the first pages of each ranking and change nothing.
+    #[arg(long = "dry-run")]
+    dry_run: bool,
+    /// Only this registry's ranking.
+    #[arg(long)]
+    registry: Option<String>,
+    console: &mut Console,
+) -> laravel::Result<()> {
+    let report = discover::run(registry.as_deref(), dry_run).await?;
+    let verb = if dry_run { "would add" } else { "added" };
+    for repo in &report.added {
+        console.line(format!("{verb} {repo}"));
+    }
+    let mut reasons = BTreeMap::<&str, usize>::new();
+    for (_, reason) in &report.skipped {
+        // A rename names its repository, which would give each its own line.
+        let reason = match reason.as_str() {
+            reason if reason.starts_with("renamed to ") => "renamed",
+            reason if reason.starts_with("already registered") => "already registered",
+            reason => reason,
+        };
+        *reasons.entry(reason).or_default() += 1;
+    }
+    for (reason, count) in reasons {
+        console.line(format!("skipped, {reason}: {count}"));
+    }
+    console.line(format!(
+        "{} {verb}, {} skipped. Tokens in seven days: {} of {}.",
+        report.added.len(),
+        report.skipped.len(),
+        report.tokens_week,
+        report.tokens_budget
+    ));
+    if let Some(reason) = report.stopped {
+        console.line(format!("Not queueing: {reason}"));
+    }
     Ok(())
 }

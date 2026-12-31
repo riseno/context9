@@ -259,7 +259,7 @@ async fn stored_cursor(feed: &str) -> laravel::Result<Option<FeedCursor>> {
     FeedCursor::first_where(FeedCursor::feed.eq(feed)).await
 }
 
-async fn store_cursor(feed: &str, cursor: Option<&str>, etag: Option<&str>) -> laravel::Result<()> {
+pub(crate) async fn store_cursor(feed: &str, cursor: Option<&str>, etag: Option<&str>) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
     db::query!(
         "INSERT INTO feed_cursors (feed, cursor, etag, failures, updated_at)
