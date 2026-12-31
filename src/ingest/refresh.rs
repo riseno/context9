@@ -13,7 +13,10 @@ use laravel::workflow::Started;
 use serde::Serialize;
 
 use crate::catalogue::counters::{self, Counter};
+use crate::config::catalogue::Catalogue;
+use crate::config::ondemand::OnDemand;
 use crate::config::refresh::Refresh;
+use crate::feeds::{self, heads};
 use crate::ingest::git;
 use crate::models::{Library, LibraryKind, LibraryVersion};
 use crate::workflows::IndexLibraryVersion;
@@ -162,12 +165,20 @@ pub(crate) async fn start(version_id: u64, library: &Library, force: bool) -> la
 /// oldest check first, at most `REFRESH_BATCH`, starting none after `REFRESH_MAX_SECONDS`. A
 /// version whose first run failed serves nothing yet, so it is retried on the hot schedule, with
 /// the same backoff. A row that fails is reported and skipped.
+///
+/// With `CATALOGUE_FEEDS` on, a default git version that the head scan or a registry's feed watches
+/// is checked every `CATALOGUE_SAFETY_NET_DAYS` instead. While its checks or runs fail it keeps its
+/// tier, as a feed does not report a release twice.
 // ponytail: every version not checked within the shortest interval is read and `is_due` picks in
 // Rust, so a cold library checked long ago never crowds out a due hot one; compute the due time in
 // SQL if that read grows slow. Checks run one at a time, one `ls-remote` each; add a small
 // concurrency limit if the due versions outnumber what one tick can check.
 pub async fn run_due() -> laravel::Result<RunSummary> {
     let config = Refresh::current();
+    let catalogue = Catalogue::current();
+    let safety_net = Duration::from_secs(catalogue.safety_net_days.saturating_mul(24 * 3600));
+    let registries = feeds::registries();
+    let scanning = !OnDemand::current().github_token.is_empty();
     let started = Instant::now();
     let now = laravel::now();
     let since = now.minus(30.days()).date();
@@ -175,7 +186,10 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
         .minus(i64::try_from(config.hot_hours).unwrap_or(i64::MAX).hours())
         .timestamp();
     let rows = db::query!(
-        "SELECT v.id, v.is_default, v.generation, v.check_failures, v.checked_at, l.kind,
+        "SELECT v.id, v.is_default, v.generation, v.check_failures, v.checked_at, v.git_ref,
+                v.commit_sha, l.kind, l.repo_url,
+                (SELECT string_agg(p.registry, ' ') FROM library_packages p
+                 WHERE p.library_id = l.id) AS registries,
                 COALESCE(q.queries, 0)::bigint AS queries
          FROM library_versions v JOIN libraries l ON l.id = v.library_id
          LEFT JOIN (SELECT library_id, SUM(queries) AS queries FROM query_stats
@@ -199,11 +213,27 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
         let checked: laravel::Result<Option<Checked>> = async {
             let kind = LibraryKind::from_str(&row.try_get::<String>("kind")?).map_err(laravel::Error::msg)?;
             let failures = row.try_get("check_failures")?;
+            let is_default: bool = row.try_get("is_default")?;
+            let covered = || -> laravel::Result<bool> {
+                if !catalogue.feeds || !is_default || kind != LibraryKind::Git || failures > 0 {
+                    return Ok(false);
+                }
+                let shipped: Option<String> = row.try_get("registries")?;
+                let fed = shipped.is_some_and(|shipped| shipped.split(' ').any(|name| registries.contains(&name)));
+                Ok(fed
+                    || scanning
+                        && heads::covers(
+                            &row.try_get::<String>("repo_url")?,
+                            row.try_get::<Option<String>>("git_ref")?.as_deref(),
+                            row.try_get::<Option<String>>("commit_sha")?.as_deref(),
+                        ))
+            };
             let interval = match row.try_get::<i32>("generation")? {
                 0 => interval(Tier::Hot, true, kind, failures, &config),
+                _ if covered()? => safety_net,
                 _ => interval(
                     tier(row.try_get("queries")?, &config),
-                    row.try_get("is_default")?,
+                    is_default,
                     kind,
                     failures,
                     &config,

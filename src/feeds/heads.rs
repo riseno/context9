@@ -7,7 +7,8 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::ondemand::OnDemand;
-use crate::ingest::{git, host, refresh};
+use crate::ingest::host::{self, Host};
+use crate::ingest::{git, refresh};
 use crate::models::{Library, LibraryVersion};
 
 const BATCH: usize = 50;
@@ -47,6 +48,16 @@ pub async fn scan(limit: usize, dry_run: bool) -> laravel::Result<ScanRun> {
         }
     }
     Ok(run)
+}
+
+/// Whether [`scan`], given a token, watches this default version of an active git library: what
+/// `due` selects and `selection` can ask GitHub about.
+pub fn covers(repo_url: &str, git_ref: Option<&str>, commit_sha: Option<&str>) -> bool {
+    git_ref.is_none()
+        && commit_sha.is_some_and(|sha| !sha.is_empty())
+        && repo_url.to_ascii_lowercase().starts_with("https://")
+        && Host::from_url(repo_url) == Host::GitHub
+        && host::owner_and_name(repo_url).is_some()
 }
 
 async fn due(limit: usize) -> laravel::Result<Vec<u64>> {

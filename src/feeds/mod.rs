@@ -141,6 +141,11 @@ fn registered() -> Vec<Box<dyn Feed>> {
     ]
 }
 
+/// The registries a feed watches, as `library_packages.registry` names them.
+pub fn registries() -> Vec<&'static str> {
+    registered().iter().map(|feed| feed.name()).collect()
+}
+
 /// Pulls `feed` from its stored place, checks the default version of each library that released,
 /// and only then stores the new place, so a pull that fails is read again. A failure keeps the
 /// place and is counted for [`run_each`]'s backoff. A dry run pulls and matches, and writes nothing.
