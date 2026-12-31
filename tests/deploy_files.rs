@@ -48,7 +48,7 @@ fn self_host() -> &'static [(&'static str, Value)] {
             .args([
                 "compose",
                 "-p",
-                "context9-m5-check",
+                "context9-deploy-check",
                 "-f",
                 SELF_HOST,
                 "--env-file",

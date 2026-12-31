@@ -14,9 +14,10 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use laravel::time::ToSpan;
-use laravel::{db, queue, workflow};
+use laravel::{queue, workflow};
 use serde_json::json;
 use support::git::Repo;
+use support::queued_on;
 use support::{MIT, fake_embeddings};
 
 /// `count` sections of prose in one Markdown file, one snippet each.
@@ -273,12 +274,6 @@ fn database_queue() -> Application {
         .create()
 }
 
-async fn queued_on() -> laravel::Result<Vec<String>> {
-    db::query!("SELECT queue FROM jobs ORDER BY id")
-        .select_as::<String>()
-        .await
-}
-
 #[laravel::test(app = database_queue)]
 async fn on_demand_runs_use_their_own_queue(app: Application) -> laravel::Result<()> {
     let _http = client::fake()
@@ -441,7 +436,7 @@ fn on_demand() -> Application {
     app::testing::configure().with_env("ONDEMAND_ENABLED", "true").create()
 }
 
-/// Review ledger L10: an llms.txt has no licence to check and may be on any host.
+/// An llms.txt has no licence to check and may be on any host.
 #[laravel::test(app = on_demand)]
 async fn llmstxt_fallback_is_off_by_default(_app: Application) -> laravel::Result<()> {
     let http = client::fake()
@@ -464,7 +459,7 @@ async fn llmstxt_fallback_is_off_by_default(_app: Application) -> laravel::Resul
     Ok(())
 }
 
-/// Review ledger L8: a run past three stale windows read as "the indexer is not running" while
+/// A run past three stale windows read as "the indexer is not running" while
 /// its embedding was still saving batches.
 #[laravel::test]
 async fn a_long_run_is_not_reported_as_stopped(app: Application) -> laravel::Result<()> {
@@ -496,7 +491,7 @@ fn with_token() -> Application {
     app::testing::configure().with_env("GITHUB_TOKEN", "t").create()
 }
 
-/// Review ledger L9: the token path read GitHub's whole answer before checking its size.
+/// The token path read GitHub's whole answer before checking its size.
 #[laravel::test(app = with_token)]
 async fn github_api_body_over_1mb_is_refused_without_reading_it_all(_app: Application) -> laravel::Result<()> {
     let padding = format!("{}\n", " ".repeat(1023)).repeat(2048);

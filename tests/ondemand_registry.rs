@@ -1,7 +1,10 @@
+mod support;
+
 use app::ondemand::registry::{self, Registry};
 use laravel::http::client;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
+use support::remote_only;
 
 fn fixture(name: &str) -> Value {
     let path = format!("{}/tests/fixtures/registry/{name}.json", env!("CARGO_MANIFEST_DIR"));
@@ -10,12 +13,6 @@ fn fixture(name: &str) -> Value {
 
 fn parse(registry: Registry, body: &Value, name: &str) -> Option<registry::Found> {
     registry::parse(registry, &serde_json::to_vec(body).unwrap(), name)
-}
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
-        .create()
 }
 
 #[test]

@@ -102,7 +102,7 @@ async fn the_schedule_has_the_task(app: Application) {
         .assert_output_contains("workflow:recover");
 }
 
-/// Item 207: `workflow:recover` ran every five minutes and gave each run waiting its turn on a busy
+/// `workflow:recover` ran every five minutes and gave each run waiting its turn on a busy
 /// queue one more advance, 574 in three hours. It runs only once nothing waits on either index
 /// queue.
 #[laravel::test(app = database_queue)]

@@ -279,7 +279,7 @@ fn full_with_one_per_ip() -> Application {
     on(&[("ONDEMAND_MAX_PENDING", "0"), ("ONDEMAND_PER_IP_PER_HOUR", "1")])
 }
 
-/// The reviewer's L1 probe: with the pending cap reached, `query-docs` read as "no such library"
+/// With the pending cap reached, `query-docs` read as "no such library"
 /// and the lookup spent the network's one attempt, so the next was a 429.
 #[laravel::test(app = full_with_one_per_ip)]
 async fn a_full_queue_says_to_try_again_later(app: Application) -> laravel::Result<()> {

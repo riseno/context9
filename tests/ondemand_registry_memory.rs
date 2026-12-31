@@ -37,7 +37,7 @@ fn zeros(bytes: usize) -> String {
     format!("[{}0]", "0,".repeat(bytes / 2))
 }
 
-/// The reviewer's M4 probe: parsed into `serde_json::Value`, an answer of small values took about
+/// Parsed into `serde_json::Value`, an answer of small values took about
 /// 36 times its size (8 MiB became 300 MB). Only the fields read are kept now.
 #[laravel::test]
 async fn a_hostile_answer_costs_about_its_own_size(_app: Application) -> laravel::Result<()> {

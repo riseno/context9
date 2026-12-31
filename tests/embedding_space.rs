@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::git::Repo;
 use support::logs::Logs;
+use support::queued_on;
 use support::{fake_embeddings, fake_embeddings_of, seed_demo, stuck_server};
 
 // The migration names the app's config as `crate::config`, as it is compiled into the app.
@@ -245,12 +246,6 @@ async fn version(
         embedding_space: space.map(str::to_owned),
     })
     .await
-}
-
-async fn queued_on() -> laravel::Result<Vec<String>> {
-    db::query!("SELECT queue FROM jobs ORDER BY id")
-        .select_as::<String>()
-        .await
 }
 
 #[laravel::test(app = qwen_on_the_database_queue)]

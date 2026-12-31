@@ -1,3 +1,5 @@
+mod support;
+
 use std::time::{Duration, Instant};
 
 use app::models::{
@@ -13,6 +15,7 @@ use laravel::testing::prelude::*;
 use laravel::time::{Dates, ToSpan};
 use laravel::{db, process};
 use serde_json::{Value, json};
+use support::queued_on;
 
 /// On-demand on and runs queued on the database, as in production, so nothing a submission starts
 /// runs inside the request.
@@ -61,12 +64,6 @@ async fn submit(app: &Application, key: &str, repo_url: &str) -> TestResponse {
 
 fn rejected(reason: &str) -> Value {
     json!({ "error": "rejected", "message": reason })
-}
-
-async fn queued_on() -> laravel::Result<Vec<String>> {
-    db::query!("SELECT queue FROM jobs ORDER BY id")
-        .select_as::<String>()
-        .await
 }
 
 async fn libraries() -> laravel::Result<u64> {

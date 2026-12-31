@@ -7,6 +7,7 @@ use laravel::http::client::{self, FakeResponse};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use support::fake_embeddings;
+use support::remote_only;
 
 fn petstore() -> String {
     std::fs::read_to_string(format!(
@@ -109,12 +110,6 @@ async fn swagger_2_fails_the_run_with_a_clear_message(app: Application) -> larav
     let version = openapi_version("/openapi/api.test-swagger.json", "https://api.test/swagger.json").await?;
     assert_eq!(failure(&app, &version).await?, "only OpenAPI 3.x is supported");
     Ok(())
-}
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
-        .create()
 }
 
 #[laravel::test(app = remote_only)]

@@ -310,7 +310,7 @@ async fn unknown_is_remembered(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The re-review's R1: a GitHub API out of requests, or a registry that did not answer, says
+/// A GitHub API out of requests, or a registry that did not answer, says
 /// nothing about the name. The lookup is to be tried again soon and nothing is remembered, so the
 /// first one after the outage finds the library.
 #[laravel::test(app = enabled)]
@@ -434,7 +434,7 @@ async fn pending_cap(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The reviewer's M5 probe: a withdrawn library's other versions are left queued at generation
+/// A withdrawn library's other versions are left queued at generation
 /// 0, and they never run.
 fn three_pending() -> Application {
     on(&[("ONDEMAND_MAX_PENDING", "3")])
@@ -459,7 +459,7 @@ async fn withdrawn_versions_leave_the_pending_cap(_app: Application) -> laravel:
     Ok(())
 }
 
-/// The reviewer's M2 probe: a port in a registry's repository URL tied the GitHub ID
+/// A port in a registry's repository URL tied the GitHub ID
 /// `/acme/widget` to a URL that never clones.
 #[laravel::test(app = enabled)]
 async fn a_repository_url_with_a_port_is_refused(_app: Application) -> laravel::Result<()> {
@@ -573,7 +573,7 @@ async fn archived_private_huge_and_proprietary_repositories_are_rejected(_app: A
     Ok(())
 }
 
-/// The reviewer's H2 probe: GitHub's `size` is the whole history, and these clone at depth 1 in
+/// GitHub's `size` is the whole history, and these clone at depth 1 in
 /// 12 to 40 MB. The clone's own cap bounds them; GitHub's `NOASSERTION` (numpy) or no licence
 /// leaves the licence to the cloned file.
 #[laravel::test(app = enabled)]
@@ -606,7 +606,7 @@ async fn large_histories_and_unclassified_licences_are_cloned_to_look(_app: Appl
     Ok(())
 }
 
-/// The reviewer's H1 probe, on how a wrong answer stuck: a rejection was kept under the name for a
+/// A rejection was kept under the name for a
 /// week, and a served library owned its name for good. A name's answer is checked again after
 /// `ONDEMAND_NAME_TTL_HOURS`; a library ID's rejection stays for `ONDEMAND_REJECT_TTL_HOURS`.
 #[laravel::test(app = enabled)]
@@ -695,7 +695,7 @@ async fn a_disallowed_library_does_not_keep_its_name(_app: Application) -> larav
     Ok(())
 }
 
-/// The reviewer's L3 probe: a failed run due for a retry restarted without spending quota or
+/// A failed run due for a retry restarted without spending quota or
 /// checking the cap. A retry is a queued run like a new one.
 fn one_per_ip_retry_in_an_hour() -> Application {
     on(&[("ONDEMAND_PER_IP_PER_HOUR", "1"), ("ONDEMAND_RETRY_MINUTES", "60")])
@@ -918,7 +918,7 @@ async fn request_by_id_maps_to_github(_app: Application) -> laravel::Result<()> 
     Ok(())
 }
 
-/// The reviewer's H4 probe, first half: anyone could add any GitHub repository by its ID. An ID
+/// Anyone could add any GitHub repository by its ID. An ID
 /// needs the stars a search hit needs, and a GitHub API that does not answer adds nothing yet.
 #[laravel::test(app = enabled)]
 async fn an_id_needs_as_many_stars_as_a_search_hit(_app: Application) -> laravel::Result<()> {
@@ -1013,7 +1013,7 @@ async fn a_trusted_owner_skips_only_the_star_floor(_app: Application) -> laravel
     Ok(())
 }
 
-/// The re-review's R2: with the GitHub API out of requests, a trusted owner's repository was taken
+/// With the GitHub API out of requests, a trusted owner's repository was taken
 /// unchecked, so a free registry name or an ID could pin a name to a repository that does not
 /// exist. Whether it exists, is archived or has a licence is checked first, or tried again later.
 #[laravel::test(app = trusting_riseno)]

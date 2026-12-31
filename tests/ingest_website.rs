@@ -13,6 +13,7 @@ use laravel::http::client::{self, FakeResponse, HttpFake};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 use support::git::Repo;
+use support::remote_only;
 use support::{MIT, fake_embeddings};
 
 const ROBOTS: &str = "User-agent: *\nDisallow: /docs/private\n";
@@ -257,7 +258,7 @@ async fn robots_404_allows_all_and_the_default_sitemap_is_read(app: Application)
     Ok(())
 }
 
-/// Item 207: a crawl failed for good on one DNS error. A site that does not answer now may answer
+/// A crawl failed for good on one DNS error. A site that does not answer now may answer
 /// on the step's next try; only once the tries are spent does the crawl give up.
 #[laravel::test]
 async fn an_unavailable_robots_txt_is_tried_again(app: Application) -> laravel::Result<()> {
@@ -495,11 +496,7 @@ async fn query_context_answers_from_crawled_pages(app: Application) -> laravel::
     Ok(())
 }
 
-fn remote_only() -> Application {
-    capped("INGEST_ALLOW_LOCAL", "false")
-}
-
-/// The review's L7: a robots.txt that redirects to a private address is refused for good, like
+/// A robots.txt that redirects to a private address is refused for good, like
 /// any URL the crawl refuses, not tried again for hours.
 #[laravel::test(app = remote_only)]
 async fn a_robots_txt_redirected_to_a_private_address_is_refused(app: Application) -> laravel::Result<()> {

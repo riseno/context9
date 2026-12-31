@@ -20,7 +20,7 @@ fn allow_a() -> Application {
         .create()
 }
 
-/// Review ledger L4: a refusal was kept for a week whatever the operator changed meanwhile.
+/// A refusal was kept for a week whatever the operator changed meanwhile.
 #[laravel::test(app = allow_a)]
 async fn a_config_change_ends_a_remembered_rejection(_app: Application) -> laravel::Result<()> {
     let config = OnDemand::current();
@@ -98,7 +98,7 @@ async fn rejection_expires_after_24_hours(app: Application) -> laravel::Result<(
     Ok(())
 }
 
-/// Review ledger L13: the library a name resolves to was read by a copy of the resolver's SELECT.
+/// The library a name resolves to was read by a copy of the resolver's SELECT.
 #[laravel::test(app = enabled)]
 async fn served_result_and_resolve_share_one_select(_app: Application) -> laravel::Result<()> {
     let library = create!(Library::factory() {

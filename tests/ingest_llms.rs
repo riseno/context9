@@ -9,6 +9,7 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 use support::fake_embeddings;
+use support::remote_only;
 
 const LLMS: &str = "# Docs Test\n\n> Docs Test is a library for testing crawlers.\n\n## Docs\n\n- [A](/a.md): the first page\n- [B](https://docs.test/b.md): another page\n- [C](/c.md#usage): a third page\n- [Again](/a.md#again)\n- [Self](/llms.txt)\n";
 const A: &str = "# Alpha\n\nAlpha pages explain how the crawler reads linked Markdown files.\n";
@@ -297,10 +298,6 @@ async fn llms_full_txt_is_one_document(app: Application) -> laravel::Result<()> 
     assert_eq!(paths().await?, ["docs.test/llms-full.txt"]);
     assert!(Snippet::query().count().await? >= 2);
     Ok(())
-}
-
-fn remote_only() -> Application {
-    capped("INGEST_ALLOW_LOCAL", "false")
 }
 
 #[laravel::test(app = remote_only)]

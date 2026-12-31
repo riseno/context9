@@ -11,18 +11,13 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 use support::git::Repo;
+use support::remote_only;
 use support::{MIT, noise};
 
 fn json_body(value: serde_json::Value) -> FakeResponse {
     client::response()
         .header("content-type", "application/json")
         .body(value.to_string())
-}
-
-fn remote_only() -> Application {
-    app::testing::configure()
-        .with_env("INGEST_ALLOW_LOCAL", "false")
-        .create()
 }
 
 #[test]

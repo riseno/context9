@@ -4,10 +4,13 @@
 mod support;
 
 use app::config::ingest::Ingest;
+use app::ingest::register;
 use app::ingest::select::select_files;
+use app::ingest::source;
 use app::ingest::source::DocFile;
-use app::models::{Document, IndexRun, Library, LibraryVersion, Snippet};
+use app::models::{Document, IndexRun, Library, LibraryKind, LibraryVersion, Snippet};
 use app::workflows::IndexLibraryVersion;
+use context9_parser::Format;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
@@ -683,6 +686,43 @@ async fn files_in_unread_formats_are_counted_and_warned_about_past_five(app: App
     assert_eq!(
         run.stats.expect("stats")["skipped_formats"],
         json!({ "org": 2, "pod": 1, "textile": 2, "wiki": 1 })
+    );
+    Ok(())
+}
+
+/// A root `conf.py` naming `.txt` made every `.txt` of the repository reST. It now counts
+/// for `docs/`, `doc/` and a directory holding a root document (`manual/`).
+#[laravel::test]
+async fn a_root_conf_py_does_not_make_test_txt_files_rst(_app: Application) -> laravel::Result<()> {
+    let repo = Repo::new(&[
+        ("conf.py", "project = 'demo'\nsource_suffix = ['.rst', '.txt']\n"),
+        ("docs/index.txt", "Demo\n====\n\n.. toctree::\n\n   topics/db\n"),
+        (
+            "docs/topics/db.txt",
+            "Databases\n=========\n\nConnect with ``DATABASES``.\n",
+        ),
+        ("manual/contents.txt", "The manual, its first page.\n"),
+        ("tests/data/notes.txt", "plain notes a test reads\n"),
+    ]);
+    let name = format!("acme/demo-{}", laravel::str::ulid().to_string().to_lowercase());
+    let registered = register::register(LibraryKind::Git, &name, None, Some(&repo.url()))
+        .await
+        .expect("registered");
+
+    let fetch = source::fetch(&registered.library, &registered.version).await?;
+
+    let parsed: Vec<(&str, Format)> = fetch
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.format))
+        .collect();
+    assert_eq!(
+        parsed,
+        [
+            ("docs/index.txt", Format::Rst),
+            ("docs/topics/db.txt", Format::Rst),
+            ("manual/contents.txt", Format::Rst)
+        ]
     );
     Ok(())
 }

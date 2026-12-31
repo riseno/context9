@@ -113,7 +113,7 @@ async fn previous_versions_start_runs_for_new_config_versions(app: Application) 
     Ok(())
 }
 
-/// The reviewer's M1 probe: an on-demand repository's `previousVersions` queued up to nine runs,
+/// An on-demand repository's `previousVersions` queued up to nine runs,
 /// with no quota spent and no cap checked.
 #[laravel::test]
 async fn an_on_demand_library_indexes_its_default_branch_only(app: Application) -> laravel::Result<()> {

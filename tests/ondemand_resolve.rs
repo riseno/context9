@@ -129,10 +129,10 @@ async fn a_fuzzy_neighbour_does_not_suppress_the_lookup(app: Application) -> lar
     Ok(())
 }
 
-/// The review's M2: an operator library only titled like the name does not stop its lookup. The
-/// re-review's R3: it is the operator's and served, so it is listed before the library on its way,
-/// which has nothing to answer with yet; an on-demand library of that name the lookup resolved
-/// away from is not (`a_wrong_pick_does_not_own_its_name`).
+/// An operator library only titled like the name does not stop its lookup: it is
+/// the operator's and served, so it is listed before the library on its way,
+/// which has nothing to answer with
+/// yet; an on-demand library of that name the lookup resolved away from is not (`a_wrong_pick_does_not_own_its_name`).
 #[laravel::test(app = enabled)]
 async fn an_owner_title_does_not_stop_the_lookup(app: Application) -> laravel::Result<()> {
     served("/acme/gadget", "widget").await?;
@@ -310,7 +310,7 @@ async fn malformed_json_on_mcp_still_gives_a_parse_error(app: Application) -> la
     Ok(())
 }
 
-/// The reviewer's H4 probe: an ID lookup registered `/evil/anything`, whose `context9.json` says
+/// An ID lookup registered `/evil/anything`, whose `context9.json` says
 /// `projectTitle: "Django"`, and it then ranked above the operator's `/django/django`.
 #[laravel::test(app = enabled)]
 async fn an_id_lookup_cannot_claim_a_popular_name(app: Application) -> laravel::Result<()> {
@@ -368,7 +368,7 @@ async fn an_id_lookup_cannot_claim_a_popular_name(app: Application) -> laravel::
     Ok(())
 }
 
-/// The reviewer's H1 probe, end to end: `requests` once indexed `unshiftio/requests`, which then
+/// `requests` once indexed `unshiftio/requests`, which then
 /// answered the name for good. A served on-demand library is no exact match that stops a lookup,
 /// and the lookup now finds PyPI's repository.
 #[laravel::test(app = enabled)]
@@ -402,9 +402,8 @@ async fn a_wrong_pick_does_not_own_its_name(_app: Application) -> laravel::Resul
     Ok(())
 }
 
-/// Item 207: with the quota spent, `laravel-gcp` was answered by `/riseno/laravel-aws`, which only
-/// shares its prefix, instead of the limited text. A library the name is still answers it (the
-/// reviewer's L2 probe).
+/// With the quota spent, `laravel-gcp` was answered by `/riseno/laravel-aws`, which only
+/// shares its prefix, instead of the limited text. A library the name is still answers it.
 #[laravel::test(app = one_per_ip)]
 async fn a_throttled_lookup_is_not_answered_by_a_near_name(app: Application) -> laravel::Result<()> {
     for name in ["laravel-aws", "laravel-azure"] {
