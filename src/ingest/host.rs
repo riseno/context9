@@ -235,6 +235,11 @@ async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
         .map_err(|_| laravel::Error::msg(format!("request timed out after {} seconds", timeout.as_secs())))?
 }
 
+/// GitHub wants to be left alone.
+#[derive(Debug, thiserror::Error)]
+#[error("GitHub's rate limit refused the request: {0}")]
+pub struct RateLimited(pub String);
+
 /// The answer of GitHub's GraphQL API, `errors` and all: a repository it cannot read is null
 /// beside the others' data. The token rules of [`github_api`], but it answers nobody without one.
 pub async fn github_graphql(query: &str) -> laravel::Result<Value> {
@@ -253,8 +258,11 @@ pub async fn github_graphql(query: &str) -> laravel::Result<Value> {
             .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
             .stream()
             .await?;
-        note_remaining(&response).await;
+        // Its points are not the REST calls the operator's figure counts, so they are not noted.
         let status = response.status().as_u16();
+        if matches!(status, 403 | 429) {
+            return Err(RateLimited(format!("status {status}")).into());
+        }
         if status >= 300 {
             return Err(laravel::Error::msg(format!("request failed with status {status}")));
         }

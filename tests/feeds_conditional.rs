@@ -31,8 +31,8 @@ async fn store(states: &[FeedState]) -> laravel::Result<()> {
         let (cursor, etag) = (cursor.as_deref(), etag.as_deref());
         db::query!(
             "INSERT INTO feed_cursors (feed, cursor, etag, failures, updated_at)
-             VALUES ({feed}, {cursor}, {etag}, 0, now())
-             ON CONFLICT (feed) DO UPDATE SET cursor = excluded.cursor, etag = excluded.etag, updated_at = now()"
+             VALUES ({feed}, {cursor}, {etag}, 0, now() - interval '1 day')
+             ON CONFLICT (feed) DO UPDATE SET cursor = excluded.cursor, etag = excluded.etag, updated_at = excluded.updated_at"
         )
         .insert()
         .await?;
@@ -310,6 +310,31 @@ async fn a_name_too_long_for_its_feed_row_is_not_asked_about(_app: Application) 
     let pulled = pull(Conditional::CRATES, LIMITS).await?;
 
     assert_eq!(pulled.states, [state("crates:good", Some("1.0.0"), None)]);
+    assert!(pulled.caught_up);
+    http.assert_sent_count(1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_package_asked_in_the_last_20_hours_is_not_asked_again(_app: Application) -> laravel::Result<()> {
+    follow("crates", &["aaaa", "bbbb"]).await?;
+    store(&[
+        state("crates:aaaa", Some("0.1.0"), None),
+        state("crates:bbbb", Some("0.1.0"), None),
+    ])
+    .await?;
+    db::query!("UPDATE feed_cursors SET updated_at = now() - interval '19 hours' WHERE feed = 'crates:aaaa'")
+        .update()
+        .await?;
+    db::query!("UPDATE feed_cursors SET updated_at = now() - interval '21 hours' WHERE feed = 'crates:bbbb'")
+        .update()
+        .await?;
+    let body = index("1.0.0");
+    let http = client::fake().with("index.crates.io/*", body.as_str());
+
+    let pulled = pull(Conditional::CRATES, LIMITS).await?;
+
+    assert_eq!(pulled.states, [state("crates:bbbb", Some("1.0.0"), None)]);
     assert!(pulled.caught_up);
     http.assert_sent_count(1);
     Ok(())

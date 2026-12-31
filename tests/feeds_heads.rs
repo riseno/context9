@@ -4,6 +4,8 @@ use app::catalogue::counters;
 use app::feeds::heads::{self, ScanRun};
 use app::ingest::git;
 use app::models::{Library, LibraryState, LibraryVersion, Takedown, VersionState};
+use app::observability::ops;
+use laravel::db;
 use laravel::http::client::{self, HttpFake, Request};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -143,7 +145,7 @@ async fn a_docs_tree_change_starts_one_run_and_a_replay_starts_none(_app: Applic
         scanned_at: None::<Timestamp>
     })
     .await?;
-    heads::scan(10, false).await?;
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 0));
 
     assert_eq!(counted("refresh_run").await?, 1);
     Ok(())
@@ -270,10 +272,14 @@ async fn a_not_found_repository_is_left_alone(_app: Application) -> laravel::Res
 #[laravel::test(app = with_token)]
 async fn a_refused_call_marks_nothing(_app: Application) -> laravel::Result<()> {
     let version = indexed("demo", Some("aaa")).await?;
-    let _http = answering(json!({ "errors": [{ "type": "RATE_LIMITED", "message": "slow down" }] }));
+    for number in 0..50 {
+        indexed(&format!("lib{number}"), Some("aaa")).await?;
+    }
+    let http = answering(json!({ "errors": [{ "type": "RATE_LIMITED", "message": "slow down" }] }));
 
-    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 0, 0));
+    assert_eq!(heads::scan(100, false).await?, scanned(50, 1, 0, 0));
 
+    http.assert_sent_count(1);
     assert_eq!(fresh(&version).await?.scanned_at, None);
     Ok(())
 }
@@ -351,5 +357,123 @@ async fn without_a_token_it_does_nothing_and_says_so(_app: Application) -> larav
     http.assert_nothing_sent();
     assert_eq!(fresh(&version).await?.scanned_at, None);
     assert!(logs.text().contains("GITHUB_TOKEN"), "{}", logs.text());
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn a_403_or_429_ends_the_scan(_app: Application) -> laravel::Result<()> {
+    let version = indexed("demo", Some("aaa")).await?;
+    for number in 0..50 {
+        indexed(&format!("lib{number}"), Some("aaa")).await?;
+    }
+    for status in [403, 429] {
+        let http = client::fake().with("api.github.com/graphql", status);
+        assert_eq!(heads::scan(100, false).await?, scanned(50, 1, 0, 0));
+        http.assert_sent_count(1);
+    }
+    assert_eq!(fresh(&version).await?.scanned_at, None);
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn a_batch_that_fails_goes_to_the_back_of_the_queue(_app: Application) -> laravel::Result<()> {
+    let version = indexed("demo", Some("aaa")).await?;
+    for number in 0..50 {
+        indexed(&format!("lib{number}"), Some("aaa")).await?;
+    }
+    let http = client::fake().with("api.github.com/graphql", 502);
+
+    assert_eq!(heads::scan(100, false).await?, scanned(51, 2, 0, 0));
+
+    http.assert_sent_count(2);
+    assert!(fresh(&version).await?.scanned_at.is_some());
+    assert_eq!(heads::scan(100, false).await?, scanned(0, 0, 0, 0));
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn a_batch_with_nothing_to_ask_is_marked_without_a_call(_app: Application) -> laravel::Result<()> {
+    let version = indexed("demo", Some("aaa")).await?;
+    let mut library = Library::find_or_fail(version.library_id).await?;
+    update!(library {
+        repo_url: "https://github.com/acme/demo/tree/main"
+    })
+    .await?;
+    let http = client::fake();
+
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 0, 0, 0));
+
+    http.assert_nothing_sent();
+    assert!(fresh(&version).await?.scanned_at.is_some());
+    Ok(())
+}
+
+/// A root tree without a documentation directory, whose digest is the tree's own id.
+fn undocumented(root: &str) -> Value {
+    json!({ "oid": root, "entries": [{ "name": "src", "type": "tree", "oid": root }] })
+}
+
+async fn checked_hours_ago(version: &LibraryVersion, hours: i64) -> laravel::Result<()> {
+    let mut version = fresh(version).await?;
+    update!(version {
+        checked_at: Some(laravel::now().minus(hours.hours()).timestamp()),
+        scanned_at: None::<Timestamp>
+    })
+    .await?;
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn without_a_docs_directory_a_run_waits_for_the_tier_interval(_app: Application) -> laravel::Result<()> {
+    let version = indexed("demo", Some("root1")).await?;
+    checked_hours_ago(&version, 167).await?;
+    let _http = answering_one(repository(HEAD, undocumented("root2")));
+
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 0));
+    let waiting = fresh(&version).await?;
+    assert_eq!(waiting.docs_oid.as_deref(), Some("root1"));
+    assert!(waiting.scanned_at.is_some());
+    assert_eq!(counted("refresh_run").await?, 0);
+
+    checked_hours_ago(&version, 168).await?;
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 1));
+    let started = fresh(&version).await?.checked_at.expect("checked");
+    assert!(started > laravel::now().minus(1.hours()).timestamp());
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn without_a_docs_directory_a_queried_library_is_due_sooner(_app: Application) -> laravel::Result<()> {
+    let version = indexed("demo", None).await?;
+    checked_hours_ago(&version, 7).await?;
+    let mut answer = repository(HEAD, undocumented("root2"));
+    answer["baseline"] = json!({ "tree": undocumented("root1") });
+    let _http = answering_one(answer);
+
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 0));
+    assert_eq!(fresh(&version).await?.docs_oid, None);
+
+    let (id, today) = (version.library_id, laravel::time::today());
+    db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({id}, {today}, 100)")
+        .insert()
+        .await?;
+    checked_hours_ago(&version, 7).await?;
+    assert_eq!(heads::scan(10, false).await?, scanned(1, 1, 1, 1));
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn graphql_points_do_not_overwrite_the_rest_figure(_app: Application) -> laravel::Result<()> {
+    indexed("demo", Some("aaa")).await?;
+    let _http = client::fake().with("api.github.com/graphql", |_: &Request| {
+        client::response()
+            .header("x-ratelimit-remaining", "12")
+            .body(r#"{ "data": {} }"#)
+    });
+    ops::note_github_remaining(4000, None).await;
+
+    heads::scan(10, false).await?;
+
+    assert_eq!(ops::snapshot().await?.github_remaining, Some(4000));
     Ok(())
 }

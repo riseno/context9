@@ -118,10 +118,10 @@ pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> 
                     Checked::Failed
                 }
                 Ok((sha, _)) if version.commit_sha.as_deref() == Some(sha.as_str()) => Checked::Unchanged,
-                Ok(_) => start(version.id, library, false).await?,
+                Ok(_) => start(version.id, library, false).await.map(|_| Checked::Started)?,
             }
         }
-        _ => start(version.id, library, force).await?,
+        _ => start(version.id, library, force).await.map(|_| Checked::Started)?,
     };
     let mut version = LibraryVersion::find_or_fail(version.id).await?;
     let failures = match checked {
@@ -150,15 +150,17 @@ pub async fn check_versions(
     Ok(summary)
 }
 
-pub(crate) async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Result<Checked> {
+/// Whether a run was started; `false` when one is already live.
+pub(crate) async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Result<bool> {
     let run = match force {
         true => IndexLibraryVersion::forced(version_id),
         false => IndexLibraryVersion::new(version_id),
     };
-    if !matches!(run.start_once(library.origin).await?, Started::Existing(_)) {
+    let started = !matches!(run.start_once(library.origin).await?, Started::Existing(_));
+    if started {
         counters::count(Counter::RefreshRun, 1).await;
     }
-    Ok(Checked::Started)
+    Ok(started)
 }
 
 /// Checks the due versions of active libraries no takedown covers (finalized, or in error),

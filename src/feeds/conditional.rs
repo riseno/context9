@@ -1,17 +1,21 @@
 //! crates.io and Maven Central name no stream of changes, so the packages some library ships are
-//! asked about one by one, the longest unasked first, each with the etag of its last answer. Each
-//! has its own `feed_cursors` row, whose cursor is the newest version seen.
+//! asked about one by one, the longest unasked first and none within [`FRESH_HOURS`], each with the
+//! etag of its last answer. Each has its own `feed_cursors` row, whose cursor is the newest version
+//! seen.
 
 use std::time::Instant;
 
 use async_trait::async_trait;
 use laravel::db;
 use laravel::http::client;
+use laravel::time::{Dates, ToSpan};
 use serde::Deserialize;
 
 use super::{Feed, FeedState, Limits, Pulled, Release, fetch};
 use crate::ingest::net;
 
+/// Short of a day, so that a package is asked about daily, not by every pull.
+const FRESH_HOURS: i64 = 20;
 /// One package's share of a pull, so that one that hangs leaves time for the rest.
 const REQUEST_SECONDS: u64 = 30;
 /// Failures in a row that end a pull: the registry is down.
@@ -55,12 +59,14 @@ impl Feed for Conditional {
         let started = Instant::now();
         let out_of_time = || started.elapsed().as_secs() >= limits.max_seconds;
         let registry = self.name();
+        let stale = laravel::now().minus(FRESH_HOURS.hours()).timestamp();
         // `feed_cursors.feed` holds 255 characters: a longer name has no place to keep its answer.
         let packages = db::query!(
             "SELECT p.name, c.cursor, c.etag
              FROM (SELECT DISTINCT name FROM library_packages
                    WHERE registry = {registry} AND char_length({registry} || ':' || name) <= 255) p
              LEFT JOIN feed_cursors c ON c.feed = {registry} || ':' || p.name
+             WHERE c.updated_at IS NULL OR c.updated_at <= {stale}
              ORDER BY c.updated_at ASC NULLS FIRST, p.name"
         )
         .select()

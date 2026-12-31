@@ -1,15 +1,20 @@
 //! The daily head scan: one GraphQL call per [`BATCH`] GitHub libraries reads each default
 //! branch's head and documentation tree, and a run starts only where the documentation moved.
+//! Without a documentation directory every commit moves it, so such a library also waits for its
+//! tier's interval.
 
 use laravel::db;
 use laravel::model::update;
+use laravel::task;
+use laravel::time::{Dates, ToSpan};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::config::ondemand::OnDemand;
-use crate::ingest::host::{self, Host};
+use crate::config::refresh::Refresh;
+use crate::ingest::host::{self, Host, RateLimited};
 use crate::ingest::{git, refresh};
-use crate::models::{Library, LibraryVersion};
+use crate::models::{Library, LibraryKind, LibraryVersion};
 
 const BATCH: usize = 50;
 /// Short of a day, so that a daily scan takes every library however long the last one ran.
@@ -26,25 +31,57 @@ pub struct ScanRun {
 
 /// Scans up to `limit` GitHub libraries' default versions not scanned in [`FRESH_HOURS`] (doubled
 /// for each failure in a row, as `refresh::interval` does), the longest unscanned first. A version
-/// pinned to a ref is left to `refresh::run_due`. A call that fails is reported, and its libraries
-/// stay at the head of the queue. A dry run asks GitHub, and writes and starts nothing.
+/// pinned to a ref is left to `refresh::run_due`. A rate limit ends the scan; a call that fails
+/// otherwise is reported and its libraries go to the back of the queue, so that they block no
+/// other. A dry run asks GitHub, and writes and starts nothing.
 pub async fn scan(limit: usize, dry_run: bool) -> laravel::Result<ScanRun> {
     let mut run = ScanRun::default();
     if OnDemand::current().github_token.is_empty() {
         tracing::warn!("the GitHub head scan did nothing: GITHUB_TOKEN is not set");
         return Ok(run);
     }
-    for ids in due(limit).await?.chunks(BATCH) {
-        let mut batch = Vec::with_capacity(ids.len());
-        for &id in ids {
+    for due in due(limit).await?.chunks(BATCH) {
+        let mut batch = Vec::with_capacity(due.len());
+        for &(id, queries) in due {
             let version = LibraryVersion::find_or_fail(id).await?;
             let library = Library::find_or_fail(version.library_id).await?;
-            batch.push((version, library));
+            batch.push((version, library, queries));
         }
         run.libraries += batch.len() as u64;
-        run.calls += 1;
-        if let Err(error) = scan_batch(&mut batch, dry_run, &mut run).await {
-            laravel::report(error);
+        let selections: Vec<String> = batch
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (version, library, _))| selection(&format!("r{index}"), version, library))
+            .collect();
+        let mut answer = None;
+        if !selections.is_empty() {
+            if run.calls > 0 {
+                task::sleep(host::SURVEY_PAUSE).await;
+            }
+            run.calls += 1;
+            match ask(&selections).await {
+                Ok(answered) => answer = Some(answered),
+                Err(error) => {
+                    let limited = error.is::<RateLimited>();
+                    laravel::report(error);
+                    if limited {
+                        break;
+                    }
+                }
+            }
+        }
+        match answer {
+            Some(answer) => {
+                if let Err(error) = apply(&mut batch, &answer, dry_run, &mut run).await {
+                    laravel::report(error);
+                }
+            }
+            None if !dry_run => {
+                for (version, ..) in &batch {
+                    mark(version.id, None).await?;
+                }
+            }
+            None => {}
         }
     }
     Ok(run)
@@ -60,11 +97,16 @@ pub fn covers(repo_url: &str, git_ref: Option<&str>, commit_sha: Option<&str>) -
         && host::owner_and_name(repo_url).is_some()
 }
 
-async fn due(limit: usize) -> laravel::Result<Vec<u64>> {
+/// Each version's id, and its library's queries of the last 30 days.
+async fn due(limit: usize) -> laravel::Result<Vec<(u64, i64)>> {
+    let since = laravel::now().minus(30.days()).date();
     let now = laravel::now().timestamp();
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = db::query!(
-        "SELECT v.id FROM library_versions v JOIN libraries l ON l.id = v.library_id
+        "SELECT v.id,
+                (SELECT COALESCE(SUM(q.queries), 0)::bigint FROM query_stats q
+                 WHERE q.library_id = l.id AND q.day > {since}) AS queries
+         FROM library_versions v JOIN libraries l ON l.id = v.library_id
          WHERE v.is_default AND v.git_ref IS NULL AND v.commit_sha <> ''
            AND v.state IN ('finalized', 'error') AND l.state = 'active' AND l.kind = 'git'
            AND l.repo_url ~* '^https://(www[.])?github[.]com/'
@@ -77,7 +119,9 @@ async fn due(limit: usize) -> laravel::Result<Vec<u64>> {
     )
     .select()
     .await?;
-    rows.iter().map(|row| row.try_get("id")).collect()
+    rows.iter()
+        .map(|row| Ok((row.try_get("id")?, row.try_get("queries")?)))
+        .collect()
 }
 
 /// One repository's part of the query. A version that records no documentation id also reads the
@@ -123,23 +167,30 @@ fn root_digest(commit: &Value) -> Option<String> {
     Some(git::docs_digest(tree["oid"].as_str()?, entries))
 }
 
-async fn scan_batch(batch: &mut [(LibraryVersion, Library)], dry_run: bool, run: &mut ScanRun) -> laravel::Result<()> {
-    let selections: Vec<String> = batch
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (version, library))| selection(&format!("r{index}"), version, library))
-        .collect();
+async fn ask(selections: &[String]) -> laravel::Result<Value> {
     let answer = host::github_graphql(&format!("query {{ {} }}", selections.join(" "))).await?;
     let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let message = errors.first().and_then(|error| error["message"].as_str());
+    let message = message.unwrap_or("no reason given");
+    if errors.iter().any(|error| error["type"] == "RATE_LIMITED") {
+        return Err(RateLimited(message.to_owned()).into());
+    }
     if !answer["data"].is_object() {
-        let message = errors.first().and_then(|error| error["message"].as_str());
         return Err(laravel::Error::msg(format!(
-            "GitHub's GraphQL API answered no data: {}",
-            message.unwrap_or("no reason given")
+            "GitHub's GraphQL API answered no data: {message}"
         )));
     }
+    Ok(answer)
+}
 
-    for (index, (version, library)) in batch.iter_mut().enumerate() {
+async fn apply(
+    batch: &mut [(LibraryVersion, Library, i64)],
+    answer: &Value,
+    dry_run: bool,
+    run: &mut ScanRun,
+) -> laravel::Result<()> {
+    let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    for (index, (version, library, queries)) in batch.iter_mut().enumerate() {
         let alias = format!("r{index}");
         // Anything GitHub could not read in full (not found among them) says nothing of the docs.
         let repository = match errors.iter().any(|error| error["path"][0] == alias.as_str()) {
@@ -160,9 +211,9 @@ async fn scan_batch(batch: &mut [(LibraryVersion, Library)], dry_run: bool, run:
             served.docs_oid = served.docs_oid.or(baseline);
             if refresh::docs_moved(&served, head, docs.as_deref()) {
                 run.moved += 1;
-                if !dry_run {
-                    refresh::start(version.id, library, false).await?;
-                    run.started += 1;
+                let undocumented = version.docs_folder.is_none() && docs.as_deref() == target["tree"]["oid"].as_str();
+                if !dry_run && (!undocumented || tier_due(version, *queries)) {
+                    run.started += u64::from(refresh::start(version.id, library, false).await?);
                     update!(version {
                         checked_at: laravel::now()
                     })
@@ -177,6 +228,19 @@ async fn scan_batch(batch: &mut [(LibraryVersion, Library)], dry_run: bool, run:
         }
     }
     Ok(())
+}
+
+/// Whether `refresh::run_due` would check the default version by now, had it no safety net.
+fn tier_due(version: &LibraryVersion, queries: i64) -> bool {
+    let config = Refresh::current();
+    let interval = refresh::interval(
+        refresh::tier(queries, &config),
+        true,
+        LibraryKind::Git,
+        version.check_failures,
+        &config,
+    );
+    refresh::is_due(version.checked_at, laravel::now().timestamp(), interval)
 }
 
 /// `commit_sha` is left at the indexed commit, so that `refresh::run_due`'s check still sees

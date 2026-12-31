@@ -68,6 +68,8 @@ fn the_digest_covers_only_documentation_when_there_is_a_docs_directory() {
         ("tree", "Docs", "d1"),
         ("blob", "context7.json", "c1"),
         ("blob", "Cargo.toml", "m1"),
+        ("blob", "requirements.txt", "q1"),
+        ("blob", "CMakeLists.txt", "k1"),
         ("tree", "src", "s1"),
     ];
     let digest = |root: &str, entries: &[(&str, &str, &str)]| {
@@ -84,6 +86,8 @@ fn the_digest_covers_only_documentation_when_there_is_a_docs_directory() {
     assert_eq!(digest("root1", &reversed), first);
     assert_eq!(with("Cargo.toml", "m2"), first);
     assert_eq!(with("src", "s2"), first);
+    assert_eq!(with("requirements.txt", "q2"), first);
+    assert_eq!(with("CMakeLists.txt", "k2"), first);
     assert_ne!(with("README.md", "r2"), first);
     assert_ne!(with("Docs", "d2"), first);
     assert_ne!(with("context7.json", "c2"), first);
@@ -160,5 +164,18 @@ async fn a_withdrawn_version_forgets_its_docs_oid(app: Application) -> laravel::
 
     let version = LibraryVersion::find_or_fail(version.id).await?;
     assert_eq!((version.commit_sha, version.docs_oid), (None, None));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_docs_folder_removed_upstream_reports_no_documentation(app: Application) -> laravel::Result<()> {
+    let _http = fake_embeddings();
+    let repo = docs_repo();
+    let version = version_of(&repo.url(), Some("gone")).await?;
+
+    app.workflow(IndexLibraryVersion::new(version.id)).await.assert_failed();
+
+    let version = LibraryVersion::find_or_fail(version.id).await?;
+    assert_eq!(version.error.as_deref(), Some("no documentation files found"));
     Ok(())
 }

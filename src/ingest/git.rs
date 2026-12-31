@@ -75,7 +75,8 @@ pub async fn fetch_git(library: &Library, version: &LibraryVersion) -> laravel::
         .and_then(|stored| serde_json::from_value(stored).ok())
         .unwrap_or_default();
     let mut checkout = clone_docs(&library.repo_url, version.git_ref.as_deref(), &last_good).await?;
-    checkout.docs_oid = Some(docs_oid(&checkout.dir, version.docs_folder.as_deref()).await?);
+    // A docs folder removed upstream has no id, and reads as a checkout without documentation.
+    checkout.docs_oid = docs_oid(&checkout.dir, version.docs_folder.as_deref()).await.ok();
     let (loaded, config_warnings) = repo_config::load(&checkout.dir, &checkout.left_out_config);
     let config = loaded.unwrap_or(last_good);
     let (mut filter, filter_warnings) = DocFilter::new(&config);
@@ -137,8 +138,8 @@ pub fn docs_digest<'a>(root_oid: &str, entries: impl IntoIterator<Item = (&'a st
                 directory
             }
             "blob" => {
-                Format::from_path(name).is_some()
-                    || name.to_ascii_lowercase().ends_with(".txt")
+                // Any `.txt` may be reStructuredText, bar those that never are documentation.
+                Format::from_path_in(name, &[String::new()]).is_some()
                     || is_root_readme(name)
                     || repo_config::FILES.contains(&name)
             }

@@ -345,7 +345,8 @@ async fn catalogue(feeds: bool) -> laravel::Result<()> {
 
 /// Each feed has a place to read from.
 async fn cursors() -> laravel::Result<()> {
-    let now = laravel::now().timestamp();
+    // Each package was last asked a day ago.
+    let now = laravel::now().minus(1.days()).timestamp();
     let mut rows: Vec<(String, &str)> = [
         ("npm", "1"),
         ("pypi", "1"),
@@ -519,7 +520,8 @@ async fn simulated_catalogue_cuts_remote_checks_fivefold(app: Application) -> la
     assert!(after.remote * 5 <= before.remote, "{before:?} {after:?}");
     // Runs are not cut fivefold, and cannot be: at most 90 libraries move in the day, and the 20
     // whose docs change must each run. The feeds also find every release the same day, those
-    // that changed code alone included; such a run ends at the documentation gate.
+    // that changed code alone included, and such a run is a full run: only the head scan gates on
+    // documentation.
     assert_eq!(
         (before, after),
         (
