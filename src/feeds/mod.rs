@@ -3,6 +3,7 @@
 
 pub mod conditional;
 pub mod golang;
+pub mod heads;
 pub mod npm;
 pub mod packagist;
 pub mod pypi;

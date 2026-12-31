@@ -14,6 +14,8 @@ use crate::ingest::{license, net};
 use crate::observability::ops;
 
 const MAX_BYTES: u64 = 1_000_000;
+/// A batch of repositories' root trees runs to about a megabyte.
+const GRAPHQL_MAX_BYTES: u64 = 8_000_000;
 /// Between the calls of a survey of many repositories.
 pub const SURVEY_PAUSE: Duration = Duration::from_millis(300);
 
@@ -212,14 +214,8 @@ async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
             .stream()
             .await?;
         // The search API has a limit of its own, of 30 a minute.
-        if ask == Ask::Serve
-            && response.header("x-ratelimit-resource") == Some("core")
-            && let Some(left) = response
-                .header("x-ratelimit-remaining")
-                .and_then(|left| left.parse().ok())
-        {
-            let resets_at = response.header("x-ratelimit-reset").and_then(|at| at.parse().ok());
-            ops::note_github_remaining(left, resets_at).await;
+        if ask == Ask::Serve && response.header("x-ratelimit-resource") == Some("core") {
+            note_remaining(&response).await;
         }
         match response.status().as_u16() {
             404 => Ok(Answer::Found(None)),
@@ -239,8 +235,51 @@ async fn github_request(url: &str, ask: Ask) -> laravel::Result<Answer> {
         .map_err(|_| laravel::Error::msg(format!("request timed out after {} seconds", timeout.as_secs())))?
 }
 
+/// The answer of GitHub's GraphQL API, `errors` and all: a repository it cannot read is null
+/// beside the others' data. The token rules of [`github_api`], but it answers nobody without one.
+pub async fn github_graphql(query: &str) -> laravel::Result<Value> {
+    let token = OnDemand::current().github_token;
+    if token.is_empty() {
+        return Err(laravel::Error::msg("GitHub's GraphQL API needs GITHUB_TOKEN"));
+    }
+    counters::count(Counter::GithubGraphql, 1).await;
+    let timeout = Duration::from_secs(Ingest::current().http_timeout_seconds);
+    let answer = async {
+        let response = client::post("https://api.github.com/graphql")
+            .json(serde_json::json!({ "query": query }))
+            .token(&token)
+            .user_agent(net::USER_AGENT)
+            .timeout(timeout)
+            .configure_transport(|transport| transport.redirect(reqwest::redirect::Policy::none()))
+            .stream()
+            .await?;
+        note_remaining(&response).await;
+        let status = response.status().as_u16();
+        if status >= 300 {
+            return Err(laravel::Error::msg(format!("request failed with status {status}")));
+        }
+        Ok(serde_json::from_slice(
+            &net::body_within(response, GRAPHQL_MAX_BYTES).await?,
+        )?)
+    };
+    task::timeout(timeout, answer)
+        .await
+        .map_err(|_| laravel::Error::msg(format!("request timed out after {} seconds", timeout.as_secs())))?
+}
+
+/// Keeps GitHub's count of the calls the token has left, for the operator.
+async fn note_remaining(response: &client::StreamedResponse) {
+    if let Some(left) = response
+        .header("x-ratelimit-remaining")
+        .and_then(|left| left.parse().ok())
+    {
+        let resets_at = response.header("x-ratelimit-reset").and_then(|at| at.parse().ok());
+        ops::note_github_remaining(left, resets_at).await;
+    }
+}
+
 /// The repository's owner and name, when they are plain enough to put in an API path.
-fn owner_and_name(repo_url: &str) -> Option<(String, String)> {
+pub(crate) fn owner_and_name(repo_url: &str) -> Option<(String, String)> {
     let url = Url::parse(repo_url).ok()?;
     let segments: Vec<&str> = url.path_segments()?.filter(|segment| !segment.is_empty()).collect();
     let [owner, name] = segments[..] else {

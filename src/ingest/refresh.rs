@@ -147,7 +147,7 @@ pub async fn check_versions(
     Ok(summary)
 }
 
-async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Result<Checked> {
+pub(crate) async fn start(version_id: u64, library: &Library, force: bool) -> laravel::Result<Checked> {
     let run = match force {
         true => IndexLibraryVersion::forced(version_id),
         false => IndexLibraryVersion::new(version_id),
