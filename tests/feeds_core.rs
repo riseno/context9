@@ -257,6 +257,36 @@ async fn package_in_two_libraries_checks_each_once(_app: Application) -> laravel
 }
 
 #[laravel::test(app = feeds_on)]
+async fn a_pull_checks_each_library_once(_app: Application) -> laravel::Result<()> {
+    let (one, _) = library("/acme/one", LibraryKind::Website, "one").await?;
+    packages::record(one.id, "npm", "two").await?;
+    let releases = [("one", "1.0.0"), ("one", "2.0.0"), ("two", "1.0.0")];
+    let feed = fake("npm", Some(pulled(&releases)));
+
+    assert_eq!(feeds::run_feed(&feed, false).await?, run(3, 3, 1, 1));
+
+    assert_eq!(
+        seen_versions().await?,
+        [Some("2.0.0".to_owned()), Some("1.0.0".to_owned())]
+    );
+    assert_eq!(counted("feed_event").await?, 3);
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn a_failed_check_is_not_repeated_and_leaves_every_release_unseen(_app: Application) -> laravel::Result<()> {
+    let (gone, _) = library("/acme/gone", LibraryKind::Git, "gone").await?;
+    packages::record(gone.id, "npm", "gone-too").await?;
+    let feed = fake("npm", Some(pulled(&[("gone", "1.0.0"), ("gone-too", "1.0.0")])));
+
+    assert_eq!(feeds::run_feed(&feed, false).await?, run(2, 2, 1, 0));
+
+    assert_eq!(seen_versions().await?, [None, None]);
+    assert_eq!(checked_at().await?, [None]);
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
 async fn one_feed_failing_does_not_stop_the_others_and_backs_off(app: Application) -> laravel::Result<()> {
     library("/acme/one", LibraryKind::Website, "one").await?;
     let down = fake("pypi", None);

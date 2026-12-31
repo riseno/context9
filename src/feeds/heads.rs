@@ -59,7 +59,7 @@ pub async fn scan(limit: usize, dry_run: bool) -> laravel::Result<ScanRun> {
                 task::sleep(host::SURVEY_PAUSE).await;
             }
             run.calls += 1;
-            match ask(&selections).await {
+            match ask(&selections, dry_run).await {
                 Ok(answered) => answer = Some(answered),
                 Err(error) => {
                     let limited = error.is::<RateLimited>();
@@ -167,8 +167,9 @@ fn root_digest(commit: &Value) -> Option<String> {
     Some(git::docs_digest(tree["oid"].as_str()?, entries))
 }
 
-pub(crate) async fn ask(selections: &[String]) -> laravel::Result<Value> {
-    let answer = host::github_graphql(&format!("query {{ {} }}", selections.join(" "))).await?;
+pub(crate) async fn ask(selections: &[String], dry_run: bool) -> laravel::Result<Value> {
+    let query = format!("query {{ {} }}", selections.join(" "));
+    let answer = host::github_graphql(&query, dry_run).await?;
     let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
     let message = errors.first().and_then(|error| error["message"].as_str());
     let message = message.unwrap_or("no reason given");

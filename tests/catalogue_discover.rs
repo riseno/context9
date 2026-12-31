@@ -1,5 +1,6 @@
 mod support;
 
+use app::catalogue::counters;
 use app::ingest::register;
 use app::models::{Candidate, CandidateStatus, FeedCursor, Library, LibraryKind, LibraryState, Takedown};
 use app::seed::discover::{self, Report};
@@ -502,6 +503,7 @@ async fn dry_run_writes_nothing(_app: Application) -> laravel::Result<()> {
     assert_eq!(report.added, ["acme/widget"]);
     assert_eq!(Candidate::query().count().await?, 0);
     assert_eq!(FeedCursor::query().count().await?, 0);
+    assert!(counters::day(laravel::time::today()).await?.is_empty());
     http.assert_not_sent(|request| request.url().ends_with("&page=4"));
     http.assert_sent(|request| request.url().ends_with("&page=3"));
     // Three pages of each registry in all, and one query.

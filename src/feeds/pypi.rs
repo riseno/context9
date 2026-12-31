@@ -89,7 +89,8 @@ async fn call(method: &str, argument: Option<u64>, limits: &Limits) -> laravel::
         }
         let over_cap = body.len() > max_bytes;
         body.truncate(max_bytes);
-        let body = String::from_utf8_lossy(&body).into_owned();
+        // Lossy only where the cap split a character: a valid body is not copied.
+        let body = String::from_utf8(body).unwrap_or_else(|cut| String::from_utf8_lossy(cut.as_bytes()).into_owned());
         if body.contains("<fault>") || !(over_cap || body.contains("</methodResponse>")) {
             return Err(laravel::Error::msg(format!("PyPI did not answer {method}")));
         }

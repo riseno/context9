@@ -9,6 +9,7 @@ pub mod packagist;
 pub mod pypi;
 pub mod rubygems;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -151,7 +152,7 @@ pub fn named(name: &str) -> Option<Box<dyn Feed>> {
     registered().into_iter().find(|feed| feed.name() == name)
 }
 
-/// Pulls `feed` from its stored place, checks the default version of each library that released,
+/// Pulls `feed` from its stored place, checks once the default version of each library that released,
 /// and only then stores the new place, so a pull that fails is read again. A failure keeps the
 /// place and is counted for [`run_each`]'s backoff. A dry run pulls and matches, and writes nothing.
 pub async fn run_feed(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedRun> {
@@ -185,12 +186,14 @@ async fn pull_and_check(feed: &dyn Feed, dry_run: bool) -> laravel::Result<FeedR
     }
     let mut matched = 0;
     let mut summary = RunSummary::default();
+    // Every release was pulled before the first check, so one check covers all of a library's.
+    let mut checks = HashMap::new();
     for release in &pulled.releases {
         let libraries = packages::libraries_for(release.registry, &release.name).await?;
         matched += u64::from(!libraries.is_empty());
         if !dry_run {
             for library in libraries {
-                check(release, &library, &mut summary).await?;
+                check(release, &library, &mut checks, &mut summary).await?;
             }
         }
     }
@@ -221,9 +224,15 @@ async fn recheck(registry: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Checks the library's default version unless the release was seen. A check that failed leaves it
-/// unseen and due: the feed moves past the release, so `refresh::run_due` retries it.
-async fn check(release: &Release, library: &Library, summary: &mut RunSummary) -> laravel::Result<()> {
+/// Checks the library's default version unless the release was seen, or takes this pull's answer
+/// from `checks`. A check that failed leaves the release unseen and the version due: the feed moves
+/// past the release, so `refresh::run_due` retries it.
+async fn check(
+    release: &Release,
+    library: &Library,
+    checks: &mut HashMap<u64, Checked>,
+    summary: &mut RunSummary,
+) -> laravel::Result<()> {
     let name = packages::stored(release.registry, &release.name).into_owned();
     let Some(mut package) = LibraryPackage::first_where(
         LibraryPackage::library_id.eq(library.id)
@@ -237,21 +246,29 @@ async fn check(release: &Release, library: &Library, summary: &mut RunSummary) -
     if package.last_seen_version.as_deref() == Some(release.version.as_str()) {
         return Ok(());
     }
-    let Some(version) = LibraryVersion::query()
-        .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
-        .first()
-        .await?
-    else {
-        return Ok(());
+    let checked = match checks.get(&library.id) {
+        Some(&checked) => checked,
+        None => {
+            let Some(version) = LibraryVersion::query()
+                .filter(LibraryVersion::library_id.eq(library.id) & LibraryVersion::is_default.eq(true))
+                .first()
+                .await?
+            else {
+                return Ok(());
+            };
+            let checked = refresh::check(&version, library, false).await?;
+            summary.add(checked);
+            if checked == Checked::Failed {
+                db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+                    .update()
+                    .await?;
+            }
+            checks.insert(library.id, checked);
+            checked
+        }
     };
     counters::count(Counter::FeedEvent, 1).await;
-    let checked = refresh::check(&version, library, false).await?;
-    summary.add(checked);
-    if checked == Checked::Failed {
-        db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
-            .update()
-            .await?;
-    } else {
+    if checked != Checked::Failed {
         update!(package {
             last_seen_version: Some(release.version.clone())
         })

@@ -276,7 +276,7 @@ async fn current_names(batch: &[(String, String)]) -> laravel::Result<Value> {
         .enumerate()
         .map(|(index, (_, repo))| selection(index, repo, "nameWithOwner"))
         .collect();
-    heads::ask(&selections).await
+    heads::ask(&selections, false).await
 }
 
 /// Catalogued GitHub libraries that GitHub calls something else now are held under that name: a
@@ -399,7 +399,7 @@ async fn judge(
     }
 
     let mut batches = Batches::new(&unknown);
-    while let Some((batch, answers)) = batches.next(ask).await? {
+    while let Some((batch, answers)) = batches.next(|batch| ask(batch, dry_run)).await? {
         let Some(answers) = answers else {
             report.skipped.extend(
                 batch
@@ -522,13 +522,13 @@ async fn store(
 
 /// Each repository's metadata and why it is left out; `None` where GitHub gave no answer. A
 /// repository with no documentation folder is asked for its README's size in a second call.
-async fn ask(batch: &[Unknown]) -> laravel::Result<Vec<Option<(Value, Option<&'static str>)>>> {
+async fn ask(batch: &[Unknown], dry_run: bool) -> laravel::Result<Vec<Option<(Value, Option<&'static str>)>>> {
     let selections: Vec<String> = batch
         .iter()
         .enumerate()
         .map(|(index, unknown)| selection(index, &unknown.ranked.repo, FIELDS))
         .collect();
-    let answer = heads::ask(&selections).await?;
+    let answer = heads::ask(&selections, dry_run).await?;
     let errors = answer["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
 
     let mut answers = Vec::with_capacity(batch.len());
@@ -563,7 +563,7 @@ async fn ask(batch: &[Unknown]) -> laravel::Result<Vec<Option<(Value, Option<&'s
     if !readmes.is_empty() {
         task::sleep(host::SURVEY_PAUSE).await;
         let selections: Vec<String> = readmes.iter().map(|(_, selection)| selection.clone()).collect();
-        let sizes = heads::ask(&selections).await?;
+        let sizes = heads::ask(&selections, dry_run).await?;
         for (place, (index, _)) in readmes.iter().enumerate() {
             let long = sizes["data"][format!("r{place}")].as_object().is_some_and(|files| {
                 files

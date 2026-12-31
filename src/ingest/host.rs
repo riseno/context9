@@ -251,12 +251,15 @@ pub struct RateLimited(pub String);
 
 /// The answer of GitHub's GraphQL API, `errors` and all: a repository it cannot read is null
 /// beside the others' data. The token rules of [`github_api`], but it answers nobody without one.
-pub async fn github_graphql(query: &str) -> laravel::Result<Value> {
+/// A dry run is not counted.
+pub async fn github_graphql(query: &str, dry_run: bool) -> laravel::Result<Value> {
     let token = OnDemand::current().github_token;
     if token.is_empty() {
         return Err(laravel::Error::msg("GitHub's GraphQL API needs GITHUB_TOKEN"));
     }
-    counters::count(Counter::GithubGraphql, 1).await;
+    if !dry_run {
+        counters::count(Counter::GithubGraphql, 1).await;
+    }
     let timeout = Duration::from_secs(Ingest::current().http_timeout_seconds);
     let answer = async {
         let response = client::post("https://api.github.com/graphql")

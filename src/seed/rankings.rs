@@ -3,11 +3,14 @@
 //! `tests/fixtures/discover/expected-order.json` holds it to that script's order.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{self, BufReader, Read};
 use std::sync::LazyLock;
 
 use laravel::http::client;
 use laravel::task;
 use laravel::time::ToSpan;
+use miniz_oxide::inflate::stream::{InflateState, inflate};
+use miniz_oxide::{DataFormat, MZFlush, MZStatus};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -86,8 +89,7 @@ impl PageCursor {
 
         task::sleep(1.second()).await;
         let body = fetch_page(registry, sort, self.page + 1).await?;
-        let rows = serde_json::from_slice::<Vec<Candidate>>(&body)?;
-        drop(body);
+        let rows = parse_page(&body)?;
         let short = rows.len() < PER_PAGE;
         self.found.resize_with(self.sort + 1, Vec::new);
         self.found[self.sort].extend(rows);
@@ -125,7 +127,7 @@ impl PageCursor {
     }
 }
 
-/// One page's JSON; a page that is not there is an empty one.
+/// One page's JSON, as sent; a page that is not there is an empty one.
 async fn fetch_page(registry: &str, sort: &str, page: u32) -> laravel::Result<Vec<u8>> {
     let host = match registry {
         "npm" => "npmjs.org",
@@ -146,15 +148,16 @@ async fn fetch_page(registry: &str, sort: &str, page: u32) -> laravel::Result<Ve
         if response.status().as_u16() != 200 {
             return Ok(b"[]".to_vec());
         }
-        gunzip(net::body_within(response, PAGE_LIMITS.max_bytes).await?)
+        net::body_within(response, PAGE_LIMITS.max_bytes).await
     })
     .await
 }
 
-/// `body`, decompressed if it is gzip.
-fn gunzip(body: Vec<u8>) -> laravel::Result<Vec<u8>> {
+/// The rows of a page, gzip or not. A page is tens of MB, almost all of it fields that are not
+/// read, so it is decompressed as it is parsed and never held whole.
+fn parse_page(body: &[u8]) -> laravel::Result<Vec<Candidate>> {
     if !body.starts_with(&[0x1f, 0x8b]) {
-        return Ok(body);
+        return Ok(serde_json::from_slice(body)?);
     }
     // ponytail: a header with no optional fields, which is what web servers send; any other is
     // refused. The trailer's checksum is not checked: a damaged page fails to parse.
@@ -163,8 +166,38 @@ fn gunzip(body: Vec<u8>) -> laravel::Result<Vec<u8>> {
         _ => None,
     }
     .ok_or_else(|| laravel::Error::msg("unreadable gzip header"))?;
-    miniz_oxide::inflate::decompress_to_vec_with_limit(deflated, PAGE_LIMITS.max_bytes as usize)
-        .map_err(|error| laravel::Error::msg(format!("unreadable gzip body: {:?}", error.status)))
+    let inflated = Inflate {
+        deflated,
+        state: InflateState::new_boxed(DataFormat::Raw),
+    };
+    Ok(serde_json::from_reader(BufReader::new(
+        inflated.take(PAGE_LIMITS.max_bytes),
+    ))?)
+}
+
+/// A raw deflate stream, read a buffer at a time.
+struct Inflate<'a> {
+    deflated: &'a [u8],
+    state: Box<InflateState>,
+}
+
+impl Read for Inflate<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let step = inflate(&mut self.state, self.deflated, buffer, MZFlush::None);
+            self.deflated = &self.deflated[step.bytes_consumed..];
+            match step.status {
+                Ok(status) if step.bytes_written > 0 || status == MZStatus::StreamEnd => {
+                    return Ok(step.bytes_written);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    let message = format!("unreadable gzip body: {error:?}");
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, message));
+                }
+            }
+        }
+    }
 }
 
 /// `owner/name` of a GitHub repository link as package metadata writes one.
