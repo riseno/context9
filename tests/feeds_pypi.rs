@@ -171,3 +171,14 @@ async fn an_answer_that_is_not_a_whole_changelog_is_an_error(_app: Application) 
     assert!(error.to_string().contains("429"), "{error}");
     Ok(())
 }
+
+#[laravel::test]
+async fn a_row_of_an_unknown_shape_is_skipped(_app: Application) -> laravel::Result<()> {
+    let body = changelog(&[("a", "1", 8), ("b", "1", 9), ("c", "1", 10)]).replace("<int>9</int>", "<i8>9</i8>");
+
+    let pulled = pull_since("7", &body, LIMITS).await?;
+
+    assert_eq!(pulled.releases, [release("a", "1"), release("c", "1")]);
+    assert_eq!(pulled.cursor, "10");
+    Ok(())
+}

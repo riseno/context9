@@ -131,11 +131,11 @@ context9 can add popular libraries on its own and check the ones it holds when t
 In `.env` (`deploy/.env.production` for the production stack):
 
 ```shell
-GITHUB_TOKEN=                  # needed for discovery and for the daily scan of GitHub default branches
+GITHUB_TOKEN=                  # needed for discovery and for the hourly scan of GitHub default branches (each repository read about once a day)
 CATALOGUE_DISCOVER=true        # weekly: find popular libraries you lack and queue them
 CATALOGUE_WEEKLY_TOKENS=       # embedding tokens per seven days, refreshes included; 0 (the default) queues nothing
 CATALOGUE_DISK_PATH=/var/lib/context9/ingest   # where free space is measured; empty queues nothing
-CATALOGUE_FEEDS=true           # check libraries when their registry reports a release, and scan GitHub daily
+CATALOGUE_FEEDS=true           # check libraries when their registry reports a release, and scan GitHub hourly
 ```
 
 `CATALOGUE_DISK_PATH` is read with `df` inside the container, so it has to be on the database's disk. The path above is on Docker's disk, where `deploy/compose.prod.yaml` keeps the database. `compose.yaml` keeps it under `CONTEXT9_DATA_DIR` instead: if that is another disk (as with Docker Desktop), mount a directory of that disk into `scheduler` and name it. The other settings (`CATALOGUE_MAX_INFLIGHT`, `CATALOGUE_MAX_PER_WEEK`, `CATALOGUE_MIN_FREE_BYTES` and more) are in [`.env.example`](.env.example).

@@ -217,18 +217,18 @@ fn hand_exclusions() -> HashSet<(String, String)> {
         .collect()
 }
 
-/// Hands out `items` in [`BATCH`]es to ask GitHub about, halving one it cannot answer until only
+/// Hands out `items` in batches of `size` to ask GitHub about, halving one it cannot answer until only
 /// the repository at fault goes without. A rate limit is the caller's error.
-struct Batches<'a, T> {
+pub(crate) struct Batches<'a, T> {
     pending: Vec<&'a [T]>,
     failures: u32,
     calls: u64,
 }
 
 impl<'a, T> Batches<'a, T> {
-    fn new(items: &'a [T]) -> Self {
+    pub(crate) fn new(items: &'a [T], size: usize) -> Self {
         Batches {
-            pending: items.chunks(BATCH).rev().collect(),
+            pending: items.chunks(size).rev().collect(),
             failures: 0,
             calls: 0,
         }
@@ -236,7 +236,7 @@ impl<'a, T> Batches<'a, T> {
 
     /// The next of the items and what `ask` answered for them; no answer where it failed.
     // `AsyncFn` would make the callers' futures not `Send` enough for a console command.
-    async fn next<A, F: Future<Output = laravel::Result<A>>>(
+    pub(crate) async fn next<A, F: Future<Output = laravel::Result<A>>>(
         &mut self,
         ask: impl Fn(&'a [T]) -> F,
     ) -> laravel::Result<Option<(&'a [T], Option<A>)>> {
@@ -301,7 +301,7 @@ async fn hold_renamed() -> laravel::Result<()> {
         })
         .collect();
 
-    let mut batches = Batches::new(&libraries);
+    let mut batches = Batches::new(&libraries, BATCH);
     while let Some((batch, answer)) = batches.next(current_names).await? {
         // What got no answer keeps the row an earlier run gave it.
         let Some(answer) = answer else {
@@ -398,7 +398,7 @@ async fn judge(
         }
     }
 
-    let mut batches = Batches::new(&unknown);
+    let mut batches = Batches::new(&unknown, BATCH);
     while let Some((batch, answers)) = batches.next(|batch| ask(batch, dry_run)).await? {
         let Some(answers) = answers else {
             report.skipped.extend(

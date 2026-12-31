@@ -108,19 +108,31 @@ struct Row<'a> {
 
 /// The whole rows of a changelog answer: name, version, timestamp, action and serial each.
 // ponytail: a scanner for the one shape Python's xmlrpc writes, strings left escaped (names need
-// none). Another shape is an error here; take an XML-RPC parser if PyPI changes it.
+// none). Rows of another shape are skipped, and a body of nothing else is an error; take an XML-RPC
+// parser if PyPI changes it.
 fn rows(body: &str) -> laravel::Result<Vec<Row<'_>>> {
     let Some((whole, _)) = body.rsplit_once(ROW_END) else {
         return Ok(Vec::new());
     };
-    whole
+    let mut unknown = 0;
+    let rows: Vec<Row<'_>> = whole
         .split(ROW_END)
         .filter_map(|segment| segment.rsplit_once(ROW_START))
         .filter(|(_, fields)| !fields.trim().is_empty())
-        .map(|(_, fields)| {
-            row(fields).ok_or_else(|| laravel::Error::msg("PyPI's changelog has a row of an unknown shape"))
+        .filter_map(|(_, fields)| {
+            let row = row(fields);
+            unknown += u64::from(row.is_none());
+            row
         })
-        .collect()
+        .collect();
+    if unknown > 0 {
+        let error = laravel::Error::msg(format!("PyPI's changelog has {unknown} rows of an unknown shape"));
+        if rows.is_empty() {
+            return Err(error);
+        }
+        laravel::report(error);
+    }
+    Ok(rows)
 }
 
 fn row(fields: &str) -> Option<Row<'_>> {

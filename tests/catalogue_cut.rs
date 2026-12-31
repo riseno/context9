@@ -110,7 +110,8 @@ impl Fixture {
             commit_sha: Some(OLD.to_owned()),
             docs_oid: Some(docs("d1")),
             check_failures: self.failures,
-            checked_at: Some(checked_at)
+            checked_at: Some(checked_at),
+            scanned_at: Some(laravel::now().timestamp())
         })
         .await?;
         if let Some(registry) = self.package {
@@ -191,6 +192,7 @@ async fn feeds_off_changes_nothing(app: Application) -> laravel::Result<()> {
 async fn covered_default_git_version_waits_the_safety_net(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let _git = remotes(|_| false);
+    feed_read("npm", 47, 0).await?;
     for (name, age) in [("early", NET - 1), ("due", NET)] {
         // By the head scan.
         Fixture::new(&format!("{name}-scanned"), age).create().await?;
@@ -209,6 +211,49 @@ async fn covered_default_git_version_waits_the_safety_net(app: Application) -> l
     assert_eq!(
         checked_since(laravel::now().timestamp()).await?,
         ["/acme/due-fed:latest", "/acme/due-scanned:latest"]
+    );
+    Ok(())
+}
+
+async fn feed_read(feed: &str, hours_ago: i64, failures: i32) -> laravel::Result<()> {
+    let at = laravel::now().minus(hours_ago.hours()).timestamp();
+    db::query!("INSERT INTO feed_cursors (feed, cursor, failures, updated_at) VALUES ({feed}, '1', {failures}, {at})")
+        .insert()
+        .await?;
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn without_evidence_of_a_watcher_a_version_keeps_its_tier(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let _git = remotes(|_| false);
+    feed_read("npm", 49, 0).await?;
+    feed_read("pypi", 1, 1).await?;
+    for (name, registry) in [("stale-feed", "npm"), ("failing-feed", "pypi"), ("never-read", "go")] {
+        Fixture {
+            package: Some(registry),
+            ..Fixture::new(name, 168).on_gitea()
+        }
+        .create()
+        .await?;
+    }
+    for (name, scanned) in [("stale-scan", Some(49)), ("never-scanned", None), ("scanned", Some(47))] {
+        let (_, mut version) = Fixture::new(name, 168).create().await?;
+        let scanned_at = scanned.map(|hours: i64| laravel::now().minus(hours.hours()).timestamp());
+        update!(version { scanned_at: scanned_at }).await?;
+    }
+
+    refresh::run_due().await?;
+
+    assert_eq!(
+        checked_since(laravel::now().timestamp()).await?,
+        [
+            "/acme/failing-feed:latest",
+            "/acme/never-read:latest",
+            "/acme/never-scanned:latest",
+            "/acme/stale-feed:latest",
+            "/acme/stale-scan:latest"
+        ]
     );
     Ok(())
 }
@@ -336,6 +381,11 @@ async fn catalogue(feeds: bool) -> laravel::Result<()> {
         .await?;
         packages::record(row.id, registry(library), &package(library)).await?;
         let id = row.id;
+        // Read over the last twenty hours, as hourly scans leave them.
+        let scanned = laravel::now().minus((library as i64 % 20).hours()).timestamp();
+        db::query!("UPDATE library_versions SET scanned_at = {scanned} WHERE library_id = {id}")
+            .update()
+            .await?;
         db::query!("INSERT INTO query_stats (library_id, day, queries) VALUES ({id}, {today}, {queries})")
             .insert()
             .await?;
@@ -469,7 +519,7 @@ struct Day {
     docs_reached: usize,
 }
 
-/// A day of 15-minute ticks; with the feeds on, the head scan and one pull of each feed at 04:00.
+/// A day of 15-minute ticks; with the feeds on, an hourly head scan and one pull of each feed at 04:00.
 async fn day(app: &Application, feeds: bool) -> laravel::Result<Day> {
     app.freeze_second();
     catalogue(feeds).await?;
@@ -480,12 +530,15 @@ async fn day(app: &Application, feeds: bool) -> laravel::Result<Day> {
     let mut feed_requests = 0;
     for tick in 0..96 {
         app.travel(15.minutes());
+        if feeds && tick % 4 == 0 {
+            heads::scan(LIBRARIES, false).await?;
+        }
         if feeds && tick == 15 {
-            assert_eq!(heads::scan(LIBRARIES, false).await?.libraries, LIBRARIES as u64);
+            let before = http.recorded().len();
             for (feed, run) in feeds::run_all(false).await? {
                 assert_eq!(run?.matched, released(&feed).count() as u64, "{feed}");
             }
-            feed_requests = http.recorded().len() - LIBRARIES.div_ceil(50);
+            feed_requests = http.recorded().len() - before;
         }
         refresh::run_due().await?;
     }
@@ -518,10 +571,9 @@ async fn simulated_catalogue_cuts_remote_checks_fivefold(app: Application) -> la
     println!("before {before:?}\nafter  {after:?}");
 
     assert!(after.remote * 5 <= before.remote, "{before:?} {after:?}");
-    // Runs are not cut fivefold, and cannot be: at most 90 libraries move in the day, and the 20
-    // whose docs change must each run. The feeds also find every release the same day, those
-    // that changed code alone included, and such a run is a full run: only the head scan gates on
-    // documentation.
+    // A release of a library the head scan watches starts no run by itself: the next scan applies
+    // the documentation gate. So the runs after are the 20 whose docs change and the 3 moved
+    // libraries whose safety net fell due in the day.
     assert_eq!(
         (before, after),
         (
@@ -532,8 +584,8 @@ async fn simulated_catalogue_cuts_remote_checks_fivefold(app: Application) -> la
                 docs_reached: 9
             },
             Day {
-                remote: 102,
-                runs: 52,
+                remote: 56,
+                runs: 23,
                 feed_requests: 291,
                 docs_reached: 20
             }

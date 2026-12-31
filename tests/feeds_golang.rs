@@ -1,8 +1,9 @@
 use app::feeds::golang::Golang;
 use app::feeds::{self, Feed, Limits, Pulled, Release};
 use app::models::FeedCursor;
-use laravel::http::client;
+use laravel::http::client::{self, Request};
 use laravel::testing::prelude::*;
+use serde_json::json;
 
 const INDEX: &str = include_str!("fixtures/feeds/go-index.jsonl");
 const SINCE: &str = "2026-12-30T18:46:00Z";
@@ -112,5 +113,41 @@ async fn an_answer_that_cannot_be_read_is_an_error(_app: Application) -> laravel
     let _http = client::fake().with("index.golang.org/*", 503);
     let error = Golang.pull(Some(SINCE), None, &LIMITS).await.expect_err("503");
     assert!(error.to_string().contains("503"), "{error}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_pull_reads_successive_pages_until_caught_up_or_full(_app: Application) -> laravel::Result<()> {
+    // 2,100 lines, one a second, served from `since` on, its own line included.
+    let at = |n: usize| format!("2026-12-30T19:{:02}:{:02}Z", n / 60, n % 60);
+    let index = || {
+        client::fake().with("index.golang.org/*", move |request: &Request| {
+            let (_, query) = request.url().split_once("since=").expect("since");
+            let (since, limit) = query.split_once("&limit=").expect("limit");
+            let body: String = (0..2100)
+                .filter(|&n| at(n).as_str() >= since)
+                .take(limit.parse().expect("a number"))
+                .map(|n| {
+                    json!({ "Path": format!("a.com/m{n}"), "Version": "v1.0.0", "Timestamp": at(n) }).to_string() + "\n"
+                })
+                .collect();
+            client::response().body(body)
+        })
+    };
+    let pull = async |max_events| {
+        let limits = Limits { max_events, ..LIMITS };
+        Golang.pull(Some("2026-12-30T19:00:00Z"), None, &limits).await
+    };
+
+    let http = index();
+    let all = pull(5000).await?;
+    assert_eq!(all.releases.len(), 2100);
+    assert_eq!((all.cursor, all.caught_up), (at(2099), true));
+    http.assert_sent_count(2);
+
+    let _http = index();
+    let full = pull(2050).await?;
+    assert_eq!(full.releases.len(), 2050);
+    assert_eq!((full.cursor, full.caught_up), (at(2049), false));
     Ok(())
 }

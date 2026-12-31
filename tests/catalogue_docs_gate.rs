@@ -91,6 +91,8 @@ fn the_digest_covers_only_documentation_when_there_is_a_docs_directory() {
     assert_ne!(with("README.md", "r2"), first);
     assert_ne!(with("Docs", "d2"), first);
     assert_ne!(with("context7.json", "c2"), first);
+    let licensed = |oid| digest("root", &[("tree", "docs", "d1"), ("blob", "LICENSE", oid)]);
+    assert_ne!(licensed("l1"), licensed("l2"));
     // A file named like a docs directory is not one: the whole tree counts.
     assert_eq!(
         digest("root1", &[("blob", "docs", "x"), ("tree", "src", "s1")]),

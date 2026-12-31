@@ -75,7 +75,7 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(scan_heads)
         .name("heads-scan")
-        .daily_at("04:10")
+        .hourly()
         .without_overlapping_for(6.hours())
         .on_one_runner();
 }
@@ -149,7 +149,7 @@ pub async fn scan_heads() -> laravel::Result<()> {
     if !Catalogue::current().feeds {
         return Ok(());
     }
-    // No limit: one run a day takes every library that is due.
+    // No limit: one run takes every library that is due, and most hours few are.
     let run = heads::scan(usize::MAX, false).await?;
     tracing::info!(run.libraries, run.calls, run.moved, run.started, "scanned GitHub heads");
     Ok(())

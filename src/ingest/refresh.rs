@@ -16,10 +16,13 @@ use crate::catalogue::counters::{self, Counter};
 use crate::config::catalogue::Catalogue;
 use crate::config::ondemand::OnDemand;
 use crate::config::refresh::Refresh;
-use crate::feeds::{self, heads};
+use crate::feeds::heads;
 use crate::ingest::git;
 use crate::models::{Library, LibraryKind, LibraryVersion};
 use crate::workflows::IndexLibraryVersion;
+
+/// How recently a watcher must have worked for `run_due` to rely on it.
+const EVIDENCE_HOURS: i64 = 48;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tier {
@@ -32,6 +35,8 @@ pub enum Tier {
 pub enum Checked {
     Unchanged,
     Started,
+    /// A run was already live, so it may have missed what this check was for.
+    Running,
     Failed,
 }
 
@@ -58,7 +63,7 @@ impl RunSummary {
         match checked {
             Checked::Started => self.started += 1,
             Checked::Failed => self.failed += 1,
-            Checked::Unchanged => {}
+            Checked::Running | Checked::Unchanged => {}
         }
     }
 }
@@ -118,15 +123,19 @@ pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> 
                     Checked::Failed
                 }
                 Ok((sha, _)) if version.commit_sha.as_deref() == Some(sha.as_str()) => Checked::Unchanged,
-                Ok(_) => start(version.id, library, false).await.map(|_| Checked::Started)?,
+                Ok(_) => run(version.id, library, false).await?,
             }
         }
-        _ => start(version.id, library, force).await.map(|_| Checked::Started)?,
+        _ => run(version.id, library, force).await?,
     };
     let mut version = LibraryVersion::find_or_fail(version.id).await?;
+    // A version made due stays so until a check finds no run live.
+    if checked == Checked::Running && version.checked_at.is_none() {
+        return Ok(checked);
+    }
     let failures = match checked {
         Checked::Failed => version.check_failures.saturating_add(1),
-        Checked::Started => version.check_failures,
+        Checked::Started | Checked::Running => version.check_failures,
         Checked::Unchanged => 0,
     };
     update!(version {
@@ -135,6 +144,13 @@ pub async fn check(version: &LibraryVersion, library: &Library, force: bool) -> 
     })
     .await?;
     Ok(checked)
+}
+
+async fn run(version_id: u64, library: &Library, force: bool) -> laravel::Result<Checked> {
+    Ok(match start(version_id, library, force).await? {
+        true => Checked::Started,
+        false => Checked::Running,
+    })
 }
 
 /// `check` for each of `versions`, in order.
@@ -169,8 +185,9 @@ pub(crate) async fn start(version_id: u64, library: &Library, force: bool) -> la
 /// the same backoff. A row that fails is reported and skipped.
 ///
 /// With `CATALOGUE_FEEDS` on, a default git version that the head scan or a registry's feed watches
-/// is checked every `CATALOGUE_SAFETY_NET_DAYS` instead. While its checks or runs fail it keeps its
-/// tier, as a feed does not report a release twice.
+/// is checked every `CATALOGUE_SAFETY_NET_DAYS` instead, as long as the watcher worked in the last
+/// [`EVIDENCE_HOURS`]: a scan that read it, or a pull of its feed that did not fail. While its
+/// checks or runs fail it keeps its tier, as a feed does not report a release twice.
 // ponytail: every version not checked within the shortest interval is read and `is_due` picks in
 // Rust, so a cold library checked long ago never crowds out a due hot one; compute the due time in
 // SQL if that read grows slow. Checks run one at a time, one `ls-remote` each; add a small
@@ -179,7 +196,6 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
     let config = Refresh::current();
     let catalogue = Catalogue::current();
     let safety_net = Duration::from_secs(catalogue.safety_net_days.saturating_mul(24 * 3600));
-    let registries = feeds::registries();
     let scanning = !OnDemand::current().github_token.is_empty();
     let started = Instant::now();
     let now = laravel::now();
@@ -187,11 +203,13 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
     let due_before: Timestamp = now
         .minus(i64::try_from(config.hot_hours).unwrap_or(i64::MAX).hours())
         .timestamp();
+    let evidence: Timestamp = now.minus(EVIDENCE_HOURS.hours()).timestamp();
     let rows = db::query!(
         "SELECT v.id, v.is_default, v.generation, v.check_failures, v.checked_at, v.git_ref,
                 v.commit_sha, l.kind, l.repo_url,
-                (SELECT string_agg(p.registry, ' ') FROM library_packages p
-                 WHERE p.library_id = l.id) AS registries,
+                COALESCE(v.scanned_at > {evidence}, FALSE) AS scanned,
+                EXISTS (SELECT 1 FROM library_packages p JOIN feed_cursors c ON c.feed = p.registry
+                        WHERE p.library_id = l.id AND c.failures = 0 AND c.updated_at > {evidence}) AS fed,
                 COALESCE(q.queries, 0)::bigint AS queries
          FROM library_versions v JOIN libraries l ON l.id = v.library_id
          LEFT JOIN (SELECT library_id, SUM(queries) AS queries FROM query_stats
@@ -220,10 +238,9 @@ pub async fn run_due() -> laravel::Result<RunSummary> {
                 if !catalogue.feeds || !is_default || kind != LibraryKind::Git || failures > 0 {
                     return Ok(false);
                 }
-                let shipped: Option<String> = row.try_get("registries")?;
-                let fed = shipped.is_some_and(|shipped| shipped.split(' ').any(|name| registries.contains(&name)));
-                Ok(fed
+                Ok(row.try_get("fed")?
                     || scanning
+                        && row.try_get("scanned")?
                         && heads::covers(
                             &row.try_get::<String>("repo_url")?,
                             row.try_get::<Option<String>>("git_ref")?.as_deref(),

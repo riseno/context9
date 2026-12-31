@@ -65,7 +65,7 @@ async fn the_four_entries_are_scheduled(app: Application) -> laravel::Result<()>
         ("catalogue-discover", "30 2 * * 1", "6.hours()"),
         ("catalogue-drain", "*/10 * * * *", "30.minutes()"),
         ("feeds-pull", "*/15 * * * *", "2.hours()"),
-        ("heads-scan", "10 4 * * *", "6.hours()"),
+        ("heads-scan", "0 * * * *", "6.hours()"),
     ] {
         let task = tasks.iter().find(|task| task["description"] == name).expect(name);
         assert_eq!(task["expression"], expression, "{name}");

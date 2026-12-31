@@ -277,7 +277,7 @@ async fn a_refused_call_marks_nothing(_app: Application) -> laravel::Result<()> 
     }
     let http = answering(json!({ "errors": [{ "type": "RATE_LIMITED", "message": "slow down" }] }));
 
-    assert_eq!(heads::scan(100, false).await?, scanned(50, 1, 0, 0));
+    assert_eq!(heads::scan(100, false).await?, scanned(0, 1, 0, 0));
 
     http.assert_sent_count(1);
     assert_eq!(fresh(&version).await?.scanned_at, None);
@@ -368,7 +368,7 @@ async fn a_403_or_429_ends_the_scan(_app: Application) -> laravel::Result<()> {
     }
     for status in [403, 429] {
         let http = client::fake().with("api.github.com/graphql", status);
-        assert_eq!(heads::scan(100, false).await?, scanned(50, 1, 0, 0));
+        assert_eq!(heads::scan(100, false).await?, scanned(0, 1, 0, 0));
         http.assert_sent_count(1);
     }
     assert_eq!(fresh(&version).await?.scanned_at, None);
@@ -376,18 +376,65 @@ async fn a_403_or_429_ends_the_scan(_app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test(app = with_token)]
-async fn a_batch_that_fails_goes_to_the_back_of_the_queue(_app: Application) -> laravel::Result<()> {
+async fn a_failing_repository_fails_only_itself(_app: Application) -> laravel::Result<()> {
+    let bad = indexed("bad", Some("aaa")).await?;
+    let mut good = Vec::new();
+    for number in 0..50 {
+        good.push(indexed(&format!("lib{number}"), Some("aaa")).await?);
+    }
+    let _http = client::fake().with("api.github.com/graphql", |request: &Request| {
+        match query(request).contains("name: \"bad\"") {
+            true => client::response().status(502),
+            false => client::response().body(r#"{ "data": {} }"#),
+        }
+    });
+
+    assert_eq!(heads::scan(100, false).await?.libraries, 51);
+
+    assert_eq!(fresh(&bad).await?.scanned_at, None);
+    for version in &good {
+        assert!(fresh(version).await?.scanned_at.is_some());
+    }
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn an_outage_stamps_nothing(_app: Application) -> laravel::Result<()> {
     let version = indexed("demo", Some("aaa")).await?;
     for number in 0..50 {
         indexed(&format!("lib{number}"), Some("aaa")).await?;
     }
     let http = client::fake().with("api.github.com/graphql", 502);
 
-    assert_eq!(heads::scan(100, false).await?, scanned(51, 2, 0, 0));
+    assert_eq!(heads::scan(100, false).await?.libraries, 51);
 
-    http.assert_sent_count(2);
-    assert!(fresh(&version).await?.scanned_at.is_some());
-    assert_eq!(heads::scan(100, false).await?, scanned(0, 0, 0, 0));
+    // Given up on after ten failures in a row, not one call a repository.
+    http.assert_sent_count(10);
+    assert_eq!(fresh(&version).await?.scanned_at, None);
+    Ok(())
+}
+
+#[laravel::test(app = with_token)]
+async fn a_version_deleted_during_the_scan_does_not_end_it(_app: Application) -> laravel::Result<()> {
+    let mut versions = Vec::new();
+    for number in 0..52 {
+        versions.push(indexed(&format!("lib{number}"), Some("aaa")).await?);
+    }
+    // Deleted as the first call is counted: after `due`, before the second batch is loaded.
+    db::query!(
+        "CREATE FUNCTION doom() RETURNS trigger LANGUAGE plpgsql AS
+         'BEGIN DELETE FROM library_versions WHERE id = (SELECT max(id) - 1 FROM library_versions); RETURN NEW; END'"
+    )
+    .statement()
+    .await?;
+    db::query!("CREATE TRIGGER doom AFTER INSERT ON catalogue_counters FOR EACH ROW EXECUTE FUNCTION doom()")
+        .statement()
+        .await?;
+    let _http = answering(json!({ "data": {} }));
+
+    heads::scan(100, false).await?;
+
+    assert!(fresh(&versions[51]).await?.scanned_at.is_some());
     Ok(())
 }
 

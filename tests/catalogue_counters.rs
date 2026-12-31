@@ -101,11 +101,8 @@ async fn a_run_that_is_still_live_is_counted_once(_app: Application) -> laravel:
         .expect("registered");
     let library = Library::find_or_fail(registered.version.library_id).await?;
 
-    for _ in 0..2 {
-        assert_eq!(
-            refresh::check(&registered.version, &library, false).await?,
-            Checked::Started
-        );
+    for expected in [Checked::Started, Checked::Running] {
+        assert_eq!(refresh::check(&registered.version, &library, false).await?, expected);
     }
 
     assert_eq!((counted("remote_check").await?, counted("refresh_run").await?), (2, 1));

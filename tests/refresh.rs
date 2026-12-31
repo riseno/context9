@@ -191,7 +191,7 @@ async fn checking_twice_before_the_run_starts_one_run(app: Application) -> larav
     );
     assert_eq!(
         refresh::check(&version, &registered.library, false).await?,
-        Checked::Started
+        Checked::Running
     );
 
     app.assert_database_count("jobs", 1).await;

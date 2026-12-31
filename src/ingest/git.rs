@@ -126,8 +126,8 @@ pub(crate) const DOC_DIRECTORIES: [&str; 7] = ["docs", "doc", "documentation", "
 
 /// The documentation tree's id, from the root tree's id and its `(name, type, oid)` entries, as
 /// `git ls-tree` and GitHub's GraphQL list them. Without a documentation directory the docs may
-/// sit anywhere, so it is the root tree's id; with one, a digest of the documentation entries, so
-/// a commit to the code alone leaves it unchanged.
+/// sit anywhere, so it is the root tree's id; with one, a digest of the documentation entries, the
+/// licence and the repository configuration, so a commit to the code alone leaves it unchanged.
 pub fn docs_digest<'a>(root_oid: &str, entries: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>) -> String {
     let (mut docs, mut has_directory) = (Vec::new(), false);
     for (name, kind, oid) in entries {
@@ -142,6 +142,7 @@ pub fn docs_digest<'a>(root_oid: &str, entries: impl IntoIterator<Item = (&'a st
                 Format::from_path_in(name, &[String::new()]).is_some()
                     || is_root_readme(name)
                     || repo_config::FILES.contains(&name)
+                    || license::is_file(name)
             }
             _ => false,
         };

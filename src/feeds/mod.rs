@@ -21,9 +21,10 @@ use laravel::task;
 use crate::catalogue::counters::{self, Counter};
 use crate::catalogue::packages;
 use crate::config::catalogue::Catalogue;
+use crate::config::ondemand::OnDemand;
 use crate::ingest::net;
 use crate::ingest::refresh::{self, Checked, RunSummary};
-use crate::models::{FeedCursor, Library, LibraryPackage, LibraryVersion};
+use crate::models::{FeedCursor, Library, LibraryKind, LibraryPackage, LibraryVersion};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -142,11 +143,6 @@ fn registered() -> Vec<Box<dyn Feed>> {
     ]
 }
 
-/// The registries a feed watches, as `library_packages.registry` names them.
-pub fn registries() -> Vec<&'static str> {
-    registered().iter().map(|feed| feed.name()).collect()
-}
-
 /// The feed of the registry `name`.
 pub fn named(name: &str) -> Option<Box<dyn Feed>> {
     registered().into_iter().find(|feed| feed.name() == name)
@@ -225,8 +221,10 @@ async fn recheck(registry: &str) -> laravel::Result<()> {
 }
 
 /// Checks the library's default version unless the release was seen, or takes this pull's answer
-/// from `checks`. A check that failed leaves the release unseen and the version due: the feed moves
-/// past the release, so `refresh::run_due` retries it.
+/// from `checks`. A version the head scan watches is not checked but made due for the next scan,
+/// which starts a run only if the documentation moved. A check that failed, or that found a run
+/// already live, leaves the release unseen and the version due: the feed moves past the release, so
+/// `refresh::run_due` retries it.
 async fn check(
     release: &Release,
     library: &Library,
@@ -256,25 +254,47 @@ async fn check(
             else {
                 return Ok(());
             };
-            let checked = refresh::check(&version, library, false).await?;
-            summary.add(checked);
-            if checked == Checked::Failed {
-                db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+            let checked = if scan_watches(library, &version) {
+                db::query!("UPDATE library_versions SET scanned_at = NULL WHERE id = {version.id}")
                     .update()
                     .await?;
-            }
+                Checked::Unchanged
+            } else {
+                let checked = refresh::check(&version, library, false).await?;
+                summary.add(checked);
+                if !handled(checked) {
+                    db::query!("UPDATE library_versions SET checked_at = NULL WHERE id = {version.id}")
+                        .update()
+                        .await?;
+                }
+                checked
+            };
             checks.insert(library.id, checked);
             checked
         }
     };
     counters::count(Counter::FeedEvent, 1).await;
-    if checked != Checked::Failed {
+    if handled(checked) {
         update!(package {
             last_seen_version: Some(release.version.clone())
         })
         .await?;
     }
     Ok(())
+}
+
+fn handled(checked: Checked) -> bool {
+    matches!(checked, Checked::Started | Checked::Unchanged)
+}
+
+fn scan_watches(library: &Library, version: &LibraryVersion) -> bool {
+    !OnDemand::current().github_token.is_empty()
+        && library.kind == LibraryKind::Git
+        && heads::covers(
+            &library.repo_url,
+            version.git_ref.as_deref(),
+            version.commit_sha.as_deref(),
+        )
 }
 
 async fn stored_cursor(feed: &str) -> laravel::Result<Option<FeedCursor>> {

@@ -2,10 +2,12 @@ use std::sync::{Arc, Mutex};
 
 use app::catalogue::{counters, packages};
 use app::feeds::{self, Feed, FeedRun, FeedState, Limits, Pulled, Release};
+use app::ingest::refresh;
 use app::models::{FeedCursor, Library, LibraryKind, LibraryPackage, LibraryState, LibraryVersion};
 use async_trait::async_trait;
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::process;
 use laravel::testing::prelude::*;
 use laravel::time::{Timestamp, ToSpan};
 
@@ -342,5 +344,54 @@ async fn feeds_off_runs_nothing(_app: Application) -> laravel::Result<()> {
 
     // The owner reads what the feeds would match before turning them on.
     assert_eq!(feeds::run_each(&feeds, true).await?.len(), 1);
+    Ok(())
+}
+
+fn scanning() -> Application {
+    app::testing::configure()
+        .with_env("QUEUE_CONNECTION", "database")
+        .with_env("CATALOGUE_FEEDS", "true")
+        .with_env("GITHUB_TOKEN", "t")
+        .create()
+}
+
+#[laravel::test(app = scanning)]
+async fn a_release_the_head_scan_watches_is_left_to_it(_app: Application) -> laravel::Result<()> {
+    let (mut one, mut version) = library("/acme/one", LibraryKind::Git, "one").await?;
+    update!(one {
+        repo_url: "https://github.com/acme/one"
+    })
+    .await?;
+    update!(version {
+        git_ref: None::<String>,
+        commit_sha: Some("1111111111111111111111111111111111111111".to_owned()),
+        scanned_at: Some(laravel::now().timestamp())
+    })
+    .await?;
+    let _git = process::fake().prevent_stray_processes();
+    let feed = fake("npm", Some(pulled(&[("one", "1.0.0")])));
+
+    assert_eq!(feeds::run_feed(&feed, false).await?, run(1, 1, 0, 0));
+
+    assert_eq!(LibraryVersion::find_or_fail(version.id).await?.scanned_at, None);
+    assert_eq!(seen_versions().await?, [Some("1.0.0".to_owned())]);
+    assert_eq!((counted("feed_event").await?, counted("refresh_run").await?), (1, 0));
+    Ok(())
+}
+
+#[laravel::test(app = feeds_on)]
+async fn a_release_during_a_live_run_is_checked_again(_app: Application) -> laravel::Result<()> {
+    library("/acme/one", LibraryKind::Website, "one").await?;
+    let first = fake("npm", Some(pulled(&[("one", "1.0.0")])));
+    assert_eq!(feeds::run_feed(&first, false).await?, run(1, 1, 1, 1));
+    let second = fake("npm", Some(pulled(&[("one", "2.0.0")])));
+
+    assert_eq!(feeds::run_feed(&second, false).await?, run(1, 1, 1, 0));
+
+    assert_eq!(seen_versions().await?, [Some("1.0.0".to_owned())]);
+    assert_eq!(checked_at().await?, [None]);
+    // The tick that finds the run still live leaves it due.
+    refresh::run_due().await?;
+    assert_eq!(checked_at().await?, [None]);
     Ok(())
 }
