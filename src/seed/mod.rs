@@ -1,6 +1,7 @@
 //! The libraries an operator indexes ahead of anyone asking.
 
 pub mod list;
+pub mod rankings;
 
 use async_trait::async_trait;
 use laravel::container::singleton;

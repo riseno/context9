@@ -89,7 +89,7 @@ pub trait Feed: Send + Sync {
 
 /// Sends a feed's request and hands the answer to `read`, both within `max_seconds`. No redirect is
 /// followed, and a status of 300 or more, those in `also` apart, is an error.
-async fn fetch<T>(
+pub(crate) async fn fetch<T>(
     source: &str,
     request: PendingRequest,
     also: &[u16],
