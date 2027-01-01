@@ -952,7 +952,7 @@ async fn resolve_labels_fallback_libraries(_app: Application) -> laravel::Result
 }
 
 /// A query embedding that timed out behind indexing made query-docs a 500. Full text
-/// still answers; with nothing matching it either, the embedding's error stands.
+/// still answers; with nothing matching it either, the library is busy.
 #[laravel::test]
 async fn a_failed_query_embedding_ranks_by_full_text(_app: Application) -> laravel::Result<()> {
     let _http = client::fake().with("*/embeddings", 503);
@@ -963,8 +963,8 @@ async fn a_failed_query_embedding_ranks_by_full_text(_app: Application) -> larav
     let answer = answer(&request("/acme/demo", "routes")).await?;
     assert_eq!(titles(&answer), ["Routing"]);
 
-    let unmatched = retrieval::query_context(&request("/acme/demo", "queues"), DEFAULT_TOKEN_BUDGET).await;
-    assert!(unmatched.is_err(), "{unmatched:?}");
+    let unmatched = retrieval::query_context(&request("/acme/demo", "queues"), DEFAULT_TOKEN_BUDGET).await?;
+    assert_eq!(unmatched, ContextOutcome::Busy);
     Ok(())
 }
 

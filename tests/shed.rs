@@ -49,11 +49,13 @@ fn caching_off() -> Application {
     store().with_env("CACHE_RESPONSE_SECONDS", "0").create()
 }
 
-/// An embeddings server that never answers, given up on after a second.
+/// An embeddings server that never answers: the first attempt and the retry each time out, and
+/// the query is given up on after a second.
 fn stuck_embedder() -> Application {
     store()
         .with_env("EMBEDDINGS_URL", format!("http://127.0.0.1:{}/v1", stuck_server()))
         .with_env("EMBEDDINGS_QUERY_TIMEOUT_SECONDS", "1")
+        .with_env("EMBEDDINGS_QUERY_FIRST_TIMEOUT_MS", "500")
         .create()
 }
 
@@ -408,6 +410,26 @@ async fn a_permit_is_given_back_when_the_embedding_times_out(app: Application) -
     let p95 = shed::embed_p95().await?.expect("the embedding was timed");
     assert!(p95 >= Duration::from_secs(1), "{p95:?}");
     drop(hold_permits().await?);
+    Ok(())
+}
+
+#[laravel::test(app = stuck_embedder)]
+async fn a_timed_out_embedding_nothing_matches_is_busy_not_an_error(app: Application) -> laravel::Result<()> {
+    seed_demo().await?;
+
+    let mcp = query_docs(&app, "zebra").await;
+    mcp.assert_ok()
+        .assert_header(DEGRADED, "lexical")
+        .assert_see("Try again shortly");
+    assert_eq!(mcp.json()["result"]["isError"], false, "{}", mcp.text());
+
+    app.get(query("zebra"))
+        .await
+        .assert_status(503)
+        .assert_header(DEGRADED, "lexical")
+        .assert_header_present("retry-after")
+        .assert_see("Try again shortly");
+    assert_eq!((stored("response").await?, stored("degraded").await?), (0, 0));
     Ok(())
 }
 

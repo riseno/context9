@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use app::config::production;
 use app::models::{Takedown, User};
 use laravel::db;
+use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -130,6 +131,36 @@ async fn a_ranking_cancelled_twice_is_busy_never_a_server_error(app: Application
     assert_eq!(result["isError"], true, "{result}");
     assert_eq!(result["content"][0]["text"], "The library is busy; try again");
     Ok(())
+}
+
+/// Without a query vector, a full-text retry that finds nothing or is cancelled too says nothing
+/// of the library: the caller is told to ask again, never given an error.
+async fn assert_busy_without_a_vector(app: &Application, retry: f64, query: &str) -> laravel::Result<()> {
+    let _down = client::fake().with("*/embeddings", 503);
+    seed_demo().await?;
+    slow_snippets(2.0, retry).await?;
+
+    let response = app
+        .post("/mcp")
+        .header("accept", "application/json, text/event-stream")
+        .json(query_docs(query))
+        .await;
+
+    response.assert_ok();
+    let result = &response.json()["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    response.assert_see("Try again shortly");
+    Ok(())
+}
+
+#[laravel::test(app = web)]
+async fn a_failed_embedding_and_an_empty_retry_are_busy(app: Application) -> laravel::Result<()> {
+    assert_busy_without_a_vector(&app, 0.0, "zebra").await
+}
+
+#[laravel::test(app = web)]
+async fn a_failed_embedding_and_a_ranking_cancelled_twice_are_busy(app: Application) -> laravel::Result<()> {
+    assert_busy_without_a_vector(&app, 5.0, "routing").await
 }
 
 /// A takedown deletes a whole library's snippets, which may take longer than a query may.
