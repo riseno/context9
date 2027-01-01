@@ -79,8 +79,9 @@ pub enum VersionStatus {
 pub enum ContextOutcome {
     Found(ContextAnswer),
     NotFound,
-    /// The library is served, but its query was shed and full text alone found nothing: that says
-    /// nothing of its documentation, so a later call may find some.
+    /// The library is served, but its query had no vector (shed, or the embedding failed) and full
+    /// text alone found nothing: that says nothing of its documentation, so a later call may find
+    /// some.
     Busy,
 }
 
@@ -292,6 +293,7 @@ async fn served_version(request: &ContextRequest) -> laravel::Result<Option<Serv
 /// another space), within `token_budget` rendered tokens. A served version with no snippets is not found.
 /// A ranking cancelled by the statement timeout is run once more, by full text alone over a quarter
 /// of the candidates within 3 s.
+/// A query left without a vector, with nothing found, is [`ContextOutcome::Busy`], never an error.
 async fn query_served(
     Served {
         version: served,
@@ -323,6 +325,7 @@ async fn query_served(
     {
         ai::warn_failed(error, "ranking by full text alone");
     }
+    let unembedded = matches!(embedded, Some(Err(_)));
     let query_vec = embedded.as_ref().and_then(|embedded| embedded.as_ref().ok()).cloned();
     let (version_id, candidates) = (served.id, tuning.candidates);
     let mut timed_out = false;
@@ -331,16 +334,22 @@ async fn query_served(
             Err(error) if error.downcast_ref::<DatabaseError>().is_some_and(statement_cancelled) => {
                 tracing::warn!("the ranking query was cancelled; ranking by full text alone");
                 timed_out = true;
-                let rows = db::transaction(async |_| {
+                let retried = db::transaction(async |_| {
                     db::query!("SET LOCAL statement_timeout = '3s'").statement().await?;
                     ranking(version_id, &space, None, &query, (candidates / 4).max(1)).await
                 })
-                .await?;
-                // Finding nothing this way says nothing about the library.
-                if rows.is_empty() {
-                    return Err(error);
+                .await;
+                // Finding nothing this way says nothing about the library. Without a query
+                // vector, that and a retry cancelled too are busy, below.
+                match retried {
+                    Err(again)
+                        if unembedded && again.downcast_ref::<DatabaseError>().is_some_and(statement_cancelled) =>
+                    {
+                        Ok(Vec::new())
+                    }
+                    Ok(rows) if rows.is_empty() && !unembedded => Err(error),
+                    retried => retried,
                 }
-                Ok(rows)
             }
             rows => rows,
         }
@@ -373,10 +382,6 @@ async fn query_served(
         .collect::<laravel::Result<Vec<_>>>()?;
     if found.is_empty() {
         return match embedded {
-            // Not the provider's error, whose text may hold the query: the framework logs it.
-            Some(Err(error)) if !error.is::<Shedding>() => Err(laravel::Error::msg(
-                "the query embedding failed and full text found nothing",
-            )),
             Some(Err(_)) => {
                 shed::mark_lexical();
                 Ok(ContextOutcome::Busy)

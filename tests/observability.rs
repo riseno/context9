@@ -452,13 +452,8 @@ async fn a_failed_query_embedding_logs_none_of_the_providers_text(app: Applicati
         "{warning}"
     );
     assert_eq!(warning["fields"]["status"], 400, "{warning}");
-    // Full text found nothing, so the failure is the answer, and the framework reports it.
-    unmatched.assert_status(500);
-    let lines = lines_of(&unmatched);
-    assert!(
-        lines.iter().any(|line| line["target"] == "laravel::errors"),
-        "{lines:?}"
-    );
+    // Full text found nothing: busy, and still none of the provider's text.
+    unmatched.assert_status(503);
     let logged = all_text();
     assert!(
         !logged.contains("echoed-query-words"),
