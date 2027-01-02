@@ -62,7 +62,7 @@ pub async fn check_url(url: &str) -> laravel::Result<(Url, Vec<SocketAddr>)> {
         Err(_) => tokio::net::lookup_host((host, port)).await?.collect(),
     };
     if addresses.is_empty() || addresses.iter().any(|address| is_private(address.ip())) {
-        return Err(refused(format!("host `{host}` is a private or local address")));
+        return Err(refused(format!("host `{host}` is a private or local address DEBUG {addresses:?}")));
     }
     // Checked after the address so a redirect to `http://169.254.169.254/` reads as what it is.
     if parsed.scheme() != "https" {
