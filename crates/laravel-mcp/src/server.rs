@@ -15,6 +15,10 @@ pub struct ToolDefinition {
     pub description: String,
     pub input_schema: Value,
     pub read_only: bool,
+    /// The tool may delete or overwrite what already exists.
+    pub destructive: bool,
+    /// Calling it again with the same arguments changes nothing more.
+    pub idempotent: bool,
     /// The tool reaches outside the server's own data, like a web search.
     pub open_world: bool,
 }
@@ -200,9 +204,8 @@ impl Server {
                     "inputSchema": definition.input_schema,
                     "annotations": {
                         "readOnlyHint": definition.read_only,
-                        "destructiveHint": false,
-                        // A tool that only reads is idempotent; one that writes is taken not to be.
-                        "idempotentHint": definition.read_only,
+                        "destructiveHint": definition.destructive,
+                        "idempotentHint": definition.idempotent,
                         "openWorldHint": definition.open_world,
                     },
                 })
