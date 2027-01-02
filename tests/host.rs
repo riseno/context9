@@ -11,7 +11,6 @@ use laravel::model::create;
 use laravel::testing::prelude::*;
 use serde_json::json;
 use support::git::Repo;
-use support::remote_only;
 use support::{MIT, noise};
 
 fn json_body(value: serde_json::Value) -> FakeResponse {
@@ -61,7 +60,9 @@ fn blob_urls_per_host() {
     );
 }
 
-#[laravel::test(app = remote_only)]
+// Hermetic on purpose: the default test app skips DNS (`INGEST_ALLOW_LOCAL`), so a runner whose
+// resolver answers a loopback address for api.github.com cannot fail these.
+#[laravel::test]
 async fn metadata_github(_app: Application) -> laravel::Result<()> {
     let http = client::fake().with(
         "api.github.com/repos/acme/demo",
@@ -96,7 +97,7 @@ async fn metadata_github(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = remote_only)]
+#[laravel::test]
 async fn metadata_reads_archived(_app: Application) -> laravel::Result<()> {
     let _http = client::fake().with(
         "api.github.com/repos/acme/demo",
@@ -114,7 +115,7 @@ async fn metadata_reads_archived(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = remote_only)]
+#[laravel::test]
 async fn metadata_gitlab(_app: Application) -> laravel::Result<()> {
     let http = client::fake().with(
         "gitlab.com/api/v4/projects/acme%2Fdemo?license=true",
@@ -140,7 +141,7 @@ async fn metadata_gitlab(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = remote_only)]
+#[laravel::test]
 async fn metadata_bitbucket(_app: Application) -> laravel::Result<()> {
     let http = client::fake().with(
         "api.bitbucket.org/2.0/repositories/acme/demo",
@@ -161,7 +162,7 @@ async fn metadata_bitbucket(_app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test(app = remote_only)]
+#[laravel::test]
 async fn metadata_other_sends_no_request(_app: Application) -> laravel::Result<()> {
     let http = client::fake();
     for url in [
@@ -175,7 +176,7 @@ async fn metadata_other_sends_no_request(_app: Application) -> laravel::Result<(
     Ok(())
 }
 
-#[laravel::test(app = remote_only)]
+#[laravel::test]
 async fn metadata_failure_is_a_warning_not_an_error(_app: Application) -> laravel::Result<()> {
     let _http = client::fake().with("api.github.com/repos/acme/broken", 500).with(
         "api.github.com/repos/acme/huge",
