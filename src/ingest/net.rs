@@ -126,12 +126,15 @@ fn is_private_v6(ip: Ipv6Addr) -> bool {
         return is_private_v4(Ipv4Addr::from(indexes.map(|index| octets[index])));
     }
     let site_local = ip.segments()[0] & 0xffc0 == 0xfec0;
+    // Local-use NAT64 (RFC 8215, `64:ff9b:1::/48`) maps to whatever the operator chose, private space included.
+    let local_nat64 = ip.segments()[..3] == [0x64, 0xff9b, 1];
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_unique_local()
         || ip.is_unicast_link_local()
         || ip.is_multicast()
         || site_local
+        || local_nat64
 }
 
 /// The page, or the status of a 4xx/5xx answer, with [`fetch`]'s checks.

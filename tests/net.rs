@@ -37,6 +37,11 @@ async fn private_and_special_addresses_are_rejected(_app: Application) -> larave
         "https://[::a00:1]/",
         "https://[2002:a00:1::1]/",
         "https://[fec0::1]/",
+        // Loopback and metadata inside the well-known NAT64 prefix, and the local-use NAT64 prefix.
+        "https://[64:ff9b::7f00:1]/",
+        "https://[64:ff9b::a9fe:a9fe]/",
+        "https://[64:ff9b:1::5db8:d822]/",
+        "https://[64:ff9b:1:ffff::1]/",
     ] {
         let error = net::check_url(url).await.expect_err(url);
         assert!(error.to_string().contains("private or local"), "{url}: {error}");
