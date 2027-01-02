@@ -1,6 +1,7 @@
 # context9
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/riseno-context9-esufen?v=16842e6c417c83b63b04b58d57493fb5)](https://m8ven.ai/mcp/riseno-context9-esufen?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/riseno/context9)](https://m8ven.ai/mcp/riseno/context9?s=readme)
 
 context9 gives AI coding agents up-to-date documentation for open-source libraries. It indexes the docs of public git repositories (Markdown, MDX, Jupyter notebooks, reStructuredText, AsciiDoc, RDoc, HTML), `llms.txt` files, OpenAPI specs and documentation websites, and serves them over MCP (`resolve-library-id`, `query-docs`) and an HTTP API that is compatible with the Context7 API. It is free, MIT licensed, and you can host it yourself. It is built on Laravel for Rust with Postgres and pgvector.
 
