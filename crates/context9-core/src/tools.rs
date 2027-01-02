@@ -40,7 +40,11 @@ at most 3 times per question; if nothing fits, use the best result you have."
             },
             "required": ["query", "libraryName"],
         }),
+        // Read-only for the caller: an unknown library may queue an on-demand index (reaching GitHub and
+        // the registries, so open-world), but nothing the caller owns changes.
         read_only: true,
+        destructive: false,
+        idempotent: true,
         open_world: true,
     }
 }
@@ -81,7 +85,11 @@ When the requested version is not indexed, the answer starts with a note naming 
             },
             "required": ["libraryId", "query"],
         }),
+        // Read-only for the caller: an unknown library may queue an on-demand index (reaching GitHub and
+        // the registries, so open-world), but nothing the caller owns changes.
         read_only: true,
+        destructive: false,
+        idempotent: true,
         open_world: true,
     }
 }
@@ -138,7 +146,10 @@ proprietary code."
             "required": ["libraryId", "score", "comment"],
         }),
         read_only: false,
-        open_world: true,
+        destructive: false,
+        idempotent: false,
+        // Writes only to its own database.
+        open_world: false,
     }
 }
 

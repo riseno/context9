@@ -283,12 +283,37 @@ async fn mcp_tool_listed_only_when_enabled(app: Application) -> laravel::Result<
 
     assert_eq!(
         tool["annotations"],
-        json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true })
+        json!({ "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false })
     );
     assert_eq!(
         tool["inputSchema"]["required"],
         json!(["libraryId", "score", "comment"])
     );
+    Ok(())
+}
+
+/// Every listed tool carries all four hints, so a new tool cannot ship without choosing them.
+#[laravel::test(app = enabled)]
+async fn every_tool_has_explicit_annotations(app: Application) -> laravel::Result<()> {
+    let tools = mcp(&app, "tools/list", json!({})).await["tools"].clone();
+    let expected = [
+        ("resolve-library-id", [true, false, true, true]),
+        ("query-docs", [true, false, true, true]),
+        ("submit-docs-feedback", [false, false, false, false]),
+    ];
+    let tools = tools.as_array().unwrap();
+    assert_eq!(
+        tools.len(),
+        expected.len(),
+        "a tool was added: choose its hints and list it here"
+    );
+    for (tool, (name, values)) in tools.iter().zip(expected) {
+        assert_eq!(tool["name"], name);
+        let hints = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
+        for (hint, value) in hints.into_iter().zip(values) {
+            assert_eq!(tool["annotations"][hint], json!(value), "{name} {hint}");
+        }
+    }
     Ok(())
 }
 

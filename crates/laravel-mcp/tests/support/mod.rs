@@ -18,6 +18,8 @@ impl Tool for Echo {
                 "required": ["text"],
             }),
             read_only: true,
+            destructive: false,
+            idempotent: true,
             open_world: false,
         }
     }
@@ -38,6 +40,8 @@ impl Tool for Fails {
             description: "Always fails.".into(),
             input_schema: json!({ "type": "object", "properties": {} }),
             read_only: false,
+            destructive: false,
+            idempotent: false,
             open_world: true,
         }
     }
