@@ -195,7 +195,7 @@ fn node_pin_matches_ci() {
         assert_eq!(read(path), "22\n", "{path}");
     }
     let package: Value = serde_json::from_str(&read("package.json")).expect("JSON");
-    assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0 || >=26");
+    assert_eq!(package["engines"]["node"], "^22.18.0 || ^24.11.0");
 
     let ci = yaml(CI);
     let versions: Vec<String> = ci["jobs"]
